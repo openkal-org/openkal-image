@@ -4,6 +4,7 @@
  * controls live with the specification; this consumer verifies image binding. */
 #include <openkal/process.h>
 #include <openkal/stream.h>
+#include <openkal/version.h>
 
 int ok_main(void) {
     if (!(kal_props(KAL_IFACE_PROCESS) & KAL_PROCESS_PROP_JOB_OBSERVE)) return 10;
