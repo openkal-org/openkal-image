@@ -712,13 +712,9 @@ jobs:
           mcpp toolchain default "$LLVM"
           (cd tools && mcpp build --release)
           echo "OKLD=$(find "$PWD/target" -path '*bin*' -name okld -type f | head -1)" >> "$GITHUB_ENV"
-          printf '\n[target.i686-linux-musl]\nplatform = "openkal-platform@0.31.2"\ntoolchain = "%s"\n' "$LLVM" >> tools/mcpp.toml
-          # 0.8.0 names openkal 0.27, which the row's group (0.31.2) does not hold. A
-          # group binds every version taken from the index, and not a development
-          # tree: openkal, the implementation and the C library are their converged
-          # trees, overriding for every member of the workspace, until a platform
-          # release holds them.
-          printf '\n[workspace.dependencies]\nopenkal = { git = "https://github.com/openkal-org/openkal.git", branch = "eco/converge", override = true }\nopenkal-linux = { git = "https://github.com/openkal-org/openkal-linux.git", branch = "eco/converge", override = true }\nopenkal-musl = { git = "https://github.com/openkal-org/openkal-musl.git", branch = "eco/converge", override = true }\n' >> mcpp.toml
+          # The row's platform: openkal-platform's branch, which names the openkal 0.27 family by its
+          # branches until the group is released (0.33.0); a released group cannot hold this tree.
+          printf '\n[target.i686-linux-musl]\nplatform = { name = "openkal-platform", git = "https://github.com/openkal-org/openkal-platform.git", branch = "eco/converge" }\ntoolchain = "%s"\n' "$LLVM" >> tools/mcpp.toml
           (cd tools && mcpp build --release --target i686-linux-musl)
           okrun=$(find "$PWD/target/i686-linux-musl" -path '*bin*' -name okrun -type f | head -1)
           file "$okrun"
