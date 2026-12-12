@@ -7,9 +7,10 @@ license     = "Apache-2.0"
 authors     = ["mcpplibs"]
 repo        = "https://github.com/openkal-org/openkal-image"
 # `[defaults]' (mcpp 2026.11.9.1, SPEC-002 §3.7); the implementation's
-# interfaces read by build.mcpp (MCPP_KERNEL_ABI_INTERFACES, 2026.11.10.1); the
-# runner's sources selected by them (`cfg(interface = ...)', 2026.11.13.1).
-mcpp        = ">=2026.11.13.1"
+# interfaces build.mcpp reads through the engine's interface (`import mcpp;',
+# mcpp::kernel_abi_interfaces()); the runner's sources selected by them
+# (`cfg(interface = ...)'); openkal 0.27, whose own build program needs 2026.12.13.1.
+mcpp        = ">=2026.12.13.1"
 # The runner binds an image's names to this process's one implementation of
 # openkal: whichever the graph has --- the consumer's, or the one its
 # platform adds --- else the default of the system below.

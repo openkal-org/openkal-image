@@ -11,27 +11,20 @@
 // implementation does not have, and an image that requires the interface is
 // refused at load (SPEC 12.4). An empty list is "unknown": every interface is
 // bound, as before. provided.inc states the same set to the runner's sources.
-#include <cctype>
-#include <cstdio>
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
-#include <map>
-#include <set>
-#include <string>
-#include <vector>
+import mcpp;
+import std;
 
 int main() {
-    const char* dep = std::getenv("MCPP_DEP_OPENKAL_DIR");
-    const char* out = std::getenv("MCPP_OUT_DIR");
-    if (!dep || !out) {
-        std::puts("mcpp:warning=the openkal dependency's directory is not known; no binding list");
+    const char* dep = mcpp::dep_dir("openkal");
+    const char* out = mcpp::out_dir();
+    if (!*dep || !*out) {
+        mcpp::warning("the openkal dependency's directory is not known; no binding list");
         return 1;
     }
     const std::filesystem::path surface = std::filesystem::path(dep) / "SURFACE.txt";
     std::ifstream in(surface);
     if (!in) {
-        std::printf("mcpp:warning=%s cannot be read\n", surface.string().c_str());
+        mcpp::warning(std::format("{} cannot be read", surface.string()).c_str());
         return 1;
     }
     // The arguments and the image's own name are the runner's to answer (SPEC
@@ -103,7 +96,7 @@ int main() {
     auto known = [&](const std::set<std::string>& names) {
         for (const auto& n : names) {
             if (group_of.contains(n)) continue;
-            std::printf("mcpp:warning=%s is not a name of %s\n", n.c_str(), surface.string().c_str());
+            mcpp::warning(std::format("{} is not a name of {}", n, surface.string()).c_str());
             return false;
         }
         return true;
@@ -112,7 +105,7 @@ int main() {
 
     // The interfaces the implementation provides; none stated is every one.
     std::set<std::string> provided;
-    if (const char* list = std::getenv("MCPP_KERNEL_ABI_INTERFACES"); list && *list) {
+    if (const char* list = mcpp::kernel_abi_interfaces(); *list) {
         std::string item;
         for (const char* c = list;; ++c) {
             if (*c == ';' || *c == '\0') { if (!item.empty()) provided.insert(item); item.clear(); }
@@ -202,7 +195,7 @@ int main() {
         if (clean) { seed = trial; break; }
     }
     if (!seed) {
-        std::puts("mcpp:warning=no seed hashes the surface without a collision");
+        mcpp::warning("no seed hashes the surface without a collision");
         return 1;
     }
     {
@@ -215,7 +208,7 @@ int main() {
         for (unsigned i = 0; i < slots; ++i) o << (i % 16 == 0 ? "\n    " : " ") << table[i] << ",";
         o << "\n};\n";
     }
-    std::printf("mcpp:include-dir=%s\n", out);
-    std::printf("mcpp:rerun-if-changed=%s\n", surface.string().c_str());
+    mcpp::include_dir(out);
+    mcpp::rerun_if_changed(surface.string().c_str());
     return 0;
 }
