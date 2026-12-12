@@ -31,7 +31,7 @@ on:
   workflow_dispatch:
 
 env:
-  XLINGS_VERSION: v2026.10.26.1
+  XLINGS_VERSION: v2026.12.5.3
   XLINGS_NON_INTERACTIVE: '1'
   # 2026.11.10.1: openkal-run binds the interfaces its implementation provides
   # (MCPP_KERNEL_ABI_INTERFACES).
