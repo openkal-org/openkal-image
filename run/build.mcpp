@@ -61,7 +61,9 @@ int main() {
         "kal_datagram_recv_from", "kal_datagram_send_to",
         "kal_timeout_read", "kal_timeout_write", "kal_timeout_accept", "kal_timeout_recv_from",
         "kal_timeout_wait_process",
-        "kal_secret_open", "kal_secret_put", "kal_secret_get", "kal_secret_remove" };
+        "kal_secret_open", "kal_secret_put", "kal_secret_get", "kal_secret_remove",
+        // openkal.event (0.27.1): the wait for a queue's completions.
+        "kal_event_wait" };
     // THE OPERATIONS A PATCH ADDED TO AN INTERFACE (0.7.7): an implementation of
     // an earlier patch of the minor version provides the interface without them
     // and conforms (openkal clause 8), so each is bound where the implementation
