@@ -88,9 +88,9 @@ jobs:
           - { os: ubuntu-24.04,     id: linux-x86_64,   pack: '--target x86_64-linux-musl --mode static' }
           - { os: ubuntu-24.04-arm, id: linux-aarch64,  pack: '--target aarch64-linux-musl --mode static' }
           - { os: macos-15,         id: macos-aarch64,  pack: '--target aarch64-macos' }
-          # An Intel Mac (0.8.0): openkal-platform's runner names macos-x86_64 among
-          # its hosts, and openkal-macos links the x86_64 build.
-          - { os: macos-15-intel,   id: macos-x86_64,   pack: '--target x86_64-macos' }
+          # No Intel Mac row: the packing machine installs mcpp through xlings, which
+          # has no macOS x86_64 release; the runner's `hosts` name it for a package
+          # built elsewhere.
           - { os: windows-2022,     id: windows-x86_64, pack: '--target x86_64-windows-gnu' }
           # FreeBSD (0.6.4): the musl identity of the platform's hosted
           # arrangement, built on Linux (the runner's `built-as`), one static
