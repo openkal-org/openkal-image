@@ -20,14 +20,14 @@ requires    = ["mcpp:kernel-abi=openkal"]
 kind = "lib"
 
 [dependencies]
-openkal = { git = "https://github.com/openkal-org/openkal.git", branch = "eco/converge" }   # "^0.27.1" once released
+openkal = "^0.27.1"
 openkal-ld = { path = "../ld" }
 
 [defaults."mcpp:kernel-abi=openkal"]
-linux   = { name = "openkal-linux", git = "https://github.com/openkal-org/openkal-linux.git", branch = "eco/converge" }   # "openkal-linux@^0.28.1" once released
-macos   = { name = "openkal-macos", git = "https://github.com/openkal-org/openkal-macos.git", branch = "eco/converge" }   # "openkal-macos@^0.25.1" once released
-windows = { name = "openkal-windows", git = "https://github.com/openkal-org/openkal-windows.git", branch = "eco/converge" }   # "openkal-windows@^0.24.1" once released
-'cfg(os = "freebsd")' = { name = "openkal-freebsd", git = "https://github.com/openkal-org/openkal-freebsd.git", branch = "eco/converge" }   # "openkal-freebsd@^0.3.1" once released
+linux   = "openkal-linux@^0.28.1"
+macos   = "openkal-macos@^0.25.1"
+windows = "openkal-windows@^0.24.1"
+'cfg(os = "freebsd")' = "openkal-freebsd@^0.3.1"
 
 # THE INTERFACES THE RUNNER ITSELF CALLS (0.6; 0.6.3 the core runner): an implementation that does
 # not provide one of them is refused when the graph is resolved. Every other interface is bound
