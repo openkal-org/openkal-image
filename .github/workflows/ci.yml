@@ -712,9 +712,8 @@ jobs:
           mcpp toolchain default "$LLVM"
           (cd tools && mcpp build --release)
           echo "OKLD=$(find "$PWD/target" -path '*bin*' -name okld -type f | head -1)" >> "$GITHUB_ENV"
-          # The row's platform: openkal-platform's branch, which names the openkal 0.27 family by its
-          # branches until the group is released (0.33.0); a released group cannot hold this tree.
-          printf '\n[target.i686-linux-musl]\nplatform = { name = "openkal-platform", git = "https://github.com/openkal-org/openkal-platform.git", branch = "eco/converge" }\ntoolchain = "%s"\n' "$LLVM" >> tools/mcpp.toml
+          # The row's platform: the released openkal 0.27 group (0.33.0), which this tree pins by version.
+          printf '\n[target.i686-linux-musl]\nplatform = "openkal-platform@0.33.0"\ntoolchain = "%s"\n' "$LLVM" >> tools/mcpp.toml
           (cd tools && mcpp build --release --target i686-linux-musl)
           okrun=$(find "$PWD/target/i686-linux-musl" -path '*bin*' -name okrun -type f | head -1)
           file "$okrun"
