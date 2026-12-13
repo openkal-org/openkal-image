@@ -1,15 +1,16 @@
 [package]
 namespace   = "mcpplibs"
 name        = "openkal-run"
-version     = "0.7.7"
+version     = "0.8.0"
 description = "libokrun: the runner's core --- an ok image's names bound to this process's one openkal implementation, in the image's calling convention, and its entry entered."
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
-repo        = "https://github.com/mcpplibs/openkal-image"
+repo        = "https://github.com/openkal-org/openkal-image"
 # `[defaults]' (mcpp 2026.11.9.1, SPEC-002 §3.7); the implementation's
-# interfaces read by build.mcpp (MCPP_KERNEL_ABI_INTERFACES, 2026.11.10.1); the
-# runner's sources selected by them (`cfg(interface = ...)', 2026.11.13.1).
-mcpp        = ">=2026.11.13.1"
+# interfaces build.mcpp reads through the engine's interface (`import mcpp;',
+# mcpp::kernel_abi_interfaces()); the runner's sources selected by them
+# (`cfg(interface = ...)'); openkal 0.27, whose own build program needs 2026.12.13.1.
+mcpp        = ">=2026.12.13.1"
 # The runner binds an image's names to this process's one implementation of
 # openkal: whichever the graph has --- the consumer's, or the one its
 # platform adds --- else the default of the system below.
@@ -19,14 +20,14 @@ requires    = ["mcpp:kernel-abi=openkal"]
 kind = "lib"
 
 [dependencies]
-openkal = "^0.26.3"
+openkal = { git = "https://github.com/openkal-org/openkal.git", branch = "eco/converge" }   # "^0.27.1" once released
 openkal-ld = { path = "../ld" }
 
 [defaults."mcpp:kernel-abi=openkal"]
-linux   = "openkal-linux@^0.27.5"
-macos   = "openkal-macos@^0.24.4"
-windows = "openkal-windows@^0.23.5"
-'cfg(os = "freebsd")' = "openkal-freebsd@^0.2.0"
+linux   = { name = "openkal-linux", git = "https://github.com/openkal-org/openkal-linux.git", branch = "eco/converge" }   # "openkal-linux@^0.28.1" once released
+macos   = { name = "openkal-macos", git = "https://github.com/openkal-org/openkal-macos.git", branch = "eco/converge" }   # "openkal-macos@^0.25.1" once released
+windows = { name = "openkal-windows", git = "https://github.com/openkal-org/openkal-windows.git", branch = "eco/converge" }   # "openkal-windows@^0.24.1" once released
+'cfg(os = "freebsd")' = { name = "openkal-freebsd", git = "https://github.com/openkal-org/openkal-freebsd.git", branch = "eco/converge" }   # "openkal-freebsd@^0.3.1" once released
 
 # THE INTERFACES THE RUNNER ITSELF CALLS (0.6; 0.6.3 the core runner): an implementation that does
 # not provide one of them is refused when the graph is resolved. Every other interface is bound

@@ -1,13 +1,13 @@
 [package]
 namespace   = "mcpplibs"
 name        = "openkal-bind"
-version     = "0.7.7"
+version     = "0.8.0"
 # `mcpp::xpkg_request', `mcpp::decision' (protocol 15).
 mcpp        = ">=2026.10.1.3"
 description = "A build plugin: a library published as an ok image (.okso) and a C header is called from a program of any system, through a binding generated from the header and libokrun."
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
-repo        = "https://github.com/mcpplibs/openkal-image"
+repo        = "https://github.com/openkal-org/openkal-image"
 
 # The plugin's one module, `mcpp.mcpplibs.openkal_bind' (SPEC-007 R9.6). It
 # imports the engine interface, so it is compiled into the build program of

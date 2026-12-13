@@ -1,11 +1,11 @@
 [package]
 namespace   = "mcpplibs"
 name        = "openkal-ld"
-version     = "0.7.7"
+version     = "0.8.0"
 description = "libokld: the ok format (openkal image format) --- its definition, a reader of bytes, a checker, a signer, and a loader. Freestanding: no C library, no exceptions."
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
-repo        = "https://github.com/mcpplibs/openkal-image"
+repo        = "https://github.com/openkal-org/openkal-image"
 
 [targets.okld]
 kind = "lib"
@@ -13,6 +13,8 @@ kind = "lib"
 # The library's tests (tests/), on the mtest library.
 [dev-dependencies]
 mcpplibs.mtest = "0.5.2"
+# mtest reaches mcpplibs.os, whose converged line (openkal 0.27) is used until it is released.
+mcpplibs.os = { git = "https://github.com/mcpplibs/os.git", branch = "eco/converge" }
 
 [build]
 sources = ["src/*.cppm", "src/*.cpp"]

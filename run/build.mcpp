@@ -11,27 +11,20 @@
 // implementation does not have, and an image that requires the interface is
 // refused at load (SPEC 12.4). An empty list is "unknown": every interface is
 // bound, as before. provided.inc states the same set to the runner's sources.
-#include <cctype>
-#include <cstdio>
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
-#include <map>
-#include <set>
-#include <string>
-#include <vector>
+import mcpp;
+import std;
 
 int main() {
-    const char* dep = std::getenv("MCPP_DEP_OPENKAL_DIR");
-    const char* out = std::getenv("MCPP_OUT_DIR");
-    if (!dep || !out) {
-        std::puts("mcpp:warning=the openkal dependency's directory is not known; no binding list");
+    const char* dep = mcpp::dep_dir("openkal");
+    const char* out = mcpp::out_dir();
+    if (!*dep || !*out) {
+        mcpp::warning("the openkal dependency's directory is not known; no binding list");
         return 1;
     }
     const std::filesystem::path surface = std::filesystem::path(dep) / "SURFACE.txt";
     std::ifstream in(surface);
     if (!in) {
-        std::printf("mcpp:warning=%s cannot be read\n", surface.string().c_str());
+        mcpp::warning(std::format("{} cannot be read", surface.string()).c_str());
         return 1;
     }
     // The arguments and the image's own name are the runner's to answer (SPEC
@@ -47,7 +40,7 @@ int main() {
     // `start_program').
     std::set<std::string> own{ "kal_env_arg_count", "kal_env_arg", "kal_env_image", "kal_env_loader",
                                "kal_interfaces", "kal_exit", "kal_abort", "kal_process_stop_requested",
-                               "kal_process_spawn" };
+                               "kal_process_spawn", "kal_props" };
     const std::set<std::string> callbacks{ "kal_task_start", "kal_task_start_sized" };
     // THE CALLS THAT WAIT (0.7): each returns only when another party acts ---
     // a task, a program, a peer --- or a time passes, so a task that does not end
@@ -59,17 +52,18 @@ int main() {
     // request to end writes (src/waits.cpp). An operation upon a file waits for
     // a device, as every operation does, and is not among them. The secret
     // store's calls (0.7.4, openkal 0.26.2) wait for the service that keeps the
-    // user's secrets, up to the bound each implementation sets. A channel's
-    // calls (0.7.6, openkal 0.26.3) wait for the other end.
+    // user's secrets, up to the bound each implementation sets. A connection's
+    // calls (openkal.conn, 0.8.0; the channel's of 0.7.6 before it) wait for the other end.
     const std::set<std::string> waits{
         "kal_stream_read", "kal_stream_write", "kal_stream_flush", "kal_time_sleep",
         "kal_fs_open", "kal_fs_lock", "kal_process_wait", "kal_task_join", "kal_task_wait",
-        "kal_net_accept", "kal_net_connect", "kal_net_connect_at",
+        "kal_conn_accept", "kal_conn_open", "kal_conn_send", "kal_conn_recv",
         "kal_datagram_recv_from", "kal_datagram_send_to",
         "kal_timeout_read", "kal_timeout_write", "kal_timeout_accept", "kal_timeout_recv_from",
         "kal_timeout_wait_process",
         "kal_secret_open", "kal_secret_put", "kal_secret_get", "kal_secret_remove",
-        "kal_channel_send", "kal_channel_receive", "kal_channel_accept", "kal_channel_connect_at" };
+        // openkal.event (0.27.1): the wait for a queue's completions.
+        "kal_event_wait" };
     // THE OPERATIONS A PATCH ADDED TO AN INTERFACE (0.7.7): an implementation of
     // an earlier patch of the minor version provides the interface without them
     // and conforms (openkal clause 8), so each is bound where the implementation
@@ -77,8 +71,10 @@ int main() {
     // the refusal the patch admits (later.inc declares them weak). Measured: the
     // runner over openkal-freebsd 0.2.0 and the DOS carrier over openkal-dos
     // 0.3.0, both of 0.26.2, did not link while kal_process_job_foreground (0.26.3)
-    // was bound as any other name.
-    const std::set<std::string> later{ "kal_process_job_foreground" };
+    // was bound as any other name. openkal 0.27 (0.8.0) is a minor version
+    // every implementation is written against whole, so none is listed now; the
+    // mechanism stays for the next patch that adds one.
+    const std::set<std::string> later{};
     // The interfaces a loader answers itself, whatever the implementation provides (SPEC 12.3).
     const std::set<std::string> loaders{ "openkal.prof", "openkal.debug" };
     std::vector<std::string> main_names, space_names, groups;
@@ -102,7 +98,7 @@ int main() {
     auto known = [&](const std::set<std::string>& names) {
         for (const auto& n : names) {
             if (group_of.contains(n)) continue;
-            std::printf("mcpp:warning=%s is not a name of %s\n", n.c_str(), surface.string().c_str());
+            mcpp::warning(std::format("{} is not a name of {}", n, surface.string()).c_str());
             return false;
         }
         return true;
@@ -111,7 +107,7 @@ int main() {
 
     // The interfaces the implementation provides; none stated is every one.
     std::set<std::string> provided;
-    if (const char* list = std::getenv("MCPP_KERNEL_ABI_INTERFACES"); list && *list) {
+    if (const char* list = mcpp::kernel_abi_interfaces(); *list) {
         std::string item;
         for (const char* c = list;; ++c) {
             if (*c == ';' || *c == '\0') { if (!item.empty()) provided.insert(item); item.clear(); }
@@ -201,7 +197,7 @@ int main() {
         if (clean) { seed = trial; break; }
     }
     if (!seed) {
-        std::puts("mcpp:warning=no seed hashes the surface without a collision");
+        mcpp::warning("no seed hashes the surface without a collision");
         return 1;
     }
     {
@@ -214,7 +210,7 @@ int main() {
         for (unsigned i = 0; i < slots; ++i) o << (i % 16 == 0 ? "\n    " : " ") << table[i] << ",";
         o << "\n};\n";
     }
-    std::printf("mcpp:include-dir=%s\n", out);
-    std::printf("mcpp:rerun-if-changed=%s\n", surface.string().c_str());
+    mcpp::include_dir(out);
+    mcpp::rerun_if_changed(surface.string().c_str());
     return 0;
 }
