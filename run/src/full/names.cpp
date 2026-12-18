@@ -260,7 +260,7 @@ int parse(const started& s, const line& path, char* text, unsigned long size, re
 // there is (or is the value, where there is none or it is empty).
 struct environment {
     const char* entries[kMostEnv];
-    unsigned long lens[kMostEnv];
+    kal_uintptr lens[kMostEnv];
     unsigned count = 0;
     char store[128 * 1024];
     unsigned long used = 0;
