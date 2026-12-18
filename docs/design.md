@@ -242,13 +242,14 @@ without a record is `okrun`'s own command line, unchanged. `examples/launch` rep
 image started by name observes, and `tools/tests/names.py` runs the record's forms and refusals
 on all four hosts.
 
-Version 0.8.2 changes no source of the four packages. The runner's default implementation on
-Linux is openkal-linux 0.28.2 or later, whose lock over the whole file also takes `flock`: an
-image locks a file as the programs of the system do, so an image and a program built for Linux
-that serialise on one lock file exclude each other (on macOS openkal-macos's lock and `flock` are
-already one family; on Windows both lock ranges of one file). The lock an image takes is the
-runner's implementation's, so the change reaches every image with the runner, without a rebuild
-of the image.
+Version 0.8.2 changes no source of the four packages. Its runners are built over the version
+group of openkal-platform 0.33.4, whose openkal-linux 0.28.2 takes `flock` as well in a lock over
+the whole file: an image locks a file as the programs of the system do, so an image and a program
+built for Linux that serialise on one lock file exclude each other (on macOS openkal-macos's lock
+and `flock` are already one family; on Windows both lock ranges of one file). The lock an image
+takes is the runner's implementation's, so the change reaches every image with the runner, without
+a rebuild of the image. The default `^0.28.1` already resolves 0.28.2; a higher floor would refuse
+every released group before 0.33.4, which this repository's CI builds the i686 runner over.
 
 ## An image
 
