@@ -230,6 +230,18 @@ and `kal_conn_recv` are entered as calls that wait. `examples/conn` replaces
 answers where every implementation of 0.27 defines the operation. The runner's default
 floors are openkal-linux 0.28, openkal-macos 0.25, openkal-windows 0.24 and openkal-freebsd 0.3.
 
+Version 0.8.1 makes the runner a launcher ([names.md](names.md)). Started under a name that
+is not its own, a link to it or a copy of it, `okrun` reads `<name>.okrun` in the directory
+that holds the name and starts what it states: an image, entered with the name it was started
+under, or a program of the system, started as given; the record's arguments come before the
+caller's, and its `set` and `prepend` values are the target's. The directory is argument zero's
+where it states one, the started file's on Windows, and the first directory of `PATH` that holds
+the name elsewhere, where the implementation names the file a link resolves to. A request to end
+the runner reaches the program it started, and the runner ends as that program ends. A name
+without a record is `okrun`'s own command line, unchanged. `examples/launch` reports what an
+image started by name observes, and `tools/tests/names.py` runs the record's forms and refusals
+on all four hosts.
+
 ## An image
 
 ```sh

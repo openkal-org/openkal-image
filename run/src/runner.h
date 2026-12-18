@@ -5,6 +5,7 @@
 #include <openkal/prof.h>
 // OKRUN_HAS_<INTERFACE> and OKRUN_COMPILED_INTERFACES (build.mcpp, 0.6).
 #include "provided.inc"
+struct okrun_options;   // okrun.h
 
 // ONE INTERFACE, TWO RUNNERS (0.6.3). This header, bindings.cpp and adapters.cpp are both
 // runners'. The full runner (full/) reads images from files, keeps a cache of their placements and
@@ -76,6 +77,12 @@ int start_program(const kal_spawn* how, const char* path, kal_uintptr path_len,
                   const char** argv, const kal_uintptr* argv_lens, kal_uintptr argc,
                   const char** envp, const kal_uintptr* envp_lens, kal_uintptr envc,
                   const kal_spawn_streams* streams, kal_process* out);
+// THE START BY NAME (0.8.1, docs/names.md): okrun started under a name whose
+// launch record `<name>.okrun' lies in the directory holding the name starts
+// what the record states. -1 where the name has no record (the command line is
+// okrun's own); otherwise how the start ended: the target's end, or 127 with
+// the reason written. The core runner reads no file, and no name has a record.
+int start_by_name(int argc, char** argv, const ::okrun_options& options);
 // openkal.space's names, each with a null address where the implementation
 // does not provide the interface (src/bindings.cpp).
 const binding* space_bindings(unsigned long& count);

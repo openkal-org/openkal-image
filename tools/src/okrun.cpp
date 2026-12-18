@@ -11,6 +11,11 @@
 //   --argv0=<name>        the name the image is told it was started as, its
 //                         first argument, in place of the image's name (0.7.1)
 //
+// STARTED UNDER ANOTHER NAME (0.8.1) --- a link to okrun, or a copy of it ---
+// okrun starts what `<name>.okrun', in the directory that holds the name,
+// states: an image, or a program of the system (docs/names.md). A name without
+// such a record is this command line.
+//
 // `okrun cache [list]' lists what the runner keeps for this machine (0.4: an
 // image's data for this boot's base, snapshots, their markers); `okrun cache gc'
 // removes what was prepared for another boot, and `--all' everything.
