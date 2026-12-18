@@ -118,6 +118,8 @@ jobs:
             bash examples/build-image.sh "$arch" "out/$arch/ending.oke" examples/ending/app.c
             # An image that ends the program itself, through kal_exit (0.7.1).
             bash examples/build-image.sh "$arch" "out/$arch/exits.oke" examples/exits/app.c
+            # What an image started by name observes (0.8.1, docs/names.md).
+            bash examples/build-image.sh "$arch" "out/$arch/launch.oke" examples/launch/app.c
             # An image that starts images, itself and exits.oke, each entered by
             # the runner's loader, and a program of the system as given (0.7.1).
             CPATH="${spec%/openkal/process.h}" bash examples/build-image.sh "$arch" "out/$arch/starts.oke" examples/starts/app.c
@@ -321,6 +323,14 @@ jobs:
         run: |
           python=python3; [ "$RUNNER_OS" = Windows ] && python=python
           "$python" tools/tests/record_env.py --okprof "$OKPROF"
+      - name: Started under another name, okrun starts what the name's record states (0.8.1)
+        run: |
+          # Links to okrun (copies on Windows) with `<name>.okrun' beside each:
+          # an image and a program of the system, the record's arguments before
+          # the caller's, `set' and `prepend', a bare name found on PATH, four
+          # refusals naming the record, and a name without a record unchanged.
+          python=python3; [ "$RUNNER_OS" = Windows ] && python=python
+          "$python" tools/tests/names.py --okrun "$OKRUN" --image "out/${{ matrix.arch }}/launch.oke" --arch "${{ matrix.arch }}"
       - name: A request to end names the call each task waits in (0.7.0)
         run: |
           # Asked to end (SIGTERM; a console's CTRL_BREAK_EVENT on Windows),

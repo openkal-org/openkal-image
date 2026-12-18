@@ -264,6 +264,9 @@ int start_program(const kal_spawn* how, const char* path, kal_uintptr path_len,
 }
 #endif
 
+// No file is read here, so no name has a launch record (runner.h).
+int start_by_name(int, char**, const ::okrun_options&) { return -1; }
+
 }  // namespace okrun
 
 using namespace okrun;

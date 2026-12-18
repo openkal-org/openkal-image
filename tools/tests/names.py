@@ -1,0 +1,125 @@
+"""okrun started under another name runs that name's launch record (0.8.1, docs/names.md).
+
+A directory holds names that are links to okrun (copies on Windows) and, beside
+each, `<name>.okrun'. Each case starts a name and checks what its target
+observed and how the start ended:
+
+  - an image: the name it was started under, the record's arguments before the
+    caller's, the status it ends with; `${arch}' in its path;
+  - an image with values: entered by the runner started again with them;
+  - a program of the system, with `set' and `prepend';
+  - a name found by a search of PATH (argument zero holds no directory);
+  - refusals: a target that is not there, a word the runner does not know, no
+    target, a record too large --- each written with the record's path;
+  - a name without a record is okrun's own command line, as before.
+"""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--okrun', required=True, type=Path)
+parser.add_argument('--image', required=True, type=Path, help='launch.oke of this architecture')
+parser.add_argument('--arch', required=True)
+args = parser.parse_args()
+okrun = args.okrun.resolve()
+image = args.image.resolve()
+windows = os.name == 'nt'
+python = Path(sys.executable).resolve()
+failures = []
+
+
+def name(directory: Path, n: str, record: str) -> Path:
+    """`directory/n' as okrun, with `record' beside it (None: no record)."""
+    target = directory / (n + ('.exe' if windows else ''))
+    if windows:
+        shutil.copyfile(okrun, target)
+    else:
+        target.symlink_to(okrun)
+    if record is not None:
+        (directory / (n + '.okrun')).write_text(record, encoding='utf-8', newline='\n')
+    return target
+
+
+def run(argv, env=None, cwd=None):
+    r = subprocess.run(argv, env=env, cwd=cwd, text=True, capture_output=True, timeout=60)
+    return r.returncode, r.stdout.replace('\r', ''), r.stderr.replace('\r', '')
+
+
+def expect(what, cond, detail):
+    print(('ok    ' if cond else 'FAIL  ') + what)
+    if not cond:
+        print('      ' + str(detail))
+        failures.append(what)
+
+
+with tempfile.TemporaryDirectory(prefix='okrun-names-') as d:
+    root = Path(d)
+    bin_dir = root / 'bin'
+    lib = root / 'lib' / args.arch
+    bin_dir.mkdir()
+    lib.mkdir(parents=True)
+    shutil.copyfile(image, lib / 'launch.oke')
+    env = os.environ.copy()
+    env.pop('OKRUN_LAUNCH', None)
+
+    # An image: the name as started, the record's arguments, then the caller's.
+    greet = name(bin_dir, 'greet', '# an image beside its name\nimage ../lib/${arch}/launch.oke\narg first one\n')
+    rc, out, err = run([str(greet), 'x', '3'], env=env)
+    expect('an image is entered with the name it was started under',
+           rc == 3 and out.splitlines() == [f'argv0 {greet}', 'arg first one', 'arg x', 'arg 3', 'value none'],
+           (rc, out, err))
+
+    # An image with values of its own.
+    valued = name(bin_dir, 'valued', 'image ../lib/${arch}/launch.oke\nset OKRUN_LAUNCH=from the record\n')
+    rc, out, err = run([str(valued), '5'], env=env)
+    expect('an image observes the values its record sets',
+           rc == 5 and out.splitlines() == [f'argv0 {valued}', 'arg 5', 'value from the record'], (rc, out, err))
+
+    # A program of the system, with values set and prepended.
+    code = ('import os,sys; print("|".join(sys.argv[1:])); print(os.environ.get("OKRUN_LAUNCH")); '
+            'print(os.environ.get("OKRUN_LIST")); sys.exit(int(sys.argv[-1]))')
+    native = name(bin_dir, 'native', f'program {python.as_posix()}\narg -c\narg {code}\nset OKRUN_LAUNCH=set\n'
+                                      'prepend OKRUN_LIST=front\n')
+    sep = ';' if windows else ':'
+    rc, out, err = run([str(native), 'a b', '4'], env={**env, 'OKRUN_LIST': 'back'})
+    expect('a program of the system gets the arguments and values, and its status is the start\'s',
+           rc == 4 and out.splitlines() == ['a b|4', 'set', f'front{sep}back'], (rc, out, err))
+    rc, out, err = run([str(native), '0'], env=env)
+    expect('a prepended value with nothing before it is the value',
+           rc == 0 and out.splitlines()[2:] == ['front'], (rc, out, err))
+
+    # A name found by a search of PATH: argument zero holds no directory.
+    rc, out, err = run(['greet', '6'], env={**env, 'PATH': str(bin_dir) + os.pathsep + env.get('PATH', '')})
+    expect('a name found on PATH finds its record',
+           rc == 6 and out.splitlines()[1:] == ['arg first one', 'arg 6', 'value none'], (rc, out, err))
+
+    # Refusals, each naming the record.
+    for n, record, says in [
+        ('missing', 'image ../lib/${arch}/nothing.oke\n', 'names a target that is not there'),
+        ('unknown', 'image ../lib/${arch}/launch.oke\nexport A=1\n', 'has a word this runner does not know: export'),
+        ('targetless', 'arg x\n', 'states no image and no program'),
+        ('large', 'arg ' + 'x' * (70 * 1024) + '\n', 'larger than 64 KiB'),
+    ]:
+        p = name(bin_dir, n, record)
+        rc, out, err = run([str(p)], env=env)
+        expect(f'a record that {says.split(":")[0]} is refused with its path',
+               rc == 127 and f'{n}.okrun' in err and says in err, (rc, out, err))
+
+    # No record: okrun's own command line.
+    plain = name(bin_dir, 'plain', None)
+    rc, out, err = run([str(plain), str(lib / 'launch.oke'), '2'], env=env)
+    expect('a name without a record is okrun\'s own command line',
+           rc == 2 and out.splitlines()[1:] == ['arg 2', 'value none'], (rc, out, err))
+    rc, out, err = run([str(okrun), '--argv0=told', str(lib / 'launch.oke'), '1'], env=env)
+    expect('okrun under its own name is unchanged',
+           rc == 1 and out.splitlines()[0] == 'argv0 told', (rc, out, err))
+
+if failures:
+    print(f'{len(failures)} case(s) failed')
+    sys.exit(1)
+print('okrun by name: images, values, programs of the system, PATH, refusals and the unchanged command line held')
