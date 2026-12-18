@@ -45,8 +45,8 @@ def name(directory: Path, n: str, record: str) -> Path:
     return target
 
 
-def run(argv, env=None, cwd=None):
-    r = subprocess.run(argv, env=env, cwd=cwd, text=True, capture_output=True, timeout=60)
+def run(argv, env=None, cwd=None, executable=None):
+    r = subprocess.run(argv, env=env, cwd=cwd, executable=executable, text=True, capture_output=True, timeout=60)
     return r.returncode, r.stdout.replace('\r', ''), r.stderr.replace('\r', '')
 
 
@@ -93,8 +93,11 @@ with tempfile.TemporaryDirectory(prefix='okrun-names-') as d:
     expect('a prepended value with nothing before it is the value',
            rc == 0 and out.splitlines()[2:] == ['front'], (rc, out, err))
 
-    # A name found by a search of PATH: argument zero holds no directory.
-    rc, out, err = run(['greet', '6'], env={**env, 'PATH': str(bin_dir) + os.pathsep + env.get('PATH', '')})
+    # A name found by a search of PATH: argument zero holds no directory. The
+    # file is named apart from the vector, as a shell that searched PATH does;
+    # Windows names the copy itself, elsewhere the runner searches PATH.
+    rc, out, err = run(['greet', '6'], env={**env, 'PATH': str(bin_dir) + os.pathsep + env.get('PATH', '')},
+                       executable=str(greet))
     expect('a name found on PATH finds its record',
            rc == 6 and out.splitlines()[1:] == ['arg first one', 'arg 6', 'value none'], (rc, out, err))
 
