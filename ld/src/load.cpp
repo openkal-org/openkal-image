@@ -75,8 +75,15 @@ void unlock() { __atomic_store_n(&g_lock, 0, __ATOMIC_RELEASE); }
 // themselves are permitted on every system this runs upon, and a stride of 32
 // bytes --- below any line size an AArch64 core has --- reaches every line at
 // the cost of repeating some.
+//
+// WINDOWS REFUSES THEM, AND MAKES THE MAINTENANCE ITSELF. Windows on ARM64
+// raises EXCEPTION_ILLEGAL_INSTRUCTION for `dc cvau` at user level (measured
+// on windows-11-arm: the 0.8.2 runner died at its first segment); its maintenance is
+// the call FlushInstructionCache, which the host's publish makes for the part
+// it publishes (openkal-windows' kal_exec_publish_part), and every maintenance
+// here follows a publish of the same bytes.
 void sync_instructions(unsigned char* from, unsigned char* to) {
-#if defined(__aarch64__)
+#if defined(__aarch64__) && !defined(_WIN32)
     constexpr unsigned long long line = 32;
     const auto b = reinterpret_cast<unsigned long long>(from), e = reinterpret_cast<unsigned long long>(to);
     for (auto p = b & ~(line - 1); p < e; p += line) __asm__ __volatile__("dc cvau, %0" :: "r"(p) : "memory");
