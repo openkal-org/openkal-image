@@ -251,6 +251,16 @@ takes is the runner's implementation's, so the change reaches every image with t
 a rebuild of the image. The default `^0.28.1` already resolves 0.28.2; a higher floor would refuse
 every released group before 0.33.4, which this repository's CI builds the i686 runner over.
 
+Version 0.8.3 adds Windows on ARM64. The runner is `aarch64-windows-gnu`, cross-built on x86_64
+Windows over the MinGW-w64 base and openkal-windows 0.24.2, whose import libraries for ARM64 are
+the base's; the release runs it on Windows 11 Arm before attaching it. On that system a
+maintenance instruction of the instruction cache at user level (`dc cvau`) raises
+EXCEPTION_ILLEGAL_INSTRUCTION, and the 0.8.2 runner died at an image's first segment. The
+maintenance there is the system's call, `FlushInstructionCache`, which openkal-windows'
+`kal_exec_publish_part` makes for the part it publishes; the loader performs none of its own on a
+Windows build, where every maintenance follows a publish of the same bytes. No other system's
+runner changes.
+
 ## An image
 
 ```sh
