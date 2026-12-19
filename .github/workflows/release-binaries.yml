@@ -35,6 +35,10 @@ on:
         description: "Branch of mcpp-community/mcpp to build with (empty = the released mcpp)"
         required: false
         default: ""
+      systems:
+        description: "all, or windows-aarch64 alone (a system added to a published release, whose other assets stay as published)"
+        required: false
+        default: "all"
 
 permissions:
   contents: write
@@ -74,6 +78,7 @@ env:
 jobs:
   binaries:
     name: ${{ matrix.id }}
+    if: (github.event.inputs.systems || 'all') == 'all'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -392,3 +397,134 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$RELEASE_TAG" out/*
+
+  # WINDOWS ON ARM64 (0.8.2's added system; mcpp-community/mcpp design 2026-12-18
+  # §11.1): the three programs built on an x86_64 Windows machine for
+  # `aarch64-windows-gnu`, over the MinGW-w64 base and not the platform's hosted
+  # arrangement (clang has no LP64 environment for aarch64 COFF, which the
+  # platform's C library needs; openkal-platform 0.33.5 builds its runner there
+  # the same way), and two aarch64 images sealed by this machine's own okld for
+  # the run. The programs run, and are attached, on a Windows 11 Arm machine.
+  windows-aarch64:
+    name: windows-aarch64 (built)
+    if: (github.event.inputs.systems || 'all') == 'all' || github.event.inputs.systems == 'windows-aarch64'
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag }}
+      - name: Install xlings
+        shell: pwsh
+        run: |
+          irm https://d2learn.org/xlings-install.ps1.txt | iex
+          "$env:USERPROFILE\.xlings\subos\current\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: The mcpp that packs
+        run: |
+          want="mcpp@$MCPP_VERSION"
+          [ -n "${MCPP_SOURCE_REF:-}" ] && want=mcpp
+          for attempt in 1 2 3 4 5 6; do
+            xlings update > /dev/null 2>&1 || true
+            if xlings install "$want" -y -g; then break; fi
+            [ "$attempt" = 6 ] && { echo "::error::mcpp could not be installed"; exit 1; }
+            sleep 60
+          done
+          mcpp self config --mirror GLOBAL
+          if [ -n "${MCPP_SOURCE_REF:-}" ]; then
+            src="$RUNNER_TEMP/mcpp-src"
+            git clone --quiet --depth 1 --branch "$MCPP_SOURCE_REF" https://github.com/mcpp-community/mcpp.git "$src"
+            rm -f "$src/.xlings.json"
+            ( cd "$src" && MCPP_JOBS=2 mcpp build --release )
+            built=$(find "$src/target" -type f -name mcpp.exe -path '*/bin/*' | head -1)
+            [ -n "$built" ] || { echo "::error::mcpp did not build from $MCPP_SOURCE_REF"; exit 1; }
+            echo "$(cd "$(dirname "$built")" && pwd)" >> "$GITHUB_PATH"
+          fi
+      - name: okrun, okld and okprof, packed for aarch64-windows-gnu
+        working-directory: tools
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"; suffix="${ASSET_REVISION:+-$ASSET_REVISION}"
+          mkdir -p ../out
+          for tool in okrun okld okprof; do
+            strip_args=()
+            if [ "$tool" = okrun ]; then strip_args=(--no-strip); fi
+            mcpp pack "$tool" --target aarch64-windows-gnu --toolchain llvm@23.1.3 \
+                "${strip_args[@]}" --pkg-format zip -o "$tool-$tag$suffix-windows-aarch64.zip"
+            cp "target/dist/$tool-$tag$suffix-windows-aarch64.zip" ../out/
+          done
+          ls -l ../out
+      - name: Two aarch64 images for the run, sealed by this machine's okld
+        run: |
+          set -euo pipefail
+          ( cd tools && mcpp build --target x86_64-windows-gnu --platform "openkal-platform@$PLATFORM_VERSION" )
+          okld=$(find tools/target/x86_64-windows-gnu -path '*/bin/*' -name okld.exe | head -1)
+          test -n "$okld"
+          bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
+          export CLANG="$bin/clang" LLD="$bin/ld.lld" OKLD="$okld"
+          spec=$(find "$HOME/.mcpp" -path '*openkal*0.27.*/include/openkal/secret.h' -type f | sort -V | tail -1)
+          test -n "$spec"
+          mkdir -p images
+          CPATH="${spec%/openkal/secret.h}" bash examples/build-image.sh aarch64 images/secret.oke examples/secret/app.c
+          bash examples/build-image.sh aarch64 images/names.oke examples/names/app.c
+          ls -l images
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-aarch64
+          path: |
+            out
+            images
+          retention-days: 3
+
+  windows-aarch64-run:
+    name: windows-aarch64 (run on Windows 11 Arm)
+    needs: windows-aarch64
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-aarch64
+          path: .
+      - name: Each program runs here, from its package alone
+        run: |
+          set -euo pipefail
+          echo "this machine: $PROCESSOR_ARCHITECTURE"
+          tag="$RELEASE_TAG"; suffix="${ASSET_REVISION:+-$ASSET_REVISION}"
+          for tool in okrun okld okprof; do
+            root="$RUNNER_TEMP/x-$tool"
+            exe=$(python - "out/$tool-$tag$suffix-windows-aarch64.zip" "$root" <<'PY'
+          import json, os, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              z.extractall(sys.argv[2])
+              top = os.path.commonpath([n for n in z.namelist()]).split("/")[0]
+          d = json.load(open(os.path.join(sys.argv[2], top, "mcpp-package.json")))
+          print(os.path.join(sys.argv[2], top, d["launch"]["program"]).replace("\\", "/"))
+          PY
+            )
+            "$exe" > "$tool.out" 2>&1 || true
+            cat "$tool.out"
+            grep -q "usage: $tool" "$tool.out" || { echo "::error::$tool did not run here"; exit 1; }
+            upper=$(printf '%s' "$tool" | tr '[:lower:]' '[:upper:]')
+            echo "PACKAGED_${upper}_BIN=$exe" >> "$GITHUB_ENV"
+          done
+      - name: The runner runs aarch64 images (the secret store, the name servers)
+        run: |
+          set -euo pipefail
+          out=$(OKRUN_SECRET_WRITES=1 "$PACKAGED_OKRUN_BIN" images/secret.oke | tr -d '\r')
+          echo "$out"
+          test "$out" = 'secret: round trip' || { echo "::error::the runner and the secret store: $out"; exit 1; }
+          out=$({ "$PACKAGED_OKRUN_BIN" images/names.oke || true; } | tr -d '\r')
+          echo "$out"
+          grep -Eq '^names: name servers [1-9][0-9]*, roots /' <<<"$out" \
+            || { echo "::error::the runner read no name server or no roots: $out"; exit 1; }
+      - name: Attached to the release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" out/* -R "$GITHUB_REPOSITORY"
