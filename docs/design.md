@@ -271,6 +271,11 @@ looked for under okrun's own directory; xlings' native shims already started a p
 path (mcpp-community/mcpp design 2026-12-21, §5.8). A published release builds over
 openkal-platform 0.33.4, as 0.8.3's does.
 
+Version 0.8.5 passes on as many arguments as a start by name is given. The vector had a fixed
+length, 516 words, and a longer start was refused: GSL's build, whose libtool gives `ar` every
+object of the library, ended with status 127 in a home whose `ar` is a link to okrun
+(mcpp-community/mcpp#1114). A record's own arguments stay at most 256.
+
 ## An image
 
 ```sh

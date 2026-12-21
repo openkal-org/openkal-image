@@ -78,6 +78,9 @@ by that path: a program that finds what it ships from its first argument (CMake 
 relocatable interpreter its library) finds it beside itself, where under 0.8.1 to 0.8.3 it looked
 beside the runner's link, the name's file (0.8.4).
 
+The caller's arguments are as many as the system starts a program with (0.8.5); 0.8.1 to 0.8.4
+refused a start whose vector was longer than 516.
+
 An image observes the named values of the program that runs it, and openkal's values are those a
 program was started with, so an image with values of its own is entered by a runner started with
 them: one process more, only for such a record.
