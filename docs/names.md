@@ -69,12 +69,18 @@ says does not happen.
 |---|---|
 | an image, no `set` or `prepend` | in this process, as `okrun --argv0=<name> <image>` runs it |
 | an image with values | this runner started again with the values, as `okrun --argv0=<name> -- <image>` |
-| a program of the system | started as given, with the values; the name it was started under is its first argument |
+| a program of the system | started as given, with the values; its own path is its first argument (0.8.4) |
 
-The target observes, as its arguments, the name as it was started (argument zero, unchanged),
-then the record's arguments, then the caller's. An image observes the named values of the program
-that runs it, and openkal's values are those a program was started with, so an image with values
-of its own is entered by a runner started with them: one process more, only for such a record.
+The target observes, as its arguments, its first argument, then the record's arguments, then the
+caller's. An image's first argument is the name as it was started (unchanged), by which it may
+answer as that name. A program of the system's is its own path, as it observes when it is started
+by that path: a program that finds what it ships from its first argument (CMake its modules, a
+relocatable interpreter its library) finds it beside itself, where under 0.8.1 to 0.8.3 it looked
+beside the runner's link, the name's file (0.8.4).
+
+An image observes the named values of the program that runs it, and openkal's values are those a
+program was started with, so an image with values of its own is entered by a runner started with
+them: one process more, only for such a record.
 
 The start ends as its target ends. A program of the system ends with its status, or, where
 something ended it, `128` and the number the environment reports. A request to end the runner
