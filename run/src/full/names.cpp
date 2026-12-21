@@ -402,8 +402,13 @@ int start_by_name(int argc, char** argv, const okrun_options& options) {
     if (const int e = parse(s, path, text, static_cast<unsigned long>(size), r)) return e;
     if (!present(r.target.s)) return refuse(path, "names a target that is not there:", r.target.s);
 
-    // The vector the target observes: the name as it was started, the
-    // record's arguments, then the caller's.
+    // The vector the target observes: its first argument, the record's
+    // arguments, then the caller's. An image is told the name as it was
+    // started, by which it may answer as that name; a program of the system
+    // its own path, as it observes when it is started by that path (0.8.4): a
+    // program that finds what it ships from its first argument (CMake its
+    // modules, a relocatable interpreter its library) found it beside this
+    // runner's link instead.
     static const char* vec[kMostArgs * 2 + 4];
     static kal_uintptr vlen[kMostArgs * 2 + 4];
     kal_uintptr n = 0;
@@ -429,8 +434,10 @@ int start_by_name(int argc, char** argv, const okrun_options& options) {
         push(argv0_option.s, argv0_option.n);
         push("--", 2);
         push(r.target.s, r.target.n);
-    } else {
+    } else if (r.image) {
         push(argv[0], len(argv[0]));
+    } else {
+        push(r.target.s, r.target.n);
     }
     for (unsigned i = 0; i < r.nargs; ++i)
         if (!push(r.args[i], r.arg_lens[i])) return refuse(path, "and the arguments given are too many");

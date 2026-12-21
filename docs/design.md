@@ -261,6 +261,16 @@ maintenance there is the system's call, `FlushInstructionCache`, which openkal-w
 Windows build, where every maintenance follows a publish of the same bytes. No other system's
 runner changes.
 
+Version 0.8.4 gives a program of the system that a launch record names its own path as its first
+argument, as it observes when it is started by that path ([names.md](names.md)); an image keeps
+the name it was started under, by which it may answer as that name. From 0.8.1 to 0.8.3 the
+program was told the name, the runner's link: a program that finds what it ships from its first
+argument found it beside the runner instead. CMake 4.5.1, started through an xlings home whose
+names are links to okrun (mcpp's registry), stopped with `Could not find CMAKE_ROOT`, its modules
+looked for under okrun's own directory; xlings' native shims already started a program by its
+path (mcpp-community/mcpp design 2026-12-21, §5.8). A published release builds over
+openkal-platform 0.33.4, as 0.8.3's does.
+
 ## An image
 
 ```sh

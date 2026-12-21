@@ -7,7 +7,8 @@ observed and how the start ended:
   - an image: the name it was started under, the record's arguments before the
     caller's, the status it ends with; `${arch}' in its path;
   - an image with values: entered by the runner started again with them;
-  - a program of the system, with `set' and `prepend';
+  - a program of the system, with `set' and `prepend'; its own path as
+    argument zero;
   - a name found by a search of PATH (argument zero holds no directory);
   - refusals: a target that is not there, a word the runner does not know, no
     target, a record too large --- each written with the record's path;
@@ -92,6 +93,21 @@ with tempfile.TemporaryDirectory(prefix='okrun-names-') as d:
     rc, out, err = run([str(native), '0'], env=env)
     expect('a prepended value with nothing before it is the value',
            rc == 0 and out.splitlines()[2:] == ['front'], (rc, out, err))
+
+    # A program of the system observes its own path as argument zero, as it
+    # does when it is started by that path (0.8.4): CMake finds its modules
+    # beside the path it was started by, which was this runner's link before.
+    # What it observes started by its path is the measure: a framework build of
+    # Python on macOS starts itself again inside its application bundle, and
+    # reports that program's path either way.
+    probe = 'import sys; print(sys.orig_argv[0])'
+    own = name(bin_dir, 'own', f'program {python.as_posix()}\narg -c\narg {probe}\n')
+    _, direct, _ = run([python.as_posix(), '-c', probe], env=env)
+    rc, out, err = run([str(own)], env=env)
+    expect('a program of the system observes as argument zero what it observes started by its path, not the name',
+           rc == 0 and out.strip() and os.path.normcase(out.strip()) == os.path.normcase(direct.strip())
+           and Path(out.strip()).name != own.name,
+           (rc, out, err, direct))
 
     # A name found by a search of PATH: argument zero holds no directory. The
     # file is named apart from the vector, as a shell that searched PATH does;
