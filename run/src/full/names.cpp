@@ -409,13 +409,16 @@ int start_by_name(int argc, char** argv, const okrun_options& options) {
     // program that finds what it ships from its first argument (CMake its
     // modules, a relocatable interpreter its library) found it beside this
     // runner's link instead.
-    static const char* vec[kMostArgs * 2 + 4];
-    static kal_uintptr vlen[kMostArgs * 2 + 4];
+    // The vector is as long as this start's: the caller's arguments are bounded
+    // by the system alone, and it accepted them (0.8.5; an archiver given the
+    // objects of a library was refused at 516). At most four words precede them,
+    // and a null ends it.
+    const kal_uintptr most = static_cast<kal_uintptr>(argc) + r.nargs + 5;
+    auto** vec = static_cast<const char**>(kal_alloc(most * sizeof(const char*), alignof(const char*)));
+    auto* vlen = static_cast<kal_uintptr*>(kal_alloc(most * sizeof(kal_uintptr), alignof(kal_uintptr)));
+    if (!vec || !vlen) return refuse(path, "is started with arguments there is no memory for");
     kal_uintptr n = 0;
-    auto push = [&](const char* a, unsigned long k) {
-        if (n == sizeof vec / sizeof vec[0]) return false;
-        vec[n] = a; vlen[n++] = k; return true;
-    };
+    auto push = [&](const char* a, unsigned long k) { vec[n] = a; vlen[n++] = k; };
     // An image with values of its own is entered by this runner started again
     // with them (an image observes the values of the program that runs it,
     // and openkal's are what the program was started with), as
@@ -439,10 +442,8 @@ int start_by_name(int argc, char** argv, const okrun_options& options) {
     } else {
         push(r.target.s, r.target.n);
     }
-    for (unsigned i = 0; i < r.nargs; ++i)
-        if (!push(r.args[i], r.arg_lens[i])) return refuse(path, "and the arguments given are too many");
-    for (int i = 1; i < argc; ++i)
-        if (!push(argv[i], len(argv[i]))) return refuse(path, "and the arguments given are too many");
+    for (unsigned i = 0; i < r.nargs; ++i) push(r.args[i], r.arg_lens[i]);
+    for (int i = 1; i < argc; ++i) push(argv[i], len(argv[i]));
     vec[n] = nullptr;
 
     if (r.image && !again) {

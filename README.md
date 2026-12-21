@@ -14,7 +14,7 @@ architecture that has a runner.
 `libokld` is the loader at run time and `okld` is the tool on the build machine. They share a
 root and differ in role, as `ld.so` and `ld` do.
 
-Release 0.8.4, for openkal 0.27.1: one tag and archive for the four packages.
+Release 0.8.5, for openkal 0.27.1: one tag and archive for the four packages.
 
 ## An image, by hand
 

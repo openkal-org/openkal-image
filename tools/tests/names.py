@@ -94,6 +94,22 @@ with tempfile.TemporaryDirectory(prefix='okrun-names-') as d:
     expect('a prepended value with nothing before it is the value',
            rc == 0 and out.splitlines()[2:] == ['front'], (rc, out, err))
 
+    # As many arguments as the system starts a program with (0.8.5): 516 words
+    # were the most before, and an archiver given a library's objects was refused.
+    many = [f'a{i}' for i in range(3000)]
+    counting = 'import sys; print(len(sys.argv) - 1, sys.argv[-1])'
+    counted = name(bin_dir, 'counted', f'program {python.as_posix()}\narg -c\narg {counting}\n')
+    rc, out, err = run([str(counted), *many], env=env)
+    expect('a program of the system gets three thousand arguments',
+           rc == 0 and out.split() == ['3000', 'a2999'], (rc, out[-200:], err))
+    for n, value in [('manyimage', 'none'), ('manyvalued', 'v')]:
+        record = 'image ../lib/${arch}/launch.oke\n' + ('' if value == 'none' else f'set OKRUN_LAUNCH={value}\n')
+        rc, out, err = run([str(name(bin_dir, n, record)), *many, '4'], env=env)
+        lines = out.splitlines()
+        expect(f'an image gets three thousand arguments ({n})',
+               rc == 4 and len(lines) == 3003 and lines[1] == 'arg a0' and lines[-2:] == ['arg 4', f'value {value}'],
+               (rc, len(lines), lines[-3:], err))
+
     # A program of the system observes its own path as argument zero, as it
     # does when it is started by that path (0.8.4): CMake finds its modules
     # beside the path it was started by, which was this runner's link before.
