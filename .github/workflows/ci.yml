@@ -336,7 +336,8 @@ jobs:
           # Asked to end (SIGTERM; a console's CTRL_BREAK_EVENT on Windows),
           # okrun writes the openkal call each task of the image waits in, then
           # ends the program as the request would have; an image that took the
-          # requests over is named the same and ends by itself.
+          # requests over is named only if it still runs a second later, and
+          # nothing is written to a terminal (0.8.6).
           python=python3; [ "$RUNNER_OS" = Windows ] && python=python
           "$python" tools/tests/end_request.py --okrun "$OKRUN" --image "out/${{ matrix.arch }}/ending.oke"
       - name: Under a debugger, a program ends as its image ends it (0.7.1)

@@ -4,13 +4,16 @@ okrun runs examples/ending, whose main task joins another that waits upon a
 word, and is asked to end (SIGTERM; on Windows CTRL_BREAK_EVENT to its process
 group): its error stream names each task the image printed --- the main task in
 kal_task_join, the other in kal_task_wait --- and the program ends as the
-request would have ended it. With `takes' the image took the requests over: the
-record names kal_task_wait and kal_time_sleep, and the image ends by itself with
-its own status, 7."""
+request would have ended it. With `takes' the image took the requests over and
+ends by itself with its own status, 7: nothing is written (0.8.6). With `takes
+slowly' it still runs a second after the request, and the record names both
+tasks in kal_time_sleep. To a terminal nothing is written, whoever ends the
+program."""
 import argparse
 import os
 from pathlib import Path
 import re
+import select
 import signal
 import subprocess
 import threading
@@ -74,8 +77,53 @@ assert status == ended_as_requested, (status, ended_as_requested)
 print(f'  ok  asked to end, the record names the call of each task, and the program ended as asked ({status})')
 
 status, main, other, out, err = ask_to_end('takes')
-assert f'okrun:   task {main} (main): kal_task_wait' in err, err
+assert 'ending: asked to end, and the image ends by itself' in out, out
+assert err == '', err
+assert status == 7, status
+print('  ok  an image that took the request over and ends leaves no record (7)')
+
+status, main, other, out, err = ask_to_end('takes', 'slowly')
+assert err.count('okrun: asked to end') == 1, err
+assert f'okrun:   task {main} (main): kal_time_sleep' in err, err
 assert f'okrun:   task {other}: kal_time_sleep' in err, err
 assert 'ending: asked to end, and the image ends by itself' in out, out
 assert status == 7, status
-print('  ok  an image that took the requests over is named the same, and ends by itself (7)')
+print('  ok  one that still runs a second later is named the same, and ends by itself (7)')
+
+
+def ask_at_a_terminal(*extra):
+    """The same with the program's streams at a terminal of its own; what the terminal received."""
+    import pty
+    pid, screen = pty.fork()
+    if pid == 0:
+        os.execv(args.okrun, [str(args.okrun), str(args.image), *extra])
+    received = b''
+    asked = False
+    until = time.monotonic() + 60
+    while time.monotonic() < until:
+        if not select.select([screen], [], [], 0.5)[0]:
+            continue
+        try:
+            read = os.read(screen, 65536)
+        except OSError:  # the program ended and no one holds the terminal's other end
+            break
+        if not read:
+            break
+        received += read
+        if not asked and b'\n' in received:
+            asked = True
+            time.sleep(0.5)
+            os.write(screen, b'\x03')  # Ctrl-C, which the terminal makes a request of
+    else:
+        os.kill(pid, signal.SIGKILL)
+    status = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    os.close(screen)
+    return status, received.decode()
+
+
+if not windows:
+    for extra, ended in (((), -signal.SIGINT), (('takes', 'slowly'), 7)):
+        status, received = ask_at_a_terminal(*extra)
+        assert 'ending: main ' in received and 'okrun:' not in received, received
+        assert status == ended, (status, ended)
+    print('  ok  at a terminal Ctrl-C ends each, and nothing is written there')
