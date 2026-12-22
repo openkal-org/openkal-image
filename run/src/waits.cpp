@@ -15,10 +15,16 @@
 // runner took it: the program ends as the request would have ended it
 // (`kal_process_end_as_requested'), unless the image took the requests over
 // itself (`requests_taken'). Such an image is given a word of the runner's,
-// counted as the implementation counts its own once the record is written: on
-// the implementation's word the image woke with the runner's task and could end
-// the program before the record was written (measured: it ended first, and no
-// record was written).
+// counted as the implementation counts its own.
+//
+// THE RECORD IS FOR A PROGRAM THAT DOES NOT END, AND FOR WHOEVER KEEPS THE ERROR
+// STREAM (0.8.6). An image that took the requests over is given its request at
+// once, and its lines are written if it still runs a second later (`kEnds'): one
+// that ends as it was asked to leaves none. No line is written to a terminal: a
+// person who types Ctrl-C asked for the program's end and not for its tasks, and
+// lines the program did not write break the part of the screen it draws again.
+// Measured with 0.8.5: xlings, interrupted while it downloaded, ended within
+// 0.12 s, its progress left above nineteen lines of the runner's.
 //
 // A TABLE KEYED BY THE TASK'S IDENTITY, as prof.cpp keeps its phases, rather
 // than thread-local storage: this library may be linked into a program that
@@ -180,7 +186,13 @@ void put_line(kal_uintptr task, unsigned long call, const binding* names, unsign
     put("\n");
 }
 
+// How long an image that took a request over has to end before its lines are
+// written. A harness that ends a program by force waits longer (mtest: two
+// seconds), and so still receives them.
+constexpr kal_u64 kEnds = 1000000000ull;
+
 void write_record() {
+    if (kal_stream_props(kal_stderr()) & KAL_STREAM_PROP_INTERACTIVE) return;
     unsigned long count = 0;
     const binding* names = bindings(count);
     put("okrun: asked to end; the openkal call each task of the image waits in:\n");
@@ -219,23 +231,31 @@ void wait_for_requests() {
     __atomic_store_n(&g_word, word, __ATOMIC_RELEASE);
     profile_note("requests", "taken: a request writes the call each task waits in", 0);
     kal_u32 seen = 0;
+    kal_u64 due = 0;  // when the lines of an image that took a request over are written; zero: none are owed
     for (;;) {
         // The program ends as the image ended it: a request that comes now is
         // not acted on.
         if (__atomic_load_n(&g_ending, __ATOMIC_ACQUIRE)) return;
         const kal_u32 now = __atomic_load_n(word, __ATOMIC_ACQUIRE);
         if (now == seen) {
+            const kal_u64 at = due ? kal_time_monotonic() : 0;
+            if (due && at >= due) {
+                write_record();
+                due = 0;
+                continue;
+            }
             // A wait that fails is tried again a little later, rather than at once and for ever.
-            if (kal_task_wait(word, now, 0) != kal_ok) kal_time_sleep(10000000ull);
+            if (kal_task_wait(word, now, due ? due - at : 0) != kal_ok) kal_time_sleep(10000000ull);
             continue;
         }
         const kal_u32 requests = now - seen;
         seen = now;
-        write_record();
         if (__atomic_load_n(&g_taken, __ATOMIC_ACQUIRE)) {
             deliver(requests);
+            if (!due) due = kal_time_monotonic() + kEnds;
             continue;
         }
+        write_record();
         kal_process_end_as_requested();
         // It returns only where the program has not been asked to end, and it has.
         static const char why[] = "okrun: asked to end, and kal_process_end_as_requested returned";

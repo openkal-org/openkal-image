@@ -276,6 +276,14 @@ length, 516 words, and a longer start was refused: GSL's build, whose libtool gi
 object of the library, ended with status 127 in a home whose `ar` is a link to okrun
 (mcpp-community/mcpp#1114). A record's own arguments stay at most 256.
 
+Version 0.8.6 writes the record of a request to end where it is of use
+([When the program is asked to end](#when-the-program-is-asked-to-end)): for an image that takes the
+requests over, only if it still runs a second after the request, and never to a terminal. Under
+0.8.5 Ctrl-C in a program published as an image left the runner's lines, one per task, on the
+user's screen, above them a progress display the program could no longer take back, although the
+program had ended as it was asked to (measured with xlings: ended within 0.12 s, nineteen lines).
+A published release builds over openkal-platform 0.33.9.
+
 ## An image
 
 ```sh
@@ -455,9 +463,8 @@ waits it is in. The calls that wait are those that return only when another part
 passes (`run/build.mcpp`): the operations `openkal.timeout` bounds and its own forms of them,
 `kal_task_wait`, `kal_task_join`, `kal_time_sleep`, `kal_stream_flush`, `kal_fs_open`,
 `kal_fs_lock`, `kal_conn_open`, `kal_conn_accept`, `kal_conn_send`, `kal_conn_recv` and
-`kal_datagram_send_to`. A request
-writes the lines to the runner's error stream, within a second where the implementation bounds a
-write:
+`kal_datagram_send_to`. A request writes the lines to the runner's error stream, within a second
+where the implementation bounds a write:
 
 ```text
 okrun: asked to end; the openkal call each task of the image waits in:
@@ -467,8 +474,12 @@ okrun:   task 2548380: kal_task_wait
 
 and is then acted on as it was before the runner took it: the program ends as the request would
 have ended it (`kal_process_end_as_requested`), so its starter observes the same end. An image that
-takes the requests over itself is given a word that the runner counts once the record is written,
-and acts on each request as it always did; each request writes the record. A task in none of the
+takes the requests over itself is given a word of the runner's and acts on each request as it always
+did; its lines are written if it still runs a second after the request (0.8.6), so an image that ends
+as it was asked to leaves none. Nothing is written to a terminal (`KAL_STREAM_PROP_INTERACTIVE`,
+0.8.6): there the request is Ctrl-C, whose author asked for the program's end, and the lines would
+break the part of the screen the program draws again. An error stream kept in a file or a pipe
+receives them. A task in none of the
 calls that wait is `in no call that waits`: it runs its own code, or a call that returns by itself.
 A harness that asks a program to end and waits a moment before it ends it by force so learns what
 each task was waiting for. Where the implementation reports no request to end, or no task can be

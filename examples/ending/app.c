@@ -7,9 +7,10 @@
  *
  * With the argument `takes', the image first takes the requests to end over
  * (kal_process_stop_requested): the other task sleeps, the main task waits upon
- * the request word, and once asked the image says so and returns 7. okrun
- * writes the record --- kal_task_wait and kal_time_sleep --- and leaves the
- * request to the image. tools/tests/end_request.py asks and reads both. */
+ * the request word, and once asked the image says so and returns 7: it ends at
+ * once, and okrun writes nothing (0.8.6). With `takes slowly' it sleeps two
+ * seconds before it returns: okrun writes the record, kal_time_sleep twice.
+ * tools/tests/end_request.py asks and reads each. */
 typedef unsigned long kal_uintptr;
 typedef long kal_intptr;
 typedef unsigned int kal_u32;
@@ -79,6 +80,7 @@ __attribute__((visibility("default"))) int ok_main(void) {
         return 0;
     }
     while (__atomic_load_n(stop, __ATOMIC_ACQUIRE) == 0) kal_task_wait(stop, 0, 0);
+    if (kal_env_arg_count() > 2) kal_time_sleep(2ull * 1000000000ull);
     put("ending: asked to end, and the image ends by itself\n");
     return 7;
 }
