@@ -1588,6 +1588,7 @@ int enter(search& s, const void* bytes, unsigned long long size, const char* nam
     state().argv = argv;
     state().name = name;
     state().carried = s.options && s.options->carried;
+    state().loader = s.options ? s.options->loader : nullptr;
     state().started = true;
     prepare_host(s, true);
     const snapshotting snapshot = snapshot_mode();

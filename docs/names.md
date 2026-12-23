@@ -89,10 +89,13 @@ states the path already: a first argument that names the record's image from a r
 and is not passed on (0.9.1). Under a link the loader is `okrun` itself, and nothing is left out.
 An image that starts another image has its loader started as `okrun`, whatever its file is called.
 
+**A copy that has `okrun` beside it is as a link to it** (0.9.1): the loader of its image, and of every
+image started from there, is that `okrun`. An image another one started is started again by the file of
+its loader as well, and a copy would take its path for a word of the caller's.
+
 **A package holds the runner as `bin/okrun` and its names as links to it.** A system that lists
 image files as programs (`KAL_SPAWN_STARTS_IMAGES`) starts the loader by the name of its file, which
-has to be `okrun`'s own there. Where links are not to be had the names are copies: on such a system
-no program but an image starts an image.
+has to be `okrun`'s own there. Where links are not to be had the names are copies beside `bin/okrun`.
 
 The caller's arguments are as many as the system starts a program with (0.8.5); 0.8.1 to 0.8.4
 refused a start whose vector was longer than 516.

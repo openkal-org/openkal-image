@@ -13,7 +13,8 @@ observed and how the start ended:
   - refusals: a target that is not there, a word the runner does not know, no
     target, a record too large --- each written with the record's path;
   - a copy of the runner: the image that starts itself again by the file of its
-    loader and its own path, and one that starts other images;
+    loader and its own path, and one that starts other images; and with okrun
+    beside the copy, which is then the loader;
   - a name that is a link to another, which has the record, once and twice;
   - a name without a record is okrun's own command line, as before.
 """
@@ -163,6 +164,16 @@ with tempfile.TemporaryDirectory(prefix='okrun-names-') as d:
         (copies / 'under.okrun').write_text('image ../lib/${arch}/starts.oke\n', encoding='utf-8', newline='\n')
         rc, out, err = run([str(under), python.as_posix(), '-c', 'raise SystemExit(5)'], env=env)
         expect('an image under a copy of the runner starts other images', 'starts: ok' in out.splitlines(), (rc, out, err))
+    # The runner beside the copy is the loader of the image and of what it starts,
+    # as under a link: nobody who starts an image again names the copy then.
+    beside = copies / ('okrun' + ('.exe' if windows else ''))
+    shutil.copy2(okrun, beside)
+    if starts.is_file():
+        rc, out, err = run([str(under), python.as_posix(), '-c', 'raise SystemExit(5)'], env=env)
+        expect('an image under a copy with okrun beside it starts other images', 'starts: ok' in out.splitlines(), (rc, out, err))
+        rc, out, err = run([str(under), 'loader'], env=env)
+        expect('and has that okrun as its loader', out.split()[:1] == ['loader'] and Path(out.split(None, 1)[1].strip()).name == beside.name, (rc, out, err))
+    beside.unlink()
     if not windows:
         elsewhere = root / 'elsewhere'
         elsewhere.mkdir()

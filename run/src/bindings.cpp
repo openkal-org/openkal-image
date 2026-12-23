@@ -142,9 +142,10 @@ OKRUN_IMAGE_ABI kal_intptr own_kal_env_image(char* out, kal_uintptr cap) {
 }
 // The program that runs the image: the runner's own image, as the process's
 // implementation names it (SPEC 12.3) --- which with the image's name starts
-// the same program again.
+// the same program again; or the loader the runner was told of, through which
+// it starts images as well (docs/names.md: the one beside a copy).
 OKRUN_IMAGE_ABI kal_intptr own_kal_env_loader(char* out, kal_uintptr cap) {
-    return kal_env_image(out, cap);
+    return state().loader ? give(state().loader, length(state().loader), out, cap) : kal_env_image(out, cap);
 }
 
 // THE LOADER'S OWN INTERFACES (SPEC 12.3, 0.2): openkal.prof and openkal.debug

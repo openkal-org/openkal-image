@@ -30,6 +30,10 @@
 // image that starts another has the loader started as okrun, whatever its file
 // is called (run.cpp, `compose').
 //
+// A COPY THAT HAS OKRUN BESIDE IT IS AS A LINK TO IT (0.9.1): that file is the
+// loader of the image it starts and of the images started from there. Another
+// image that starts itself again would else be a word given to this name.
+//
 // NOTHING CHANGES WHERE THERE IS NO RECORD: a name without one is okrun's own
 // command line, as before.
 
@@ -152,6 +156,18 @@ bool split(const char* argv0, started& out) {
     out.name.add(file, name);
     if (base > 0) out.dir.add(argv0, base - 1 == 0 ? 1 : base - 1);
     return out.file.ok && out.name.ok && out.dir.ok;
+}
+
+// The runner that lies beside the file of this one; that file itself where it is
+// called okrun, or where there is none.
+const char* own_beside(const char* file) {
+    static line at;
+    if (!file) return nullptr;
+    unsigned long base = len(file);
+    while (base > 0 && !sep(file[base - 1])) --base;
+    at.clear();
+    at.add(file, base).add(windows() ? "okrun.exe" : "okrun");
+    return at.ok && present(at.s) ? at.s : file;
 }
 
 // Whether the file `path' has the name of this start: it is then a copy of the
@@ -465,6 +481,8 @@ int start_by_name(int argc, char** argv, const okrun_options& options) {
 
     // The image's own path, where this file is what it was told its loader is.
     const bool itself = r.image && argc > 1 && absolute(argv[1]) && is_file_of(s, options.loader) && same_file(argv[1], r.target.s);
+    okrun_options as_okrun = options;
+    as_okrun.loader = own_beside(options.loader);
 
     // The vector the target observes: its first argument, the record's
     // arguments, then the caller's. An image is told the name as it was
@@ -488,13 +506,10 @@ int start_by_name(int argc, char** argv, const okrun_options& options) {
     // and openkal's are what the program was started with), as
     // `okrun --argv0=<name> -- <image>'.
     const bool again = r.image && r.nenv > 0;
-    static char self[kName];
     static line argv0_option;
     argv0_option.clear();
     if (again) {
-        const kal_intptr sn = kal_env_image(self, sizeof self - 1);
-        if (sn <= 0 || sn >= static_cast<kal_intptr>(sizeof self)) return refuse(path, "states values, and this runner cannot name itself to start again");
-        self[sn] = 0;
+        if (!as_okrun.loader) return refuse(path, "states values, and this runner cannot name itself to start again");
         argv0_option.add("--argv0=").add(argv[0]);
         if (!argv0_option.ok) return refuse(path, "is started under a name too long to pass on");
         push("okrun", 5);
@@ -512,13 +527,13 @@ int start_by_name(int argc, char** argv, const okrun_options& options) {
 
     if (r.image && !again) {
         static char why[512];
-        okrun_run_file(r.target.s, static_cast<int>(n), vec, &options, why, sizeof why);
+        okrun_run_file(r.target.s, static_cast<int>(n), vec, &as_okrun, why, sizeof why);
         return refuse(path, "names an image that could not be run:", why);
     }
     static environment env;
     env.count = 0; env.used = 0;
     if (!compose(r, env)) return refuse(path, "states values that, with this program's, are too many or too long");
-    return start_and_wait(path, again ? self : r.target.s, vec, vlen, n, env);
+    return start_and_wait(path, again ? as_okrun.loader : r.target.s, vec, vlen, n, env);
 }
 
 }  // namespace okrun
