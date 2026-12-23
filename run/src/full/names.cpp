@@ -19,6 +19,15 @@
 // are searched in order, as the starter searched them, and the first that holds
 // the name is the one.
 //
+// A LINK TO A COPY (0.9.1) has no record beside it: the copy has one, and the
+// file the implementation names is the copy. The name is looked at first, then
+// that file, unless it is called okrun.
+//
+// AN IMAGE THAT STARTS ITSELF AGAIN is started by the file of its loader and
+// its own path (kal_env_loader, kal_env_image). Where the name is a copy of
+// this runner, that file is the name, whose record states the path already: the
+// path is not a word of whoever started it, and is not passed on (0.9.1).
+//
 // NOTHING CHANGES WHERE THERE IS NO RECORD: a name without one is okrun's own
 // command line, as before.
 
@@ -82,6 +91,21 @@ bool present(const char* path) {
     return true;
 }
 
+// Whether both names are one file.
+bool same_file(const char* a, const char* b) {
+    kal_node_info of[2];
+    const char* const names[2] = { a, b };
+    for (int i = 0; i < 2; ++i) {
+        kal_dir dir{};
+        const char* rest = nullptr;
+        if (!locate_path(names[i], dir, rest)) return false;
+        of[i] = {};
+        of[i].self_size = sizeof of[i];
+        if (kal_fs_info(dir, rest, len(rest), 0, KAL_INFO_IDENTITY, &of[i]) != kal_ok || !(of[i].present & KAL_INFO_IDENTITY)) return false;
+    }
+    return of[0].identity[0] == of[1].identity[0] && of[0].identity[1] == of[1].identity[1];
+}
+
 // A file's bytes, at most `cap' of them; -1 where it cannot be opened, -2 where
 // it cannot be read or is larger.
 long read_small(const char* path, char* out, unsigned long cap) {
@@ -126,6 +150,19 @@ bool split(const char* argv0, started& out) {
     out.name.add(file, name);
     if (base > 0) out.dir.add(argv0, base - 1 == 0 ? 1 : base - 1);
     return out.file.ok && out.name.ok && out.dir.ok;
+}
+
+// Whether the file `path' has the name of this start: it is then a copy of the
+// runner, and no link to it.
+bool is_file_of(const started& s, const char* path) {
+    if (!path) return false;
+    unsigned long base = len(path);
+    while (base > 0 && !sep(path[base - 1])) --base;
+    const char* file = path + base;
+    if (len(file) != s.file.n) return false;
+    for (unsigned long i = 0; i < s.file.n; ++i)
+        if (windows() ? low(file[i]) != low(s.file.s[i]) : file[i] != s.file.s[i]) return false;
+    return true;
 }
 
 // The directory of the name, where argument zero does not state one.
@@ -386,21 +423,27 @@ int start_and_wait(const line& record_path, const char* path, const char** argv,
 int start_by_name(int argc, char** argv, const okrun_options& options) {
     if (argc < 1 || !argv[0] || !argv[0][0]) return -1;
     static started s;
-    s.name.clear(); s.file.clear(); s.dir.clear();
-    if (!split(argv[0], s) || same(s.name.s, "okrun")) return -1;
-    if (!find_dir(s)) return -1;
     static line path;
-    path.clear();
-    path.add(s.dir.s, s.dir.n).add("/").add(s.name.s, s.name.n).add(".okrun");
-    if (!path.ok) return -1;
     static char text[kRecord + 1];
-    const long size = read_small(path.s, text, kRecord);
+    // The record beside the name as it was started; -1 where there is none.
+    auto beside = [&](const char* name) -> long {
+        s.name.clear(); s.file.clear(); s.dir.clear(); path.clear();
+        if (!split(name, s) || same(s.name.s, "okrun") || !find_dir(s)) return -1;
+        path.add(s.dir.s, s.dir.n).add("/").add(s.name.s, s.name.n).add(".okrun");
+        return path.ok ? read_small(path.s, text, kRecord) : -1;
+    };
+    long size = beside(argv[0]);
+    // The file the name leads to, where the name is not okrun's own.
+    if (size == -1 && !same(s.name.s, "okrun") && options.loader) size = beside(options.loader);
     if (size == -1) return -1;   // no record: okrun's own command line
     if (size < 0) return refuse(path, "cannot be read, or is larger than 64 KiB");
     static record r;
     r.image = false; r.target.clear(); r.nargs = 0; r.nenv = 0;
     if (const int e = parse(s, path, text, static_cast<unsigned long>(size), r)) return e;
     if (!present(r.target.s)) return refuse(path, "names a target that is not there:", r.target.s);
+
+    // The image's own path, where this file is what it was told its loader is.
+    const bool itself = r.image && argc > 1 && absolute(argv[1]) && is_file_of(s, options.loader) && same_file(argv[1], r.target.s);
 
     // The vector the target observes: its first argument, the record's
     // arguments, then the caller's. An image is told the name as it was
@@ -443,7 +486,7 @@ int start_by_name(int argc, char** argv, const okrun_options& options) {
         push(r.target.s, r.target.n);
     }
     for (unsigned i = 0; i < r.nargs; ++i) push(r.args[i], r.arg_lens[i]);
-    for (int i = 1; i < argc; ++i) push(argv[i], len(argv[i]));
+    for (int i = itself ? 2 : 1; i < argc; ++i) push(argv[i], len(argv[i]));
     vec[n] = nullptr;
 
     if (r.image && !again) {

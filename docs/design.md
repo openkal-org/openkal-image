@@ -585,6 +585,12 @@ the program is confined, the image's directory is granted as well, read-only and
 name, or at `/openkal-image` where another grant is near that one. The program finds itself and the images it
 needs, and nothing else that was not granted.
 
+**A copy of the runner under a name** (0.9.1, [names.md](names.md)). An image starts itself again by the file of its
+loader and its own path. Under a link the loader is `okrun`; under a copy it is the name, whose launch record states
+the image already, and the image observed its own path as its first argument. A first argument that is the record's
+image is that path now, and is not passed on. A link to a copy starts what the record beside the copy states, so a
+package holds one file and one record, and any directory of names may link to it.
+
 **An environment that starts images** (0.9.1, openkal 7.29). Asked to (`KAL_SPAWN_STARTS_IMAGES`), an
 implementation has the environment run an image as it runs a program, by the loader that runs the caller, so a
 shell, a build tool or any other program of the system starts one:
