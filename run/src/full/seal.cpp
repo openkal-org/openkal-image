@@ -205,6 +205,7 @@ template <unsigned long I> OKRUN_IMAGE_ABI void refuse() { asked(g_names[I].name
 #define OKRUN_WAIT(n, i)     OKRUN_BIND(n, i)
 #define OKRUN_ABSENT(n, i)   OKRUN_BIND(n, i)
 #define OKRUN_LATER(n, i)    OKRUN_BIND(n, i)
+#define OKRUN_LATER_LENGTH(n, i) OKRUN_BIND(n, i)
 #define OKRUN_ADAPT(n, i)    OKRUN_BIND(n, i)
 #define OKRUN_ADAPT_WAIT(n, i) OKRUN_BIND(n, i)
 const binding g_main[] = {

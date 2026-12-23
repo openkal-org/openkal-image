@@ -34,6 +34,11 @@ On Linux and macOS the implementation names the file a link resolves to, which i
 itself, so a bare name is found as the starter found it. A starter that searched another list
 than the program's `PATH` is not followed.
 
+Where that directory holds no record of the name and the name is a link, the name it leads to is
+looked at in the same way, and the one that leads to, a link at a time (0.9.1):
+`~/bin/luban -> /opt/luban/bin/luban` starts what the record in `/opt/luban/bin` states, whether
+the name there is a copy of the runner or a link to it.
+
 A name with no record is `okrun`'s own command line, exactly as before. `okrun` under its own
 name never reads a record.
 
@@ -77,6 +82,20 @@ answer as that name. A program of the system's is its own path, as it observes w
 by that path: a program that finds what it ships from its first argument (CMake its modules, a
 relocatable interpreter its library) finds it beside itself, where under 0.8.1 to 0.8.3 it looked
 beside the runner's link, the name's file (0.8.4).
+
+An image starts itself again by the file of its loader and its own path (`kal_env_loader`,
+`kal_env_image`). Where the name is a copy of the runner, that file is the name, and its record
+states the path already: a first argument that names the record's image from a root is that path
+and is not passed on (0.9.1). Under a link the loader is `okrun` itself, and nothing is left out.
+An image that starts another image has its loader started as `okrun`, whatever its file is called.
+
+**A copy that has `okrun` beside it is as a link to it** (0.9.1): the loader of its image, and of every
+image started from there, is that `okrun`. An image another one started is started again by the file of
+its loader as well, and a copy would take its path for a word of the caller's.
+
+**A package holds the runner as `bin/okrun` and its names as links to it.** A system that lists
+image files as programs (`KAL_SPAWN_STARTS_IMAGES`) starts the loader by the name of its file, which
+has to be `okrun`'s own there. Where links are not to be had the names are copies beside `bin/okrun`.
 
 The caller's arguments are as many as the system starts a program with (0.8.5); 0.8.1 to 0.8.4
 refused a start whose vector was longer than 516.

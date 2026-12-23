@@ -1,7 +1,7 @@
 [package]
 namespace   = "mcpplibs"
 name        = "openkal-run"
-version     = "0.9.0"
+version     = "0.9.1"
 description = "libokrun: the runner's core --- an ok image's names bound to this process's one openkal implementation, in the image's calling convention, and its entry entered."
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
@@ -20,13 +20,13 @@ requires    = ["mcpp:kernel-abi=openkal"]
 kind = "lib"
 
 [dependencies]
-openkal = "^0.27.3"
+openkal = "^0.27.4"
 openkal-ld = { path = "../ld" }
 
 [defaults."mcpp:kernel-abi=openkal"]
-linux   = "openkal-linux@^0.28.1"
-macos   = "openkal-macos@^0.25.1"
-windows = "openkal-windows@^0.24.1"
+linux   = "openkal-linux@^0.28.7"
+macos   = "openkal-macos@^0.25.3"
+windows = "openkal-windows@^0.24.6"
 'cfg(os = "freebsd")' = "openkal-freebsd@^0.3.1"
 
 # THE INTERFACES THE RUNNER ITSELF CALLS (0.6; 0.6.3 the core runner): an implementation that does
@@ -48,6 +48,11 @@ flags = [
   { glob = "src/full/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti"] },
   { glob = "src/core/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti"] },
 ]
+
+# THE ROLE `okrun --prepare' STARTS THIS PROGRAM IN (0.9.1): openkal-linux has one, the helper a
+# start asks on a system that lets no ordinary program use a namespace it makes.
+[target.'cfg(os = "linux")'.build]
+cxxflags = ["-DOKRUN_HELPER_ROLE=1"]
 
 # ONE INTERFACE, TWO RUNNERS (0.6.3), chosen by what the implementation provides. The full runner
 # reads images from files, keeps a cache and snapshots, starts itself again and digests in

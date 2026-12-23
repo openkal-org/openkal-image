@@ -95,6 +95,7 @@ okld_u64 okld_interface_of(const char* kal_name);
 /* Writes the requirements note's descriptor in place: `interfaces', and the
  * format version this library writes. The section must already be there with
  * room (it is laid down when the image is linked). */
+/* Writes the requirements note, and the image's mark into its identification (0.9.1). */
 int okld_set_requirements(void* bytes, okld_size size, okld_u64 interfaces, struct okld_why* why);
 
 /* Writes the required version note's descriptor (type 6) in place: the version

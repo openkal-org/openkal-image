@@ -29,6 +29,11 @@
 // version, the openkal version whose ledger of names it binds (SPEC 12.5) and
 // the format's version it reads (0.9.0).
 //
+// `okrun --prepare' does what an administrator does once on a system that lets no ordinary
+// program show another one its own names (openkal 0.27.4, clause 7.27): it starts this
+// program in the role its implementation has for that. Elsewhere there is nothing to do,
+// and it says so (0.9.1).
+//
 // The image is told its arguments are the image's (or the okb's) name, or the
 // name `--argv0' gives, and what follows it. The images it needs are found
 // beside it, in `lib/<arch>/' and `lib/' there, and in OKRUN_PATH.
@@ -42,6 +47,18 @@
 #include <openkal.h>
 #include "runner.h"
 #include "version.inc"
+
+// THIS PROGRAM IS A LOADER OF IMAGES (0.9.1, SPEC 12.4, type 7). An implementation whose
+// environment lets a set of programs name an interpreter for a format names the loader
+// that runs its caller (clause 7.29), and knows it by this note. It is here, beside the
+// command line, so that every program built over it has it.
+#if defined(__ELF__)
+__asm__(".pushsection .note.openkal, \"a\", %note\n"
+        " .balign 4\n"
+        " .long 8, 0, 7\n"
+        " .asciz \"OPENKAL\"\n"
+        " .popsection");
+#endif
 
 namespace {
 unsigned long length(const char* s) { unsigned long n = 0; while (s && s[n]) ++n; return n; }
@@ -99,6 +116,14 @@ static int cache(int argc, char** argv) {
 }
 
 extern "C" int okrun_main(int argc, char** argv) {
+#if defined(OKRUN_HELPER_ROLE)
+    // Started in the implementation's role (`--prepare'), a program for which the implementation is
+    // the whole environment does not come here: this one borrows its run-time.
+    if (argc > 0 && same(argv[0], "openkal-start")) {
+        say("okrun: this build cannot be the helper of a start; a released okrun can\n");
+        return 64;
+    }
+#endif
     if (argc >= 2 && same(argv[1], "cache")) return cache(argc, argv);
     okrun_options options{};
     static unsigned char keys[16 * 32];
@@ -114,6 +139,7 @@ extern "C" int okrun_main(int argc, char** argv) {
     if (argc >= 2 && same(argv[1], "--version")
         && (argc == 2 || (argc == 4 && same(argv[2], "--format") && same(argv[3], "json"))))
         return version(argc == 4);
+    if (argc == 2 && same(argv[1], "--prepare")) return okrun::prepare_system(options.loader);
     const char* argv0 = nullptr;
     int i = 1;
     for (; i < argc && argv[i][0] == '-' && argv[i][1] == '-'; ++i) {
@@ -141,6 +167,7 @@ extern "C" int okrun_main(int argc, char** argv) {
     if (i >= argc) {
         say("usage: okrun [--require-signature] [--trust <hex>]... [--debugger] [--prof=<what>[:dir]] [--argv0=<name>] image|okb [arguments...]\n"
             "       okrun cache [list | gc [--all]]\n"
+            "       okrun --prepare\n"
             "       okrun --version [--format json]\n");
         return 2;
     }

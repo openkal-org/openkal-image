@@ -409,6 +409,9 @@ extern "C" int okld_set_requirements(void* bytes, okld_size n, okld_u64 interfac
     copy(d, &major, 4);
     copy(d + 4, &minor, 4);
     copy(d + 8, &interfaces, 8);
+    // The mark an environment that starts images recognises one by (SPEC 12.2), in the
+    // part of the identification ELF leaves unused.
+    copy(static_cast<unsigned char*>(bytes) + 9, "OPENKAL", 7);
     return 0;
 }
 

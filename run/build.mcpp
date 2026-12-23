@@ -81,9 +81,12 @@ int main() {
     // runner over openkal-freebsd 0.2.0 and the DOS carrier over openkal-dos
     // 0.3.0, both of 0.26.2, did not link while kal_process_job_foreground (0.26.3)
     // was bound as any other name. openkal 0.27 (0.8.0) is a minor version
-    // every implementation is written against whole, so none is listed now; the
-    // mechanism stays for the next patch that adds one.
-    const std::set<std::string> later{};
+    // every implementation is written against whole; what its patches added
+    // since is listed. One of them answers a length, and an error negated.
+    const std::set<std::string> later{
+        "kal_fs_dir_apart", "kal_process_job_members", "kal_process_job_pause", "kal_process_job_resume",   // 0.27.4
+        "kal_process_job_reference", "kal_process_name", "kal_event_send" };
+    const std::set<std::string> answers_a_length{ "kal_process_name" };
     // The interfaces a loader answers itself, whatever the implementation provides (SPEC 12.3).
     const std::set<std::string> loaders{ "openkal.prof", "openkal.debug" };
     // THE LEDGER (openkal clause 12.5): every name a release has carried, with
@@ -242,6 +245,7 @@ int main() {
                   own.contains(n) ? "OKRUN_OWN(" :
                   callbacks.contains(n) ? "OKRUN_CALLBACK(" :
                   waits.contains(n) ? "OKRUN_WAIT(" :
+                  answers_a_length.contains(n) ? "OKRUN_LATER_LENGTH(" :
                   later.contains(n) ? "OKRUN_LATER(" : "OKRUN_BIND(")
               << n << ", " << i << ")\n";
         }

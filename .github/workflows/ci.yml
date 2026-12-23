@@ -20,7 +20,9 @@ name: CI
 #              refusals hold. An image at its base, anywhere and unplaced
 #              observes the same memory (0.4.0). Asked to end, okrun names the
 #              openkal call each task of an image waits in, then ends the
-#              program as the request would have (0.7.0). Under a debugger
+#              program as the request would have (0.7.0). The system's shell
+#              starts images where its environment can be told their loader
+#              (0.9.1). Under a debugger
 #              continued to the end, the program ends as the image ends it
 #              (0.7.1). Images across versions (openkal clause 12.5): published
 #              images and every name openkal 0.27 replaced run here; the
@@ -62,6 +64,16 @@ jobs:
           mcpp self config --mirror GLOBAL
           mcpp toolchain install llvm 23.1.3
           mcpp toolchain default "$LLVM"
+      - &unreleased
+        name: What the branches of this name hold and the index does not list yet
+        if: github.event_name == 'pull_request'
+        run: |
+          # openkal's tools/unreleased.py: before a release, the versions of the branches of
+          # this name are listed in this machine's index, as their releases will be.
+          at="https://raw.githubusercontent.com/openkal-org/openkal/$GITHUB_HEAD_REF/tools/unreleased.py"
+          curl -fsSL "$at" -o "$RUNNER_TEMP/unreleased.py" || { echo "openkal has no branch of this name"; exit 0; }
+          python=python3; [ "$RUNNER_OS" = Windows ] && python=python
+          "$python" "$RUNNER_TEMP/unreleased.py" "$GITHUB_HEAD_REF"
       - name: libokld against the published vectors
         run: (cd ld && mcpp test)
       # The run `mcpp test` kept (ld/target/mtest): this job's report in its
@@ -96,7 +108,7 @@ jobs:
             # The declarations are compiled from the public specification the
             # tools resolved: any patch of its minor version (openkal clause 8),
             # 0.26 since 0.7.0.
-            spec=$(find "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f | head -1); spec="${spec%conn.h}process.h"   # openkal 0.27's headers (conn.h is 0.27's)
+            spec=$(find "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}process.h"   # openkal 0.27's headers (conn.h is 0.27's)
             test -n "$spec"
             CPATH="${spec%/openkal/process.h}" bash examples/build-image.sh "$arch" "out/$arch/process-unit.oke" examples/process-unit/app.c
             bash examples/build-image.sh "$arch" "out/$arch/liboktwice.okso" examples/needed/lib.c
@@ -136,6 +148,8 @@ jobs:
             # the runner's loader, and a program of the system as given (0.7.1).
             CPATH="${spec%/openkal/process.h}" bash examples/build-image.sh "$arch" "out/$arch/starts.oke" examples/starts/app.c
             cp "out/$arch/starts.oke" "out/$arch/signed-starts.oke"
+            # An image that has the system's shell start images (0.9.1).
+            CPATH="${spec%/openkal/process.h}" bash examples/build-image.sh "$arch" "out/$arch/shell.oke" examples/shell/app.c
             # An image that starts a context in a copy of itself, whose context
             # ends the copy with kal_exit (0.7.2, #44).
             CPATH="${spec%/openkal/process.h}" bash examples/build-image.sh "$arch" "out/$arch/forks.oke" examples/forks/app.c
@@ -306,7 +320,7 @@ jobs:
         run: |
           irm https://d2learn.org/xlings-install.ps1.txt | iex
           "$env:USERPROFILE\.xlings\subos\current\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - name: okrun, built here
+      - name: mcpp and LLVM
         run: |
           xlings update
           xlings install "mcpp@$MCPP_VERSION" -y -g
@@ -315,6 +329,9 @@ jobs:
           mcpp self config --mirror GLOBAL
           mcpp toolchain install llvm 23.1.3
           mcpp toolchain default "$LLVM"
+      - *unreleased
+      - name: okrun, built here
+        run: |
           # libokld's vectors on this machine: SHA-256 runs on its own instructions
           # where it has them (the SHA extensions here, ARMv8's on macOS arm64).
           (cd ld && mcpp test)
@@ -387,6 +404,23 @@ jobs:
           grep -qx "starts: itself 7" <<<"$out" && grep -qx "starts: exits.oke -1006" <<<"$out" \
             || { echo "::error::the runner's signature requirements reach the image it starts"; exit 1; }
           echo "  ok  an image starts images through the runner, and a program of the system as given"
+      - name: The system's shell starts images, where the environment can be told their loader (0.9.1)
+        run: |
+          # openkal clauses 7.27 and 7.29: by a name that ends in .oke and by one that does not,
+          # found by the mark `okld note' writes. This okrun borrows the system's C library, which
+          # no grant shows, so what an image starts confined is observed with the packaged one, and
+          # so is the helper an administrator installs (release-binaries.yml).
+          a='${{ matrix.arch }}'
+          # An artifact keeps no execute right, which the system's shell asks for.
+          mkdir -p shell-work && cp "out/$a/hello.oke" shell-work/ && chmod +x shell-work/hello.oke
+          want=$'shell: not offered\nstatus 3'
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
+            want='shell: ok'
+          fi
+          out=$({ "$OKRUN" "out/$a/shell.oke" "$PWD/shell-work" hello.oke || echo "status $?"; } | tr -d '\r')
+          echo "$out"
+          [[ "$out" = *"$want" ]] || { echo "::error::the system's shell and an image: expected $want"; exit 1; }
       - name: A copy of the program ends as the copy ends itself (0.7.2)
         if: runner.os == 'Linux'
         run: |
@@ -739,7 +773,7 @@ jobs:
         run: |
           curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash -s "$XLINGS_VERSION"
           echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
-      - name: okld for this machine, okrun for i686-linux-musl
+      - name: mcpp and LLVM
         run: |
           xlings update
           xlings install "mcpp@$MCPP_VERSION" -y -g
@@ -747,6 +781,9 @@ jobs:
           mcpp self config --mirror GLOBAL
           mcpp toolchain install llvm 23.1.3
           mcpp toolchain default "$LLVM"
+      - *unreleased
+      - name: okld for this machine, okrun for i686-linux-musl
+        run: |
           # OUTSIDE THE WORKSPACE: a platform names an earlier release of
           # openkal-tools, whose okld seals its images, and the workspace's member
           # of that name would have to be that release as well.
@@ -764,7 +801,7 @@ jobs:
         run: |
           bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
           export CLANG="$bin/clang" LLD="$bin/ld.lld"
-          spec=$(find "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f | head -1); spec="${spec%conn.h}process.h"   # openkal 0.27's headers (conn.h is 0.27's)
+          spec=$(find "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}process.h"   # openkal 0.27's headers (conn.h is 0.27's)
           test -n "$spec"
           mkdir -p out/i686
           bash examples/build-image.sh i686 out/i686/exits.oke examples/exits/app.c
@@ -795,7 +832,7 @@ jobs:
           set -euo pipefail
           bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
           export CLANG="$bin/clang" LLD="$bin/ld.lld"
-          spec=$(find "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f | head -1); spec="${spec%conn.h}secret.h"   # openkal 0.27's headers (conn.h is 0.27's)
+          spec=$(find "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}secret.h"   # openkal 0.27's headers (conn.h is 0.27's)
           test -n "$spec"
           CPATH="${spec%/openkal/secret.h}" bash examples/build-image.sh i686 out/i686/secret.oke examples/secret/app.c
           sudo apt-get update -qq > /dev/null

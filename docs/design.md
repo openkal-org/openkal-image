@@ -343,7 +343,7 @@ as needing a later openkal.
 
 **The runner's version.** `okrun --version` states the runner's release, the openkal version of
 its ledger and the format version it loads; `--format json` states the same as one object,
-`{"okrun": "0.9.0", "openkal": "0.27.3", "format": "1.1"}`. Given an image, `--version` is the
+`{"okrun": "0.9.1", "openkal": "0.27.4", "format": "1.1"}`. Given an image, `--version` is the
 image's argument, as every argument after the image is.
 
 **What holds it.** `.github/scripts/compat.py` runs, on each of the four hosts, published images
@@ -579,6 +579,40 @@ the implementation resolves the image's file to. An image that starts itself by 
 same program again, wherever it then works. `/proc/self/exe` and the system's other names for the
 running program name the runner, as they name any loader.
 
+**A start that shows its grants at their names** (0.9.1, openkal 7.27). What is started is the loader, and it
+opens the image by a name. Where a grant holds the image, the name is the one it has there. Where none does and
+the program is confined, the image's directory is granted as well, read-only and after the others: at its own
+name, or at `/openkal-image` where another grant is near that one. The program finds itself and the images it
+needs, and nothing else that was not granted.
+
+**A copy of the runner under a name** (0.9.1, [names.md](names.md)). An image starts itself again by the file of its
+loader and its own path. Under a link the loader is `okrun`; under a copy it is the name, whose launch record states
+the image already, and the image observed its own path as its first argument. A first argument that is the record's
+image is that path now, and is not passed on. Where an image starts another, this runner composes the loader's command
+and calls the loader `okrun`, under which name it reads no record. A copy that has `okrun` beside it is as a link to
+it: that file is the loader of its image and of what is started from there. A name that is a link has the record of
+the name it leads to, a link at a time, so any directory of names may link to one that has the records.
+
+**An environment that starts images** (0.9.1, openkal 7.29). Asked to (`KAL_SPAWN_STARTS_IMAGES`), an
+implementation has the environment run an image as it runs a program, by the loader that runs the caller, so a
+shell, a build tool or any other program of the system starts one:
+
+- `okrun` carries a note of type 7 (SPEC 12.4), by which the implementation knows that it is a loader. The note is
+  beside `okrun_main`, so every program built over it is one;
+- `okld note` writes the mark `OPENKAL` into the image's identification (SPEC 12.2), so that an image is known
+  whatever its name;
+- the environment gives the loader the image's name and the arguments after the first. The first is then the
+  image's name, and the options of the outer loader are not conveyed;
+- a program that does not find its loader's file among what it is shown asks the environment instead.
+
+`examples/shell` has the system's shell start an image by a name that ends in `.oke` and by one that does not.
+
+**`okrun --prepare`** does what an administrator does once on a system that lets no ordinary program show another
+one its own names: it starts `okrun` in the role its openkal implementation has for that (openkal-linux: the
+helper `/usr/local/libexec/openkal-start` and the rule that allows it). On a system that asks for nothing it says so.
+The role is taken by a program for which the implementation is the whole environment, as a release's `okrun` is; one
+built over the system's C library refuses it.
+
 ## A debugger
 
 An image's instructions and read-only data are its file's pages, so a debugger finds the image
@@ -644,6 +678,10 @@ its header and calls it, on openkal and on every other system alike ([docs/bind.
   starter gave, and a program of the system as given, on all four machines; under a signature
   requirement the unsigned image it starts is refused as `kal_err_permission`, and a program that
   names no loader refuses the start of an image file as `kal_err_not_program`.
+- The system's shell starts an image by a name that ends in `.oke` and by one that does not, and an image starts
+  itself confined to a directory that does not hold it (Linux, whose kernel lets a program name a loader). On a
+  system as Ubuntu is installed the packaged runner of a release does so once an administrator ran its `--prepare`,
+  and not before; macOS and Windows say that it is not offered.
 - libokld's SHA-256, CRC-32, ZIP reader and writer (with ZIP64) and manifest reader hold
   against their vectors and refusals.
 - An image reads name servers from `/etc/resolv.conf` and a bundle of roots under `/etc/ssl`

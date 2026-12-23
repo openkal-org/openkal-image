@@ -12,6 +12,10 @@ observed and how the start ended:
   - a name found by a search of PATH (argument zero holds no directory);
   - refusals: a target that is not there, a word the runner does not know, no
     target, a record too large --- each written with the record's path;
+  - a copy of the runner: the image that starts itself again by the file of its
+    loader and its own path, and one that starts other images; and with okrun
+    beside the copy, which is then the loader;
+  - a name that is a link to another, which has the record, once and twice;
   - a name without a record is okrun's own command line, as before.
 """
 import argparse
@@ -132,6 +136,61 @@ with tempfile.TemporaryDirectory(prefix='okrun-names-') as d:
                        executable=str(greet))
     expect('a name found on PATH finds its record',
            rc == 6 and out.splitlines()[1:] == ['arg first one', 'arg 6', 'value none'], (rc, out, err))
+
+    # A copy of the runner, as every name is on Windows (0.9.1). What starts the
+    # image again is the copy and the image's own path; under a link it is okrun.
+    copies = root / 'copies'
+    copies.mkdir()
+    again = copies / ('again' + ('.exe' if windows else ''))
+    shutil.copy2(okrun, again)
+    (copies / 'again.okrun').write_text('image ../lib/${arch}/launch.oke\narg first\n', encoding='utf-8', newline='\n')
+    itself = str((lib / 'launch.oke').resolve())
+    rc, out, err = run([str(again), itself, 'x', '3'], env=env)
+    expect('an image started by its loader\'s file and its own path does not see the path',
+           rc == 3 and out.splitlines() == [f'argv0 {again}', 'arg first', 'arg x', 'arg 3', 'value none'], (rc, out, err))
+    other = root / 'lib' / 'other.oke'
+    shutil.copyfile(image, other)
+    rc, out, err = run([str(again), str(other), '3'], env=env)
+    expect('another image is an argument as any other',
+           rc == 3 and out.splitlines()[1:] == ['arg first', f'arg {other}', 'arg 3', 'value none'], (rc, out, err))
+    # An image that starts itself, another one and a program of the system: its
+    # loader is this copy, which is not to read the record then.
+    starts = image.parent / 'starts.oke'
+    if starts.is_file() and (image.parent / 'exits.oke').is_file():
+        for one in ('starts.oke', 'exits.oke'):
+            shutil.copyfile(image.parent / one, lib / one)
+        under = copies / ('under' + ('.exe' if windows else ''))
+        shutil.copy2(okrun, under)
+        (copies / 'under.okrun').write_text('image ../lib/${arch}/starts.oke\n', encoding='utf-8', newline='\n')
+        rc, out, err = run([str(under), python.as_posix(), '-c', 'raise SystemExit(5)'], env=env)
+        expect('an image under a copy of the runner starts other images', 'starts: ok' in out.splitlines(), (rc, out, err))
+    # The runner beside the copy is the loader of the image and of what it starts,
+    # as under a link: nobody who starts an image again names the copy then.
+    beside = copies / ('okrun' + ('.exe' if windows else ''))
+    shutil.copy2(okrun, beside)
+    if starts.is_file():
+        rc, out, err = run([str(under), python.as_posix(), '-c', 'raise SystemExit(5)'], env=env)
+        expect('an image under a copy with okrun beside it starts other images', 'starts: ok' in out.splitlines(), (rc, out, err))
+        rc, out, err = run([str(under), 'loader'], env=env)
+        expect('and has that okrun as its loader', out.split()[:1] == ['loader'] and Path(out.split(None, 1)[1].strip()).name == beside.name, (rc, out, err))
+    beside.unlink()
+    if not windows:
+        elsewhere = root / 'elsewhere'
+        elsewhere.mkdir()
+        (elsewhere / 'called').symlink_to(again)
+        (elsewhere / 'twice').symlink_to('called')
+        (elsewhere / 'greets').symlink_to(os.path.relpath(greet, elsewhere))
+        for called, words in (('called', ['arg first']), ('twice', ['arg first']), ('greets', ['arg first one'])):
+            rc, out, err = run([str(elsewhere / called), '4'], env=env)
+            expect(f'a link starts what the record beside the name it leads to states ({called})',
+                   rc == 4 and out.splitlines() == [f'argv0 {elsewhere / called}', *words, 'arg 4', 'value none'],
+                   (rc, out, err))
+        rc, out, err = run(['twice', '4'], env={**env, 'PATH': str(elsewhere) + os.pathsep + env.get('PATH', '')},
+                           executable=str(elsewhere / 'twice'))
+        expect('and found by a search of PATH as well', rc == 4 and out.splitlines()[1:] == ['arg first', 'arg 4', 'value none'], (rc, out, err))
+        rc, out, err = run([str(greet), itself, '4'], env=env)
+        expect('under a link to the runner the image\'s path is an argument as any other',
+               rc == 4 and out.splitlines()[1:] == ['arg first one', f'arg {itself}', 'arg 4', 'value none'], (rc, out, err))
 
     # Refusals, each naming the record.
     for n, record, says in [

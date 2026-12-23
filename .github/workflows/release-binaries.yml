@@ -70,9 +70,10 @@ env:
   # whose group holds openkal-windows 0.23.4 (/etc on Windows). 0.8.0, the
   # openkal 0.27.1 family: 0.33.0. 0.8.2, openkal-linux 0.28.2: 0.33.4, the asset
   # revision platform-0.33.4; 0.8.3 to 0.8.5: 0.33.4. 0.8.6: 0.33.9.
-  # A published release builds over the platform named here, which a release
-  # that changes the pinned implementations updates in the same commit.
-  PLATFORM_VERSION: ${{ github.event.inputs.platform || '0.33.9' }}
+  # From 0.9.1 the tools name the implementations they are released with
+  # (tools/mcpp.toml), in place of the platform's: a published release builds over
+  # the platform named here, and does not wait for the one that will hold it.
+  PLATFORM_VERSION: ${{ github.event.inputs.platform || '0.33.11' }}
   XLINGS_VERSION: v2026.12.5.3
   XLINGS_NON_INTERACTIVE: '1'
 
@@ -173,6 +174,17 @@ jobs:
               env.write('ASSET_SUFFIX=' + suffix + '\n')
           PY
 
+      - &unreleased
+        name: What the branches of this name hold and the index does not list yet
+        if: github.event_name == 'pull_request'
+        run: |
+          # openkal's tools/unreleased.py: before a release, the versions of the branches of
+          # this name are listed in this machine's index, as their releases will be.
+          at="https://raw.githubusercontent.com/openkal-org/openkal/$GITHUB_HEAD_REF/tools/unreleased.py"
+          curl -fsSL "$at" -o "$RUNNER_TEMP/unreleased.py" || { echo "openkal has no branch of this name"; exit 0; }
+          python=python3; [ "$RUNNER_OS" = Windows ] && python=python
+          "$python" "$RUNNER_TEMP/unreleased.py" "$GITHUB_HEAD_REF"
+
       - name: okrun, okld and okprof, packed
         working-directory: tools
         run: |
@@ -259,12 +271,37 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             sudo apt-get update -qq > /dev/null
             sudo apt-get install -y -qq dbus-daemon gnome-keyring > /dev/null
-            git clone --quiet --depth 1 --branch 0.27.4 https://github.com/mcpplibs/openkal-linux.git "$RUNNER_TEMP/okl"
+            git clone --quiet --depth 1 --branch 0.27.5 https://github.com/openkal-org/openkal-linux.git "$RUNNER_TEMP/okl"
             eval "$(bash "$RUNNER_TEMP/okl/tools/scratch-secret-service.sh" start "$RUNNER_TEMP/secret-service")"
           fi
           out=$(OKRUN_SECRET_WRITES=1 "$PACKAGED_OKRUN_BIN" out-secret/secret.oke | tr -d '\r')
           echo "$out"
           test "$out" = 'secret: round trip' || { echo "::error::the packaged runner and the secret store: $out"; exit 1; }
+
+      # THE PACKAGED RUNNER IS THE HELPER OF A START (0.9.1, openkal clause 7.27): on
+      # a system that lets no ordinary program use a namespace it makes, as Ubuntu is
+      # installed, an administrator starts it once with `--prepare'. Then the system's
+      # shell starts images, and an image starts itself confined to one directory.
+      - name: The packaged runner is prepared by an administrator, and a shell starts images
+        if: runner.os == 'Linux' && !matrix.vm
+        run: |
+          set -euo pipefail
+          case '${{ matrix.id }}' in *aarch64) a=aarch64 ;; *) a=x86_64 ;; esac
+          bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
+          export CLANG="$bin/clang" LLD="$bin/ld.lld" OKLD="$PACKAGED_OKLD_BIN"
+          spec=$(find "$HOME/.mcpp" -path '*/include/openkal/process.h' -type f | sort -V | tail -1)
+          mkdir -p out-shell
+          CPATH="${spec%/openkal/process.h}" bash examples/build-image.sh "$a" out-shell/shell.oke examples/shell/app.c
+          bash examples/build-image.sh "$a" out-shell/hello.oke examples/hello/app.c
+          shell() { "$PACKAGED_OKRUN_BIN" out-shell/shell.oke "$PWD/out-shell" hello.oke || echo "status $?"; }
+          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=1
+          before=$(shell); echo "$before"
+          test "$before" = $'shell: not offered\nstatus 3' || { echo "::error::before it is prepared"; exit 1; }
+          if "$PACKAGED_OKRUN_BIN" --prepare; then echo "::error::prepared by an ordinary user"; exit 1; fi
+          sudo "$PACKAGED_OKRUN_BIN" --prepare
+          after=$(shell); echo "$after"
+          grep -qx 'shell: ok' <<<"$after" && grep -q '^within: its directory, and itself at [^,]*$' <<<"$after" \
+            || { echo "::error::once it is prepared"; exit 1; }
 
       # THE PACKAGED RUNNER READS WHAT A C LIBRARY READS OF THE NETWORK (0.7.5):
       # examples/names finds the name servers in /etc/resolv.conf and a bundle of
@@ -419,6 +456,16 @@ jobs:
             ${{ runner.temp }}/packaged-runner-jit/symbols.log
           if-no-files-found: ignore
 
+      # What is reviewed with this branch runs its images with it before it is released
+      # (openkal's tools/unreleased.py).
+      - name: Kept for what is reviewed with it
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: okrun-${{ matrix.id }}
+          path: out/okrun-*.zip
+          retention-days: 14
+
       - name: Attached to the release
         if: github.event_name != 'pull_request'
         env:
@@ -469,6 +516,7 @@ jobs:
             [ -n "$built" ] || { echo "::error::mcpp did not build from $MCPP_SOURCE_REF"; exit 1; }
             echo "$(cd "$(dirname "$built")" && pwd)" >> "$GITHUB_PATH"
           fi
+      - *unreleased
       - name: okrun, okld and okprof, packed for aarch64-windows-gnu
         working-directory: tools
         run: |

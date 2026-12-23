@@ -11,6 +11,9 @@
  *       run where no loader is named: a start of an image file is refused as
  *       kal_err_not_program, and nothing is started
  *
+ *   okrun starts.oke loader
+ *       writes `loader ' and the file of the program that runs it
+ *
  * Started as `as-started child', it exits with 7 where its first argument is
  * the one its starter gave, and with 8 otherwise.
  */
@@ -114,6 +117,14 @@ int ok_main(void) {
     if (argc >= 1) { const kal_intptr n = kal_env_arg(0, a0, sizeof a0 - 1); if (n > 0 && n < (kal_intptr)sizeof a0) a0[n] = 0; }
     if (argc >= 2) { const kal_intptr n = kal_env_arg(1, a1, sizeof a1 - 1); if (n > 0 && n < (kal_intptr)sizeof a1) a1[n] = 0; }
     if (same(a1, "child")) return same(a0, "as-started") ? 7 : 8;
+
+    if (same(a1, "loader")) {
+        const kal_intptr l = kal_env_loader(self, sizeof self - 1);
+        if (l <= 0 || l >= (kal_intptr)sizeof self - 1) return 13;
+        self[l] = 0;
+        say("loader "); say(self); say("\n");
+        return 0;
+    }
 
     const kal_intptr n = kal_env_image(self, sizeof self - 1);
     if (n <= 0 || n >= (kal_intptr)sizeof self - 1) { say("starts: the image has no name\n"); return 10; }
