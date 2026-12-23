@@ -331,21 +331,6 @@ jobs:
         if: always()
         with:
           name: mtest-run-${{ matrix.host }}
-      # A NEW RUNNER AND AN OLD IMAGE, AN OLD RUNNER AND A NEW IMAGE (openkal
-      # clause 12.5, .github/scripts/compat.py). On Linux a scratch Secret
-      # Service stands behind the secret store's names.
-      - name: Images across versions
-        run: |
-          python=python3; [ "$RUNNER_OS" = Windows ] && python=python
-          if [ "$RUNNER_OS" = Linux ]; then
-            sudo apt-get update -qq > /dev/null
-            sudo apt-get install -y -qq dbus-daemon gnome-keyring > /dev/null
-            git clone --quiet --depth 1 --branch 0.27.5 https://github.com/openkal-org/openkal-linux.git "$RUNNER_TEMP/okl"
-            eval "$(bash "$RUNNER_TEMP/okl/tools/scratch-secret-service.sh" start "$RUNNER_TEMP/secret-service")"
-          fi
-          a='${{ matrix.arch }}'
-          "$python" .github/scripts/compat.py --okrun "$OKRUN" --work "$RUNNER_TEMP/compat" \
-            --superseded "out/$a/superseded.oke" --examples "out/$a"
       - name: okprof forwards environment values and the child's status
         run: |
           python=python3; [ "$RUNNER_OS" = Windows ] && python=python
@@ -716,6 +701,20 @@ jobs:
             grep -q "$want" bind.txt || { echo "::error::the binding: $want"; exit 1; }
           done
           bash examples/bind/check-refusals.sh
+
+      # A NEW RUNNER AND AN OLD IMAGE, AN OLD RUNNER AND A NEW IMAGE (openkal
+      # clause 12.5, .github/scripts/compat.py). On Linux a scratch Secret
+      # Service stands behind the secret store's names, by the script and the
+      # packages of the secret store's step.
+      - name: Images across versions
+        run: |
+          python=python3; [ "$RUNNER_OS" = Windows ] && python=python
+          if [ "$RUNNER_OS" = Linux ]; then
+            eval "$(bash "$RUNNER_TEMP/okl/tools/scratch-secret-service.sh" start "$RUNNER_TEMP/secret-service-compat")"
+          fi
+          a='${{ matrix.arch }}'
+          "$python" .github/scripts/compat.py --okrun "$OKRUN" --work "$RUNNER_TEMP/compat" \
+            --superseded "out/$a/superseded.oke" --examples "out/$a"
 
   # EVERY JOB'S TEST RUNS AS ONE REPORT (`mtest ci report`, the workflow run's
   # group): libokld's vectors on the image machine and on each system.
