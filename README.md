@@ -8,13 +8,18 @@ architecture that has a runner.
 |---|---|---|
 | `openkal-ld` | `libokld` | The format's definition. A reader of bytes, a checker, a signer (Ed25519) and a loader. Freestanding: no C library, no exceptions. Its users are libokrun, `okld`, and a C library's `dlopen`. |
 | `openkal-run` | `libokrun` | The runner's core. It binds an image's names to this process's one openkal implementation, in the image's calling convention, then enters the image. |
-| `openkal-tools` | `okrun`, `okld`, `okprof` | `okrun [--require-signature] [--trust <key>] [--debugger] [--prof=<what>[:dir]] [--argv0=<name>] image\|okb args...` runs an image or an okb; started under another name, `okrun` starts what that name's launch record states ([docs/names.md](docs/names.md)). `okld check \| note \| place \| touch \| debug-split \| sign \| keygen \| inspect \| note-source \| bundle \| bundle check` works on images and okbs on a build machine. `okprof record \| report \| diff` measures what an image did across openkal. The debugger scripts are in `tools/scripts`. |
+| `openkal-tools` | `okrun`, `okld`, `okprof` | `okrun [--require-signature] [--trust <key>] [--debugger] [--prof=<what>[:dir]] [--argv0=<name>] image\|okb args...` runs an image or an okb, and `okrun --version [--format json]` states its release, the openkal version whose names it binds and the format version it loads; started under another name, `okrun` starts what that name's launch record states ([docs/names.md](docs/names.md)). `okld check \| note \| place \| touch \| debug-split \| sign \| keygen \| inspect \| note-source \| bundle \| bundle check` works on images and okbs on a build machine. `okprof record \| report \| diff` measures what an image did across openkal. The debugger scripts are in `tools/scripts`. |
 | `openkal-bind` | `mcpp.mcpplibs.openkal_bind` | A build plugin. A library published as an image (`.okso`) and a C header is called from a program of Linux, macOS or Windows through a binding generated from the header ([docs/bind.md](docs/bind.md)). |
 
 `libokld` is the loader at run time and `okld` is the tool on the build machine. They share a
 root and differ in role, as `ld.so` and `ld` do.
 
-Release 0.8.6, for openkal 0.27.1: one tag and archive for the four packages.
+Release 0.9.0, for openkal 0.27.3: one tag and archive for the four packages.
+
+An image a release of `okrun` runs, every later release runs: the names openkal 0.27 replaced are
+adapted onto their successors, `okld note` writes the openkal version an image needs, and a runner
+older than that refuses the image before any of it runs
+([Images across versions](docs/design.md#images-across-versions); [`runners.toml`](runners.toml)).
 
 ## An image, by hand
 
@@ -34,11 +39,12 @@ hand, with `-ffixed-x18` on AArch64).
 Images are built once, on Linux, for x86_64 and AArch64, and the same bytes run on Linux, Windows
 and macOS: arguments, thread-local storage, a callback into the image, an image another image
 needs, and the signature checks (`okrun` refuses an unsigned image when one is required, a changed
-byte, an untrusted key).
+byte, an untrusted key). Published images built with earlier versions of openkal run too, and the
+previous release of `okrun` runs this build's images or refuses them before any of them runs.
 
 ## Documentation
 
-- [Design notes](docs/design.md): an image and an okb, what a start spends, measuring an image,
+- [Design notes](docs/design.md): an image and an okb, images across versions, what a start spends, measuring an image,
   when a program is asked to end, an image that starts a program, observable process units, the
   debugger and its symbols, a library from a program of any system, what CI asserts.
 - [The okb format](docs/okb.md), [a name and its launch record](docs/names.md), [debugging an image](docs/debugging.md),

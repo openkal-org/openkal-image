@@ -247,18 +247,6 @@ void directory_of(const char* name, char* out, unsigned long cap) {
     out[last == 0 ? 1 : last] = 0;   // "/x" keeps its root
 }
 
-const char* interface_name(int bit) {
-    static const char* const names[] = {
-        "openkal.abort", "openkal.stream", "openkal.memory", "openkal.env", "openkal.time",
-        "openkal.random", "openkal.fs", "openkal.process", "openkal.task", "openkal.exec",
-        "openkal.terminal", "openkal.net", "openkal.datagram", "openkal.space", "openkal.timeout",
-        "openkal.map", "openkal.region", "openkal.prof", "openkal.debug", "openkal.secret",
-        "openkal.channel",
-    };
-    return bit < static_cast<int>(sizeof names / sizeof names[0]) ? names[bit]
-                                                                  : "an interface this runner does not know";
-}
-
 bool key_is_trusted(const okrun_options* options, const unsigned char key[32]) {
     if (!options || !options->trusted_count) return true;
     for (unsigned i = 0; i < options->trusted_count; ++i)
@@ -271,9 +259,9 @@ bool signature_required(const okrun_options* options) {
 }
 
 // WHAT EVERY IMAGE IS ASKED BEFORE IT IS LOADED, whether it is entered or
-// needed: that it is one, that this runner reads its version, that this
-// implementation provides what it requires, and, where asked, that it is
-// signed by a trusted key.
+// needed: that it is one, that this runner reads its version, that this runner
+// and this implementation have what it requires (admission.cpp), and, where
+// asked, that it is signed by a trusted key.
 bool admit(const void* bytes, unsigned long long size, const char* name, const okrun_options* options,
            char* why, unsigned long long cap) {
     okld_info info{};
@@ -285,19 +273,7 @@ bool admit(const void* bytes, unsigned long long size, const char* name, const o
         text(why, cap) << name << ": an image of " << (arch ? arch : "another architecture") << ", and this machine is " << okrun_arch;
         return false;
     }
-    // WHAT THE IMAGE REQUIRES, AGAINST WHAT THIS IMPLEMENTATION PROVIDES: the
-    // loader reports at load what a linker reports at link (SPEC 12.4).
-    // The loader's own interfaces are provided whatever the implementation
-    // provides (SPEC 12.3, 0.2); the implementation's are those it answers and
-    // this runner binds (0.6).
-    const unsigned long long provided = own_interfaces();
-    if (const unsigned long long missing = info.interfaces & ~provided) {
-        text t(why, cap);
-        t << name << " requires";
-        for (int bit = 0; bit < 64; ++bit) if (missing & (1ull << bit)) t << " " << interface_name(bit);
-        t << ", which this system's openkal does not provide";
-        return false;
-    }
+    if (!admit_requirements(bytes, size, name, info, why, cap)) return false;
     if (signature_required(options)) {
         unsigned char key[32] = {};
         const int v = okld_verify(bytes, size, key);

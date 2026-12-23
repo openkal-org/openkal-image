@@ -145,9 +145,22 @@ unsigned long long okrun_cache_list(void (*each)(const char* name, unsigned long
  * bytes removed. */
 unsigned long long okrun_cache_reclaim(int all);
 
-/* The specification's surface: every name an image may import, `count' of
- * them, whether or not this system's implementation provides its interface
- * (okrun_resolve answers which are bound). */
+/* A name of the ledger (openkal's IMAGE-SURFACE.txt, clause 12.5): the
+ * interface position it belongs to (-1: none), the version that first declared
+ * it and, for a name a later version replaced, its successor (else null). */
+struct okrun_name {
+    const char* name;
+    int         position;
+    unsigned    major, minor, patch;
+    const char* successor;
+};
+
+/* The ledger this runner was built with, `count' names (0.9.0). */
+const struct okrun_name* okrun_ledger(unsigned long* count);
+
+/* Every name an image may import, `count' of them: the specification's surface
+ * and the names it replaced, whether or not this system's implementation
+ * provides their interface (okrun_resolve answers which are bound). */
 const char* const* okrun_names(unsigned long* count);
 
 /* The address an image's import of `name' is bound to, in the image's

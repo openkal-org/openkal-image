@@ -284,13 +284,20 @@ user's screen, above them a progress display the program could no longer take ba
 program had ended as it was asked to (measured with xlings: ended within 0.12 s, nineteen lines).
 A published release builds over openkal-platform 0.33.9.
 
+Version 0.9.0 runs images built before openkal 0.27 and after it
+([Images across versions](#images-across-versions)). openkal 0.27 replaced 43 names, and the
+runners of 0.8 refused every image that imported one, as the runners before them refused the
+images of 0.27. The replaced names are bound again, each to an adapter onto its successor; an
+image states the openkal version its imports need, and `okld` the earliest runner of it;
+`okrun --version` states the runner's own.
+
 ## An image
 
 ```sh
 okld note-source > note.S                      # the notes (SPEC 12.4)
 clang --target=x86_64-unknown-none-elf -ffreestanding -fPIC -femulated-tls -c app.c note.S
 ld.lld -shared -z max-page-size=65536 -z now -z pack-relative-relocs -e ok_main -o app.oke app.o note.o
-okld note app.oke                              # the interfaces its imports require
+okld note app.oke                              # its interfaces and the openkal version it needs
 okld place app.oke                             # its writable segments computed for its base
 okld check app.oke                             # the convention, every clause
 okrun app.oke arguments...
@@ -298,6 +305,56 @@ okrun app.oke arguments...
 
 `examples/build-image.sh` does all of this, and for AArch64 adds `-ffixed-x18`. Through
 mcpp, the target `<arch>-openkal` does it.
+
+## Images across versions
+
+An image a runner loads is loaded by every later runner of the same major format version, and
+its names keep their meanings (openkal clause 12.5, from openkal 0.18). A runner older than an
+image needs refuses it before any of it runs.
+
+**The names.** openkal's ledger, `IMAGE-SURFACE.txt`, holds every name a release has declared,
+with its interface position, the first version that declared it and, for a replaced name, its
+successor. `run/build.mcpp` reads it beside `SURFACE.txt`: the binding list is the names declared
+and the names replaced, and a name of the ledger without a binding is a build error. An adapter is
+bound only where an image imports its name. Releases, property enquiries and stream views differ
+from their successors only in what the name said, and are generated from the ledger and a table of
+handle kinds; `run/src/superseded.cpp` states the others, each of which takes or builds an
+argument. Position 20, openkal.channel's, is satisfied by position 11, openkal.conn's. A replaced
+name whose interface the implementation does not provide is absent, as its successor is.
+
+**What an image needs.** `okld note` writes, in a note of type 6, the earliest openkal version
+whose ledger holds every name the image imports other than weakly, and states the earliest
+release of this repository that runs it, from `runners.toml`: a release built with a later openkal
+appends its line there. An image that imports a replaced name needs 0.9.0 or a later release,
+whatever its version: the releases of 0.8 bind none. `okld inspect` states both and the name
+that decides the version. A loader ignores a note of a type it does not know, so the note does not
+change what an earlier runner does.
+
+**The refusal.** An image that imports a name of the specification the runner's ledger does not
+hold is refused before any of it runs:
+
+```
+okrun: app.okb needs openkal 0.28 (kal_example_later); this okrun has 0.27.3
+       update it: xlings install okrun
+```
+
+The version is the note's where it is later than the runner's; an image without one is refused
+as needing a later openkal.
+
+**The runner's version.** `okrun --version` states the runner's release, the openkal version of
+its ledger and the format version it loads; `--format json` states the same as one object,
+`{"okrun": "0.9.0", "openkal": "0.27.3", "format": "1.1"}`. Given an image, `--version` is the
+image's argument, as every argument after the image is.
+
+**What holds it.** `.github/scripts/compat.py` runs, on each of the four hosts, published images
+pinned by their digests, at least one for each minor version of openkal that has one (no release
+with an image is known from openkal 0.18 to 0.23), and `examples/superseded`, which is built
+against openkal 0.26.4 and calls all 43 replaced names: each line is what okrun 0.7.5 printed,
+and openkal.channel's, which no published binary bound, state that each name behaved as 0.26
+states. In the other direction the previous release runs the images of the build as this one
+does, or refuses each before any of it runs. A release runs the published images and the
+replaced names with each packaged runner of Linux, macOS and Windows before attaching it, and
+adds an image built with its openkal to the published set of the next.
 
 ## An okb
 
@@ -592,6 +649,9 @@ its header and calls it, on openkal and on every other system alike ([docs/bind.
 - An image reads name servers from `/etc/resolv.conf` and a bundle of roots under `/etc/ssl`
   through the runner on all four machines (`examples/names`; on Windows the `/etc`
   openkal-windows supplies), and through each packaged runner of a release.
+- Published images and every name openkal 0.27 replaced run on all four machines; the previous
+  release runs this build's images or refuses them before any of them runs; an image of a later
+  openkal is refused, stating what it needs ([Images across versions](#images-across-versions)).
 
 ## Symbols in a packaged debugger runner
 

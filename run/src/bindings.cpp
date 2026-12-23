@@ -2,9 +2,12 @@
 // each presented in the image's convention (SPEC 12.3). Generated from the
 // specification's surface (surface.inc), so that no name can be missed.
 #include <openkal.h>
+#include <okrun.h>
 #include "later.inc"
 #include "image_abi.h"
 #include "runner.h"
+// The names 0.27 replaced, each onto its successor (0.9.0).
+#include "superseded.h"
 
 namespace okrun {
 
@@ -235,6 +238,10 @@ OKRUN_IMAGE_ABI int own_kal_prof_touch_end(void) {
 // A name of an interface the implementation does not provide: listed, so that
 // every name keeps its position, and bound to nothing.
 #define OKRUN_ABSENT(n, i)   { #n, nullptr },
+// A replaced name, bound to its adapter (superseded.h), presented and, where
+// the call waits, recorded as any other.
+#define OKRUN_ADAPT(n, i)      { #n, reinterpret_cast<void*>(&present<&superseded::n>::call) },
+#define OKRUN_ADAPT_WAIT(n, i) { #n, reinterpret_cast<void*>(&waited<&superseded::n, i, false>::call) },
 
 // At namespace scope, so that it is made once at start and no guard is asked
 // of a C++ run-time this library may be linked without.
@@ -245,6 +252,10 @@ const binding g_table[] = {
 #undef OKRUN_BIND
 #undef OKRUN_WAIT
 #undef OKRUN_LATER
+#undef OKRUN_ADAPT
+#undef OKRUN_ADAPT_WAIT
+#define OKRUN_ADAPT(n, i)      { #n, reinterpret_cast<void*>(&counted<&superseded::n, i>::call) },
+#define OKRUN_ADAPT_WAIT(n, i) { #n, reinterpret_cast<void*>(&waited<&superseded::n, i, true>::call) },
 #define OKRUN_BIND(n, i)     { #n, reinterpret_cast<void*>(&counted<&::n, i>::call) },
 #define OKRUN_WAIT(n, i)     { #n, reinterpret_cast<void*>(&waited<&::n, i, true>::call) },
 #define OKRUN_LATER(n, i)    { #n, reinterpret_cast<void*>(&counted<&later<&::n>::call, i>::call) },
@@ -276,8 +287,11 @@ const binding g_space[] = {
 // runner binds the interface, and the loader's own interfaces. An
 // implementation that answers more than its manifest states is not trusted
 // with a name the runner never bound.
+// Position 20 (openkal.channel, 0.26.3 and 0.26.4) is equivalent to 11
+// (clause 12.5): an image built then requires it, and asks for it.
 kal_u64 own_interfaces() {
-    return (kal_interfaces() & OKRUN_COMPILED_INTERFACES) | KAL_IFACE_PROF | KAL_IFACE_DEBUG;
+    const kal_u64 own = (kal_interfaces() & OKRUN_COMPILED_INTERFACES) | KAL_IFACE_PROF | KAL_IFACE_DEBUG;
+    return own | ((own & KAL_IFACE_CONN) ? kal_u64{1} << 20 : 0);
 }
 
 kal_uintptr interface_props(kal_u64 iface) { return own_kal_props(iface); }
@@ -318,12 +332,22 @@ extern "C" const char* const* okrun_names(unsigned long* count) {
     return names;
 }
 
+// THE LEDGER (openkal clause 12.5), as build.mcpp read it.
+extern "C" const okrun_name* okrun_ledger(unsigned long* count) {
+    static const okrun_name ledger[] = {
+#include "ledger.inc"
+    };
+    if (count) *count = sizeof ledger / sizeof ledger[0];
+    return ledger;
+}
+
 // A NAME'S SLOT, from a hash under which no two of the surface's names share
 // one (build.mcpp, 0.4): one name compared, where every name was.
 #include "surface_hash.inc"
 
-extern "C" void* okrun_resolve(const char* name) {
-    if (!name) return nullptr;
+namespace {
+// The binding of a name of the ledger's, bound or not; null for a name it does not hold.
+const binding* find(const char* name) {
     unsigned h = 2166136261u ^ kResolveSeed;
     for (const char* c = name; *c; ++c) { h ^= static_cast<unsigned char>(*c); h *= 16777619u; }
     h ^= h >> 16;   // the high bits folded in, as build.mcpp folds them (0.7.6)
@@ -334,7 +358,17 @@ extern "C" void* okrun_resolve(const char* name) {
     const binding* t = i < kResolveMain ? bindings(n) : space_bindings(n);
     const unsigned long k = i < kResolveMain ? i : i - kResolveMain;
     if (!t || k >= n || !same(t[k].name, name)) return nullptr;
-    return t[k].address;
+    return &t[k];
+}
+}  // namespace
+
+namespace okrun {
+bool ledger_holds(const char* name) { return find(name) != nullptr; }
+}
+
+extern "C" void* okrun_resolve(const char* name) {
+    const binding* b = name ? find(name) : nullptr;
+    return b ? b->address : nullptr;
 }
 
 extern "C" unsigned long long okrun_call_enter(void) { return okrun_fp_enter(); }

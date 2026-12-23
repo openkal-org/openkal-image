@@ -25,6 +25,10 @@
 // image's data for this boot's base, snapshots, their markers); `okrun cache gc'
 // removes what was prepared for another boot, and `--all' everything.
 //
+// `okrun --version [--format json]', with no image, states this runner's
+// version, the openkal version whose ledger of names it binds (SPEC 12.5) and
+// the format's version it reads (0.9.0).
+//
 // The image is told its arguments are the image's (or the okb's) name, or the
 // name `--argv0' gives, and what follows it. The images it needs are found
 // beside it, in `lib/<arch>/' and `lib/' there, and in OKRUN_PATH.
@@ -34,8 +38,10 @@
 // runner as this one was, with this one's signature requirements, and observes
 // the arguments its starter gave (openkal clause 7.6), the first by `--argv0'.
 #include <okrun.h>
+#include <okld.h>
 #include <openkal.h>
 #include "runner.h"
+#include "version.inc"
 
 namespace {
 unsigned long length(const char* s) { unsigned long n = 0; while (s && s[n]) ++n; return n; }
@@ -43,6 +49,23 @@ void say(const char* s) { kal_stream_write(kal_stderr(), s, length(s)); }
 void put(const char* s) { kal_stream_write(kal_stdout(), s, length(s)); }
 bool same(const char* a, const char* b) { for (;; ++a, ++b) { if (*a != *b) return false; if (!*a) return true; } }
 int hex(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+void put_number(unsigned long long v) {
+    char d[24]; int n = 0;
+    do { d[n++] = static_cast<char>('0' + v % 10); v /= 10; } while (v);
+    char out[24]; int k = 0;
+    while (n) out[k++] = d[--n];
+    out[k] = 0;
+    put(out);
+}
+int version(bool json) {
+    put(json ? "{\"okrun\": \"" : "okrun "); put(kRunnerVersion);
+    put(json ? "\", \"openkal\": \"" : "\nopenkal ");
+    put_number(KAL_VERSION_MAJOR); put("."); put_number(KAL_VERSION_MINOR); put("."); put_number(KAL_VERSION_PATCH);
+    put(json ? "\", \"format\": \"" : "\nformat ");
+    put_number(OKLD_FORMAT_MAJOR); put("."); put_number(OKLD_FORMAT_MINOR);
+    put(json ? "\"}\n" : "\n");
+    return 0;
+}
 }  // namespace
 
 // `okrun cache [gc [--all]]': what the runner keeps for this machine (0.4).
@@ -88,6 +111,9 @@ extern "C" int okrun_main(int argc, char** argv) {
     }
     // Started under a name that has a launch record (0.8.1, docs/names.md).
     if (const int named = okrun::start_by_name(argc, argv, options); named >= 0) return named;
+    if (argc >= 2 && same(argv[1], "--version")
+        && (argc == 2 || (argc == 4 && same(argv[2], "--format") && same(argv[3], "json"))))
+        return version(argc == 4);
     const char* argv0 = nullptr;
     int i = 1;
     for (; i < argc && argv[i][0] == '-' && argv[i][1] == '-'; ++i) {
@@ -113,7 +139,9 @@ extern "C" int okrun_main(int argc, char** argv) {
     }
     options.trusted = keys;
     if (i >= argc) {
-        say("usage: okrun [--require-signature] [--trust <hex>]... [--debugger] [--prof=<what>[:dir]] [--argv0=<name>] image|okb [arguments...]\n");
+        say("usage: okrun [--require-signature] [--trust <hex>]... [--debugger] [--prof=<what>[:dir]] [--argv0=<name>] image|okb [arguments...]\n"
+            "       okrun cache [list | gc [--all]]\n"
+            "       okrun --version [--format json]\n");
         return 2;
     }
     char why[512];

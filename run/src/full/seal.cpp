@@ -14,6 +14,7 @@
 #include <openkal.h>
 #include "../image_abi.h"
 #include "../runner.h"
+#include "../superseded.h"
 
 
 namespace okrun {
@@ -204,6 +205,8 @@ template <unsigned long I> OKRUN_IMAGE_ABI void refuse() { asked(g_names[I].name
 #define OKRUN_WAIT(n, i)     OKRUN_BIND(n, i)
 #define OKRUN_ABSENT(n, i)   OKRUN_BIND(n, i)
 #define OKRUN_LATER(n, i)    OKRUN_BIND(n, i)
+#define OKRUN_ADAPT(n, i)    OKRUN_BIND(n, i)
+#define OKRUN_ADAPT_WAIT(n, i) OKRUN_BIND(n, i)
 const binding g_main[] = {
 #include "surface.inc"
 };
@@ -240,6 +243,17 @@ const binding g_allowed[] = {
     { "kal_timeout_granularity", reinterpret_cast<void*>(&fact_kal_timeout_granularity) },
     { "kal_fs_max_name",        reinterpret_cast<void*>(&fact<&::kal_fs_max_name>::call) },
     { "kal_env_system",         reinterpret_cast<void*>(&fact<&::kal_env_system>::call) },
+    // The property enquiries 0.27 replaced, allowed as they were before it.
+    { "kal_exec_props",         reinterpret_cast<void*>(&fact<&superseded::kal_exec_props>::call) },
+    { "kal_region_props",       reinterpret_cast<void*>(&fact<&superseded::kal_region_props>::call) },
+    { "kal_time_props",         reinterpret_cast<void*>(&fact<&superseded::kal_time_props>::call) },
+    { "kal_random_props",       reinterpret_cast<void*>(&fact<&superseded::kal_random_props>::call) },
+    { "kal_process_props",      reinterpret_cast<void*>(&fact<&superseded::kal_process_props>::call) },
+    { "kal_task_props",         reinterpret_cast<void*>(&fact<&superseded::kal_task_props>::call) },
+    { "kal_net_props",          reinterpret_cast<void*>(&fact<&superseded::kal_net_props>::call) },
+    { "kal_datagram_props",     reinterpret_cast<void*>(&fact<&superseded::kal_datagram_props>::call) },
+    { "kal_prof_props",         reinterpret_cast<void*>(&fact<&superseded::kal_prof_props>::call) },
+    { "kal_debug_props",        reinterpret_cast<void*>(&fact<&superseded::kal_debug_props>::call) },
 };
 
 void fill_names() {

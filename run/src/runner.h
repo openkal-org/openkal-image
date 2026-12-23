@@ -6,6 +6,7 @@
 // OKRUN_HAS_<INTERFACE> and OKRUN_COMPILED_INTERFACES (build.mcpp, 0.6).
 #include "provided.inc"
 struct okrun_options;   // okrun.h
+struct okld_info;       // okld.h
 
 // ONE INTERFACE, TWO RUNNERS (0.6.3). This header, bindings.cpp and adapters.cpp are both
 // runners'. The full runner (full/) reads images from files, keeps a cache of their placements and
@@ -31,6 +32,13 @@ struct image_state {
 image_state& state();
 
 const binding* bindings(unsigned long& count);
+// Whether the ledger this runner binds holds a name, bound or not (src/bindings.cpp).
+bool ledger_holds(const char* name);
+// Whether this runner has what an image requires: every name it imports other
+// than weakly in the ledger, and every interface its requirements note states
+// provided (SPEC 12.4, 12.5); else `why' states what it needs (src/admission.cpp).
+bool admit_requirements(const void* bytes, unsigned long long size, const char* name, const okld_info& info,
+                        char* why, unsigned long long cap);
 
 // --- a measurement, and the names of addresses (0.2, src/prof.cpp) ---------
 //
