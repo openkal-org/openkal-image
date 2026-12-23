@@ -411,7 +411,8 @@ jobs:
           # no grant shows, so what an image starts confined is observed with the packaged one, and
           # so is the helper an administrator installs (release-binaries.yml).
           a='${{ matrix.arch }}'
-          mkdir -p shell-work && cp "out/$a/hello.oke" shell-work/
+          # An artifact keeps no execute right, which the system's shell asks for.
+          mkdir -p shell-work && cp "out/$a/hello.oke" shell-work/ && chmod +x shell-work/hello.oke
           want=$'shell: not offered\nstatus 3'
           if [ "$RUNNER_OS" = Linux ]; then
             sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
