@@ -4,4 +4,3 @@ mcpp.lock
 examples/bind/mathlib/lib/
 __pycache__/
 okprof-*.json
-.family/

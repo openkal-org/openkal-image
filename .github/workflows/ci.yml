@@ -64,10 +64,16 @@ jobs:
           mcpp self config --mirror GLOBAL
           mcpp toolchain install llvm 23.1.3
           mcpp toolchain default "$LLVM"
-      - &family
-        name: The specification and the implementations of a pull request's branch name
+      - &unreleased
+        name: What the branches of this name hold and the index does not list yet
         if: github.event_name == 'pull_request'
-        run: bash .github/scripts/family.sh "$GITHUB_HEAD_REF"
+        run: |
+          # openkal's tools/unreleased.py: before a release, the versions of the branches of
+          # this name are listed in this machine's index, as their releases will be.
+          at="https://raw.githubusercontent.com/openkal-org/openkal/$GITHUB_HEAD_REF/tools/unreleased.py"
+          curl -fsSL "$at" -o "$RUNNER_TEMP/unreleased.py" || { echo "openkal has no branch of this name"; exit 0; }
+          python=python3; [ "$RUNNER_OS" = Windows ] && python=python
+          "$python" "$RUNNER_TEMP/unreleased.py" "$GITHUB_HEAD_REF"
       - name: libokld against the published vectors
         run: (cd ld && mcpp test)
       # The run `mcpp test` kept (ld/target/mtest): this job's report in its
@@ -102,7 +108,7 @@ jobs:
             # The declarations are compiled from the public specification the
             # tools resolved: any patch of its minor version (openkal clause 8),
             # 0.26 since 0.7.0.
-            spec=$(find .family "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f 2>/dev/null | head -1); spec="${spec%conn.h}process.h"   # openkal 0.27's headers (conn.h is 0.27's)
+            spec=$(find "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}process.h"   # openkal 0.27's headers (conn.h is 0.27's)
             test -n "$spec"
             CPATH="${spec%/openkal/process.h}" bash examples/build-image.sh "$arch" "out/$arch/process-unit.oke" examples/process-unit/app.c
             bash examples/build-image.sh "$arch" "out/$arch/liboktwice.okso" examples/needed/lib.c
@@ -314,8 +320,7 @@ jobs:
         run: |
           irm https://d2learn.org/xlings-install.ps1.txt | iex
           "$env:USERPROFILE\.xlings\subos\current\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - *family
-      - name: okrun, built here
+      - name: mcpp and LLVM
         run: |
           xlings update
           xlings install "mcpp@$MCPP_VERSION" -y -g
@@ -324,6 +329,9 @@ jobs:
           mcpp self config --mirror GLOBAL
           mcpp toolchain install llvm 23.1.3
           mcpp toolchain default "$LLVM"
+      - *unreleased
+      - name: okrun, built here
+        run: |
           # libokld's vectors on this machine: SHA-256 runs on its own instructions
           # where it has them (the SHA extensions here, ARMv8's on macOS arm64).
           (cd ld && mcpp test)
@@ -764,8 +772,7 @@ jobs:
         run: |
           curl -fsSL https://raw.githubusercontent.com/openxlings/xlings/main/tools/other/quick_install.sh | bash -s "$XLINGS_VERSION"
           echo "$HOME/.xlings/subos/current/bin" >> "$GITHUB_PATH"
-      - *family
-      - name: okld for this machine, okrun for i686-linux-musl
+      - name: mcpp and LLVM
         run: |
           xlings update
           xlings install "mcpp@$MCPP_VERSION" -y -g
@@ -773,6 +780,9 @@ jobs:
           mcpp self config --mirror GLOBAL
           mcpp toolchain install llvm 23.1.3
           mcpp toolchain default "$LLVM"
+      - *unreleased
+      - name: okld for this machine, okrun for i686-linux-musl
+        run: |
           # OUTSIDE THE WORKSPACE: a platform names an earlier release of
           # openkal-tools, whose okld seals its images, and the workspace's member
           # of that name would have to be that release as well.
@@ -790,7 +800,7 @@ jobs:
         run: |
           bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
           export CLANG="$bin/clang" LLD="$bin/ld.lld"
-          spec=$(find .family "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f 2>/dev/null | head -1); spec="${spec%conn.h}process.h"   # openkal 0.27's headers (conn.h is 0.27's)
+          spec=$(find "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}process.h"   # openkal 0.27's headers (conn.h is 0.27's)
           test -n "$spec"
           mkdir -p out/i686
           bash examples/build-image.sh i686 out/i686/exits.oke examples/exits/app.c
@@ -821,7 +831,7 @@ jobs:
           set -euo pipefail
           bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
           export CLANG="$bin/clang" LLD="$bin/ld.lld"
-          spec=$(find .family "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f 2>/dev/null | head -1); spec="${spec%conn.h}secret.h"   # openkal 0.27's headers (conn.h is 0.27's)
+          spec=$(find "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}secret.h"   # openkal 0.27's headers (conn.h is 0.27's)
           test -n "$spec"
           CPATH="${spec%/openkal/secret.h}" bash examples/build-image.sh i686 out/i686/secret.oke examples/secret/app.c
           sudo apt-get update -qq > /dev/null

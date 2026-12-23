@@ -174,12 +174,16 @@ jobs:
               env.write('ASSET_SUFFIX=' + suffix + '\n')
           PY
 
-      # An openkal that is not published yet, and its implementations: the branches of
-      # the pull request's name.
-      - &family
-        name: The specification and the implementations of a pull request's branch name
+      - &unreleased
+        name: What the branches of this name hold and the index does not list yet
         if: github.event_name == 'pull_request'
-        run: bash .github/scripts/family.sh "$GITHUB_HEAD_REF"
+        run: |
+          # openkal's tools/unreleased.py: before a release, the versions of the branches of
+          # this name are listed in this machine's index, as their releases will be.
+          at="https://raw.githubusercontent.com/openkal-org/openkal/$GITHUB_HEAD_REF/tools/unreleased.py"
+          curl -fsSL "$at" -o "$RUNNER_TEMP/unreleased.py" || { echo "openkal has no branch of this name"; exit 0; }
+          python=python3; [ "$RUNNER_OS" = Windows ] && python=python
+          "$python" "$RUNNER_TEMP/unreleased.py" "$GITHUB_HEAD_REF"
 
       - name: okrun, okld and okprof, packed
         working-directory: tools
@@ -253,7 +257,7 @@ jobs:
           bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
           export CLANG="$bin/clang" LLD="$bin/ld.lld" OKLD="$PACKAGED_OKLD_BIN"
           # openkal 0.27's headers (conn.h is 0.27's), from the index or a repository.
-          spec=$(find .family "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f 2>/dev/null | sort -V | tail -1); spec="${spec:+${spec%conn.h}secret.h}"
+          spec=$(find "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec:+${spec%conn.h}secret.h}"
           test -n "$spec" || { echo "::error::no openkal 0.27 header beside the build"; exit 1; }
           mkdir -p out-secret
           # The script expands arrays that may be empty under `set -u', which the
@@ -285,7 +289,7 @@ jobs:
           case '${{ matrix.id }}' in *aarch64) a=aarch64 ;; *) a=x86_64 ;; esac
           bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
           export CLANG="$bin/clang" LLD="$bin/ld.lld" OKLD="$PACKAGED_OKLD_BIN"
-          spec=$(find .family "$HOME/.mcpp" -path '*/include/openkal/process.h' -type f 2>/dev/null | xargs grep -l KAL_SPAWN_STARTS_IMAGES | head -1)
+          spec=$(find "$HOME/.mcpp" -path '*/include/openkal/process.h' -type f | sort -V | tail -1)
           mkdir -p out-shell
           CPATH="${spec%/openkal/process.h}" bash examples/build-image.sh "$a" out-shell/shell.oke examples/shell/app.c
           bash examples/build-image.sh "$a" out-shell/hello.oke examples/hello/app.c
@@ -502,7 +506,7 @@ jobs:
             [ -n "$built" ] || { echo "::error::mcpp did not build from $MCPP_SOURCE_REF"; exit 1; }
             echo "$(cd "$(dirname "$built")" && pwd)" >> "$GITHUB_PATH"
           fi
-      - *family
+      - *unreleased
       - name: okrun, okld and okprof, packed for aarch64-windows-gnu
         working-directory: tools
         run: |
@@ -527,7 +531,7 @@ jobs:
           test -n "$okld"
           bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
           export CLANG="$bin/clang" LLD="$bin/ld.lld" OKLD="$okld"
-          spec=$(find .family "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f 2>/dev/null | sort -V | tail -1); spec="${spec:+${spec%conn.h}secret.h}"
+          spec=$(find "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec:+${spec%conn.h}secret.h}"
           test -n "$spec"
           mkdir -p images
           CPATH="${spec%/openkal/secret.h}" bash examples/build-image.sh aarch64 images/secret.oke examples/secret/app.c
