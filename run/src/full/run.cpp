@@ -1915,6 +1915,88 @@ bool compose(loader_command& c, const okrun_options* o, const char* image, kal_u
     return w == c.count;
 }
 
+// WHERE AN IMAGE IS FOUND BY A PROGRAM THAT IS SHOWN ITS GRANTS AT THEIR NAMES (0.9.1, openkal
+// 0.27.4, clause 7.27). What is started is the loader, which opens the image by a name. A
+// grant that holds the image gives it one there. Where none does, a program that is not
+// confined finds it as the caller does; a confined one finds nothing else, so the image's
+// directory is granted beside the others, read-only --- it holds the images this one needs
+// as well --- at its own name, or at one no grant is near.
+struct placed_image {
+    char         name[4096];
+    kal_preopen* grants = nullptr;   // the caller's and one more; null where none was added
+    kal_uintptr  count = 0;
+    char         at[4096];           // the name of the one added
+    kal_dir      dir{};
+    ~placed_image() {
+        if (dir.h != 0) kal_close(kal_handle{KAL_KIND_DIR, dir.h});
+        if (grants) kal_free(grants, sizeof(kal_preopen) * count, alignof(kal_preopen));
+    }
+};
+// Whether `name' is `above' or beneath it.
+bool within(const char* name, kal_uintptr name_len, const char* above, kal_uintptr above_len) {
+    while (above_len > 0 && separator(above[above_len - 1])) --above_len;
+    if (name_len < above_len || !same_bytes(name, above, above_len)) return false;
+    return name_len == above_len || separator(name[above_len]);
+}
+bool join(char* out, kal_uintptr cap, const char* a, kal_uintptr an, const char* b, kal_uintptr bn) {
+    while (an > 0 && separator(a[an - 1])) --an;
+    while (bn > 0 && separator(b[0])) { ++b; --bn; }
+    if (an + 1 + bn >= cap) return false;
+    for (kal_uintptr i = 0; i < an; ++i) out[i] = a[i];
+    out[an] = '/';
+    for (kal_uintptr i = 0; i < bn; ++i) out[an + 1 + i] = b[i];
+    out[an + 1 + bn] = 0;
+    return true;
+}
+int place_image(placed_image& p, const kal_spawn& how, const char* image, kal_uintptr image_len) {
+    kal_uintptr cut = image_len;
+    while (cut > 0 && !separator(image[cut - 1])) --cut;            // the directory, its separator with it
+    const kal_uintptr dir_len = cut > 1 ? cut - 1 : cut;
+    // The last grant over a name is the one that counts there.
+    for (kal_uintptr i = how.grant_count; i-- != 0;) {
+        char source[4096];
+        const kal_intptr n = kal_fs_resolved_name(how.grants[i].dir, ".", 1, source, sizeof source);
+        if (n <= 0 || n >= static_cast<kal_intptr>(sizeof source)) continue;
+        if (!within(image, dir_len, source, static_cast<kal_uintptr>(n))) continue;
+        kal_uintptr skipped = static_cast<kal_uintptr>(n);
+        while (skipped > 0 && separator(source[skipped - 1])) --skipped;
+        if (!join(p.name, sizeof p.name, how.grants[i].name, how.grants[i].len, image + skipped, image_len - skipped)) continue;
+        bool covered = false;
+        for (kal_uintptr k = i + 1; k < how.grant_count && !covered; ++k)
+            covered = within(p.name, length(p.name), how.grants[k].name, how.grants[k].len);
+        if (!covered) return kal_ok;
+    }
+    copy_text(p.name, sizeof p.name, image);
+    if ((how.flags & KAL_SPAWN_CONFINE) == 0) return kal_ok;
+    // Its own name, unless a grant is above it or beneath it.
+    bool near = false;
+    for (kal_uintptr i = 0; i < how.grant_count && !near; ++i)
+        near = within(image, dir_len, how.grants[i].name, how.grants[i].len) || within(how.grants[i].name, how.grants[i].len, image, dir_len);
+    copy_text(p.at, sizeof p.at, "/openkal-image");
+    if (!near) { for (kal_uintptr i = 0; i < dir_len; ++i) p.at[i] = image[i]; p.at[dir_len] = 0; }
+    if (!join(p.name, sizeof p.name, p.at, length(p.at), image + cut, image_len - cut)) return kal_err_invalid;
+    char own[4096];
+    for (kal_uintptr i = 0; i < dir_len; ++i) own[i] = image[i];
+    own[dir_len] = 0;
+    kal_dir base{};
+    const char* rest = nullptr;
+    if (!locate(own, base, rest)) return kal_err_not_found;
+    kal_dir whole{};
+    if (const int e = kal_fs_open_dir(base, *rest ? rest : ".", *rest ? length(rest) : 1, &whole); e != kal_ok) return e;
+    kal_dir_rights less{};
+    less.self_size = sizeof less;
+    less.flags = KAL_DIR_READ_ONLY;
+    const int e = kal_fs_dir_attenuate(whole, &less, &p.dir);
+    kal_close(kal_handle{KAL_KIND_DIR, whole.h});
+    if (e != kal_ok) return e;
+    p.count = how.grant_count + 1;
+    p.grants = static_cast<kal_preopen*>(kal_alloc(sizeof(kal_preopen) * p.count, alignof(kal_preopen)));
+    if (!p.grants) return kal_err_no_memory;
+    for (kal_uintptr i = 0; i < how.grant_count; ++i) p.grants[i] = how.grants[i];
+    p.grants[how.grant_count] = kal_preopen{ p.dir, p.at, length(p.at) };
+    return kal_ok;
+}
+
 }  // namespace
 
 // AN IMAGE FILE IS ENTERED BY A LOADER, NOT HANDED TO THE SYSTEM (0.7.1). The
@@ -1954,15 +2036,57 @@ int start_program(const kal_spawn* how, const char* path, kal_uintptr path_len,
     char image[4096];
     const kal_intptr image_len = kal_fs_resolved_name(how->base, path, path_len, image, sizeof image);
     if (image_len <= 0 || image_len >= static_cast<kal_intptr>(sizeof image)) return kal_err_not_program;
+    placed_image placed;
+    const bool by_name = (how->flags & KAL_SPAWN_GRANT_NAMES) != 0;
+    if (by_name) if (const int e = place_image(placed, *how, image, static_cast<kal_uintptr>(image_len)); e != kal_ok) return e;
+    const char* told = by_name ? placed.name : image;
+    loader_command command;
+    if (!compose(command, o, told, by_name ? length(told) : static_cast<kal_uintptr>(image_len), argv, argv_lens, argc)) return kal_err_no_memory;
+    // The loader's name last: `locate' answers in a buffer of its own.
     kal_dir loader_dir{};
     const char* loader_rest = nullptr;
-    if (!locate(o->loader, loader_dir, loader_rest)) return kal_err_not_program;
-    loader_command command;
-    if (!compose(command, o, image, static_cast<kal_uintptr>(image_len), argv, argv_lens, argc)) return kal_err_no_memory;
+    // A program that is shown a part of the environment may not find its own loader there. Where
+    // the environment starts images itself (clause 7.29) it is asked to, and elsewhere it says
+    // that this is no program (0.9.1).
+    kal_node_info there{};
+    there.self_size = sizeof there;
+    if (!locate(o->loader, loader_dir, loader_rest)
+        || kal_fs_info(loader_dir, loader_rest, length(loader_rest), 0, KAL_INFO_KIND, &there) != kal_ok || there.kind != kal_node_file)
+        return as_given();
     kal_spawn through = *how;
     through.base = loader_dir;
+    if (placed.grants) { through.grants = placed.grants; through.grant_count = placed.count; }
     return kal_process_spawn(&through, loader_rest, length(loader_rest), command.words, command.lens, command.count,
                              envp, envp_lens, envc, streams, out);
+}
+
+namespace { void say(const char* s) { kal_stream_write(kal_stderr(), s, length(s)); } }
+
+// `okrun --prepare' (0.9.1). On a system whose implementation has a role for it (mcpp.toml says
+// which), this program is started in that role, under the role's name, with this one's
+// streams; what it says and its status are the answer.
+int prepare_system(const char* self) {
+#if defined(OKRUN_HELPER_ROLE)
+    kal_dir dir{};
+    const char* rest = nullptr;
+    if (!self || !locate(self, dir, rest)) { say("okrun: this program does not find its own file\n"); return 1; }
+    static constexpr const char* argv[] = { "openkal-start", "prepare" };
+    static constexpr kal_uintptr lens[] = { 13, 7 };
+    const kal_spawn how{ dir, dir, nullptr, nullptr, 0, 0 };
+    kal_process p{};
+    int status = 1, terminated = 0;
+    if (kal_process_spawn(&how, rest, length(rest), const_cast<const char**>(argv), lens, 2, nullptr, nullptr, 0, nullptr, &p) != kal_ok) {
+        say("okrun: this program does not start again\n");
+        return 1;
+    }
+    kal_process_wait(p, &status, &terminated);
+    kal_close(kal_handle{KAL_KIND_PROCESS, p.h});
+    return terminated ? 1 : status;
+#else
+    (void)self;
+    say("okrun: this system needs no preparation\n");
+    return 0;
+#endif
 }
 
 }  // namespace okrun

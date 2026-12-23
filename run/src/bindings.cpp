@@ -29,6 +29,12 @@ template <class... A, int (*F)(A...)>
 struct later<F> {
     static int call(A... a) { return F ? F(a...) : kal_err_not_supported; }
 };
+// The same of one that answers a length, whose errors are negated.
+template <auto F> struct later_length;
+template <class... A, kal_intptr (*F)(A...)>
+struct later_length<F> {
+    static kal_intptr call(A... a) { return F ? F(a...) : -static_cast<kal_intptr>(kal_err_not_supported); }
+};
 
 // THE SAME, COUNTED (okprof `calls', 0.2): each call's duration is added to
 // the name's count by its position. Bound instead of `present' only when a
@@ -235,6 +241,7 @@ OKRUN_IMAGE_ABI int own_kal_prof_touch_end(void) {
 #define OKRUN_CALLBACK(n, i) { #n, reinterpret_cast<void*>(&callback_##n) },
 #define OKRUN_WAIT(n, i)     { #n, reinterpret_cast<void*>(&waited<&::n, i, false>::call) },
 #define OKRUN_LATER(n, i)    { #n, reinterpret_cast<void*>(&present<&later<&::n>::call>::call) },
+#define OKRUN_LATER_LENGTH(n, i) { #n, reinterpret_cast<void*>(&present<&later_length<&::n>::call>::call) },
 // A name of an interface the implementation does not provide: listed, so that
 // every name keeps its position, and bound to nothing.
 #define OKRUN_ABSENT(n, i)   { #n, nullptr },
@@ -252,6 +259,7 @@ const binding g_table[] = {
 #undef OKRUN_BIND
 #undef OKRUN_WAIT
 #undef OKRUN_LATER
+#undef OKRUN_LATER_LENGTH
 #undef OKRUN_ADAPT
 #undef OKRUN_ADAPT_WAIT
 #define OKRUN_ADAPT(n, i)      { #n, reinterpret_cast<void*>(&counted<&superseded::n, i>::call) },
@@ -259,6 +267,7 @@ const binding g_table[] = {
 #define OKRUN_BIND(n, i)     { #n, reinterpret_cast<void*>(&counted<&::n, i>::call) },
 #define OKRUN_WAIT(n, i)     { #n, reinterpret_cast<void*>(&waited<&::n, i, true>::call) },
 #define OKRUN_LATER(n, i)    { #n, reinterpret_cast<void*>(&counted<&later<&::n>::call, i>::call) },
+#define OKRUN_LATER_LENGTH(n, i) { #n, reinterpret_cast<void*>(&counted<&later_length<&::n>::call, i>::call) },
 const binding g_counted[] = {
 #include "surface.inc"
 };
