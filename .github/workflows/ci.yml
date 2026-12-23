@@ -22,7 +22,10 @@ name: CI
 #              openkal call each task of an image waits in, then ends the
 #              program as the request would have (0.7.0). Under a debugger
 #              continued to the end, the program ends as the image ends it
-#              (0.7.1).
+#              (0.7.1). Images across versions (openkal clause 12.5): published
+#              images and every name openkal 0.27 replaced run here; the
+#              previous release of okrun runs this build's images, or refuses
+#              each before any of it runs.
 
 on:
   push:
@@ -78,9 +81,18 @@ jobs:
           bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
           export CLANG="$bin/clang" LLD="$bin/ld.lld"
           mkdir -p out
+          # The last openkal that declared the names 0.27 replaced.
+          git clone --quiet --depth 1 --branch 0.26.4 https://github.com/openkal-org/openkal.git "$RUNNER_TEMP/openkal-0.26.4"
           for arch in x86_64 aarch64; do
             mkdir -p "out/$arch"
             bash examples/build-image.sh "$arch" "out/$arch/hello.oke" examples/hello/app.c
+            # Every replaced name, as an image built before calls it (0.9.0),
+            # and an image of a later openkal, which no runner here can run.
+            said=$(CPATH="$RUNNER_TEMP/openkal-0.26.4/include" bash examples/build-image.sh "$arch" "out/$arch/superseded.oke" examples/superseded/app.c)
+            echo "$said"
+            grep -q 'needs openkal 0.26.2 (kal_secret_open), okrun 0.9.0 or later' <<<"$said" \
+              || { echo "::error::what an image of replaced names needs"; exit 1; }
+            CHECK=0 bash examples/build-image.sh "$arch" "out/$arch/newer.oke" examples/newer/app.c
             # The declarations are compiled from the public specification the
             # tools resolved: any patch of its minor version (openkal clause 8),
             # 0.26 since 0.7.0.
@@ -690,6 +702,20 @@ jobs:
           done
           bash examples/bind/check-refusals.sh
 
+      # A NEW RUNNER AND AN OLD IMAGE, AN OLD RUNNER AND A NEW IMAGE (openkal
+      # clause 12.5, .github/scripts/compat.py). On Linux a scratch Secret
+      # Service stands behind the secret store's names, by the script and the
+      # packages of the secret store's step.
+      - name: Images across versions
+        run: |
+          python=python3; [ "$RUNNER_OS" = Windows ] && python=python
+          if [ "$RUNNER_OS" = Linux ]; then
+            eval "$(bash "$RUNNER_TEMP/okl/tools/scratch-secret-service.sh" start "$RUNNER_TEMP/secret-service-compat")"
+          fi
+          a='${{ matrix.arch }}'
+          "$python" .github/scripts/compat.py --okrun "$OKRUN" --work "$RUNNER_TEMP/compat" \
+            --superseded "out/$a/superseded.oke" --examples "out/$a"
+
   # EVERY JOB'S TEST RUNS AS ONE REPORT (`mtest ci report`, the workflow run's
   # group): libokld's vectors on the image machine and on each system.
   # AN I386 IMAGE STARTS IMAGES (0.7.3, openkal-image#46): starts.oke for i686, run
@@ -721,12 +747,16 @@ jobs:
           mcpp self config --mirror GLOBAL
           mcpp toolchain install llvm 23.1.3
           mcpp toolchain default "$LLVM"
+          # OUTSIDE THE WORKSPACE: a platform names an earlier release of
+          # openkal-tools, whose okld seals its images, and the workspace's member
+          # of that name would have to be that release as well.
+          rm mcpp.toml
           (cd tools && mcpp build --release)
-          echo "OKLD=$(find "$PWD/target" -path '*bin*' -name okld -type f | head -1)" >> "$GITHUB_ENV"
+          echo "OKLD=$(find "$PWD/tools/target" -path '*bin*' -name okld -type f | head -1)" >> "$GITHUB_ENV"
           # The row's platform: the released openkal 0.27 group (0.33.0), which this tree pins by version.
           printf '\n[target.i686-linux-musl]\nplatform = "openkal-platform@0.33.0"\ntoolchain = "%s"\n' "$LLVM" >> tools/mcpp.toml
           (cd tools && mcpp build --release --target i686-linux-musl)
-          okrun=$(find "$PWD/target/i686-linux-musl" -path '*bin*' -name okrun -type f | head -1)
+          okrun=$(find "$PWD/tools/target/i686-linux-musl" -path '*bin*' -name okrun -type f | head -1)
           file "$okrun"
           file "$okrun" | grep -q 'ELF 32-bit' || { echo "::error::okrun is not an i386 program"; exit 1; }
           echo "OKRUN32=$okrun" >> "$GITHUB_ENV"

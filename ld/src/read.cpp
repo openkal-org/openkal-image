@@ -168,6 +168,11 @@ extern "C" int okld_read(const void* bytes, okld_size n, okld_info* out, okld_wh
         copy(&i.format_minor, d + 4, 4);
         copy(&i.interfaces, d + 8, 8);
     }
+    if (const auto* d = find_note(v, nullptr, 6, &sz); d && sz >= 12) {
+        copy(&i.required_major, d, 4);
+        copy(&i.required_minor, d + 4, 4);
+        copy(&i.required_patch, d + 8, 4);
+    }
     if (const auto* d = find_note(v, nullptr, 2, &sz); d && sz >= 96)
         for (unsigned k = 0; k < 96; ++k) if (d[k]) { i.signed_ = 1; break; }
     size dn = 0;
@@ -404,6 +409,19 @@ extern "C" int okld_set_requirements(void* bytes, okld_size n, okld_u64 interfac
     copy(d, &major, 4);
     copy(d + 4, &minor, 4);
     copy(d + 8, &interfaces, 8);
+    return 0;
+}
+
+extern "C" int okld_set_required_version(void* bytes, okld_size n, okld_u32 major, okld_u32 minor, okld_u32 patch,
+                                         okld_why* why) {
+    view v;
+    if (!open(bytes, n, v, why->text, sizeof why->text)) return -1;
+    elf::u32 sz = 0;
+    auto* d = find_note(v, static_cast<unsigned char*>(bytes), 6, &sz);
+    if (!d || sz < 12) return 1;
+    copy(d, &major, 4);
+    copy(d + 4, &minor, 4);
+    copy(d + 8, &patch, 4);
     return 0;
 }
 

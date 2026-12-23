@@ -110,15 +110,6 @@ const void* find_needed(const char* name, okld_size* size, void* ctx) {
 }
 void release_needed(const void*, okld_size, void*) {}
 
-const char* interface_name(int bit) {
-    static const char* const names[] = { "openkal.abort", "openkal.stream", "openkal.memory", "openkal.env",
-        "openkal.time", "openkal.random", "openkal.fs", "openkal.process", "openkal.task", "openkal.exec",
-        "openkal.terminal", "openkal.net", "openkal.datagram", "openkal.space", "openkal.timeout",
-        "openkal.map", "openkal.region", "openkal.prof", "openkal.debug", "openkal.secret",
-        "openkal.channel" };
-    return bit >= 0 && bit < static_cast<int>(sizeof names / sizeof *names) ? names[bit] : "an interface";
-}
-
 bool key_is_trusted(const okrun_options* options, const unsigned char key[32]) {
     if (!options || !options->trusted_count) return true;
     for (unsigned i = 0; i < options->trusted_count; ++i) {
@@ -141,13 +132,7 @@ bool admit(const void* bytes, unsigned long long size, const char* name, const o
         text(why, cap) << name << ": an image of " << (arch ? arch : "another architecture") << ", and this machine is " << okrun_arch;
         return false;
     }
-    if (const unsigned long long missing = info.interfaces & ~own_interfaces()) {
-        text t(why, cap);
-        t << name << " requires";
-        for (int bit = 0; bit < 64; ++bit) if (missing & (1ull << bit)) t << " " << interface_name(bit);
-        t << ", which this system's openkal does not provide";
-        return false;
-    }
+    if (!admit_requirements(bytes, size, name, info, why, cap)) return false;
     if (options && (options->require_signature || options->trusted_count)) {
         unsigned char key[32] = {};
         const int v = okld_verify(bytes, size, key);

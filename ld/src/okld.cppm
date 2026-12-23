@@ -22,6 +22,7 @@ export using ::okld_required_imports;
 export using ::okld_exports;
 export using ::okld_interface_of;
 export using ::okld_set_requirements;
+export using ::okld_set_required_version;
 export using ::okld_sign;
 export using ::okld_verify;
 export using ::okld_public_key;

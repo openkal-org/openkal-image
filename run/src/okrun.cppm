@@ -9,6 +9,8 @@ export using ::okrun_run_bytes;
 export using ::okrun_run_file;
 export using ::okrun_resolve;
 export using ::okrun_names;
+export using ::okrun_name;
+export using ::okrun_ledger;
 export using ::okrun_run_okb_bytes;
 export using ::okrun_image;
 export using ::okrun_run_images;

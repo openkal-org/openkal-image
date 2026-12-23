@@ -34,6 +34,9 @@ struct okld_info {
     okld_u64 span;               /* bytes of address space the image occupies */
     okld_u64 entry;              /* the entry, relative to where it is placed */
     okld_size needed_count;      /* DT_NEEDED entries */
+    okld_u32 required_major;     /* the note of type 6: the openkal version */
+    okld_u32 required_minor;     /* whose ledger holds the names it imports; */
+    okld_u32 required_patch;     /* zeros where it states none */
 };
 
 /* Why something was refused: a sentence, and the clause it violates. */
@@ -93,6 +96,13 @@ okld_u64 okld_interface_of(const char* kal_name);
  * format version this library writes. The section must already be there with
  * room (it is laid down when the image is linked). */
 int okld_set_requirements(void* bytes, okld_size size, okld_u64 interfaces, struct okld_why* why);
+
+/* Writes the required version note's descriptor (type 6) in place: the version
+ * of openkal whose ledger holds every name the image imports other than weakly
+ * (SPEC 12.5), zeros where none is known. Returns 0; 1 where the image has no
+ * such note, which it need not; a negative value with `why' filled. */
+int okld_set_required_version(void* bytes, okld_size size, okld_u32 major, okld_u32 minor, okld_u32 patch,
+                              struct okld_why* why);
 
 /* Signs in place: the signature note's 96 bytes become the public key and the
  * Ed25519 signature over the file with those 96 bytes read as zero. */

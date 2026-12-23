@@ -3,7 +3,10 @@
 //   okld check <image> [--with <image it needs>]...
 //                                  the convention (SPEC 12.2, 12.4); one line per violation
 //   okld note <image>              the interfaces the image's imports require, written into
-//                                  its requirements note
+//                                  its requirements note, and the openkal version that
+//                                  declares every name it imports other than weakly, into
+//                                  its version note (SPEC 12.5); states the earliest okrun
+//                                  of it (runners.toml)
 //   okld place <image> [--base <hex>]
 //                                  each writable segment computed for one base and
 //                                  appended, and the placement note filled (SPEC 12.4,
@@ -23,8 +26,8 @@
 //                                  (okgdb.py and oklldb.py look there). Before `okld note'.
 //   okld sign <image> <seed-file>  the signature note filled (Ed25519); prints the key
 //   okld keygen <seed-file>        a new seed, written; prints its public key
-//   okld inspect <image>           what the image is
-//   okld note-source               the assembly that lays down the four notes, for the link
+//   okld inspect <image>           what the image is, and what a runner of it has to be
+//   okld note-source               the assembly that lays down the five notes, for the link
 //   okld bundle <out.okb> [--name <n>] [--version <v>] [--entry <image>] [--sign <seed-file>] <image>...
 //                                  an okb (docs/okb.md): the images, by architecture, and
 //                                  okb.json; with --sign, each image and okb.json signed
@@ -76,11 +79,70 @@ std::string hex(const unsigned char* p, std::size_t n) {
 
 std::string interfaces(okld_u64 bits) {
     static const char* const names[] = { "abort", "stream", "memory", "env", "time", "random", "fs", "process",
-                                         "task", "exec", "terminal", "net", "datagram", "space", "timeout",
-                                         "map", "region", "prof", "debug", "secret", "channel" };
+                                         "task", "exec", "terminal", "conn", "datagram", "space", "timeout",
+                                         "map", "region", "prof", "debug", "secret", "channel", "event" };
     std::string s;
     for (int b = 0; b < static_cast<int>(sizeof names / sizeof names[0]); ++b) if (bits & (1ull << b)) { if (!s.empty()) s += ' '; s += "openkal."; s += names[b]; }
     return s.empty() ? "none" : s;
+}
+
+// --- what an image needs of a runner (SPEC 12.5) -------------------------------
+
+#include "runners.inc"
+
+// The names an image imports other than weakly, against the ledger this tool was
+// built with (openkal's IMAGE-SURFACE.txt, through libokrun): the interfaces
+// they belong to, and the latest of the versions that first declared each.
+struct needs {
+    okld_u64 interfaces = 0;
+    release openkal{ 0, 0, 0 };
+    std::string by;         // a name first declared by `openkal'
+    std::string replaced;   // a replaced name among them, or empty
+    std::string unknown;    // a name the ledger does not hold, or empty
+};
+
+const std::map<std::string_view, const okrun_name*>& ledger() {
+    static const auto names = [] {
+        std::map<std::string_view, const okrun_name*> m;
+        unsigned long n = 0;
+        const okrun_name* rows = okrun_ledger(&n);
+        for (unsigned long i = 0; i < n; ++i) m.emplace(rows[i].name, &rows[i]);
+        return m;
+    }();
+    return names;
+}
+
+needs needs_of(const std::vector<unsigned char>& image) {
+    needs out;
+    okld_required_imports(image.data(), image.size(), [](const char* name, void* c) {
+        auto& n = *static_cast<needs*>(c);
+        const auto it = ledger().find(name);
+        if (it == ledger().end()) {
+            n.interfaces |= okld_interface_of(name);
+            // `kal_' is the specification's prefix (clause 9).
+            if (std::string_view(name).starts_with("kal_") && n.unknown.empty()) n.unknown = name;
+            return;
+        }
+        const okrun_name& e = *it->second;
+        if (e.position >= 0) n.interfaces |= okld_u64{1} << e.position;
+        const release since{ e.major, e.minor, e.patch };
+        if (since > n.openkal) { n.openkal = since; n.by = name; }
+        if (e.successor && n.replaced.empty()) n.replaced = name;
+    }, &out);
+    return out;
+}
+
+std::string text(const release& v) { return std::format("{}.{}.{}", v.major, v.minor, v.patch); }
+
+// The earliest okrun of an image with those needs; none where no release this
+// tool knows has them.
+std::optional<release> runner_for(const needs& n) {
+    for (const auto& r : kRunners) {
+        if (r.openkal < n.openkal) continue;
+        if (!n.replaced.empty() && r.okrun < kAdaptingRunner) return kAdaptingRunner;
+        return r.okrun;
+    }
+    return std::nullopt;
 }
 
 // The names the images given with `--with' export.
@@ -735,11 +797,12 @@ int main(int argc, char** argv) {
 
     if (verb == "note-source") {
         std::print("{}",
-            "# The four notes of an ok image (SPEC 12.4): requirements, written by `okld note';\n"
+            "# The five notes of an ok image (SPEC 12.4): requirements, written by `okld note';\n"
             "# a signature, written by `okld sign'; a placement, written by `okld place'\n"
-            "# (format 1.1); and the pages it touches when it starts, written by\n"
-            "# `okld touch' (format 1.1, room for 512 ranges). The last three are all zero\n"
-            "# until then.\n"
+            "# (format 1.1); the pages it touches when it starts, written by `okld touch'\n"
+            "# (format 1.1, room for 512 ranges); and the openkal version that declares the\n"
+            "# names it imports, written by `okld note'. All but the first are zero until\n"
+            "# written.\n"
             "\t.section .note.openkal,\"a\",@note\n"
             "\t.p2align 2\n"
             "\t.long 8, 16, 1\n\t.asciz \"OPENKAL\"\n\t.long 1, 1\n\t.quad 0\n"
@@ -748,7 +811,9 @@ int main(int argc, char** argv) {
             "\t.p2align 2\n"
             "\t.long 8, 208, 3\n\t.asciz \"OPENKAL\"\n\t.fill 208, 1, 0\n"
             "\t.p2align 2\n"
-            "\t.long 8, 4104, 4\n\t.asciz \"OPENKAL\"\n\t.fill 4104, 1, 0\n");
+            "\t.long 8, 4104, 4\n\t.asciz \"OPENKAL\"\n\t.fill 4104, 1, 0\n"
+            "\t.p2align 2\n"
+            "\t.long 8, 12, 6\n\t.asciz \"OPENKAL\"\n\t.long 0, 0, 0\n");
         return 0;
     }
     if (verb == "keygen" && args.size() == 2) {
@@ -779,13 +844,26 @@ int main(int argc, char** argv) {
         return check(*image);
     }
     if (verb == "note") {
-        okld_u64 bits = 0;
-        okld_required_imports(image->data(), image->size(),
-                              [](const char* n, void* c) { *static_cast<okld_u64*>(c) |= okld_interface_of(n); }, &bits);
+        const needs n = needs_of(*image);
         okld_why why{};
-        if (okld_set_requirements(image->data(), image->size(), bits, &why) != 0) { std::println(std::cerr, "okld: {}", why.text); return 1; }
+        if (okld_set_requirements(image->data(), image->size(), n.interfaces, &why) != 0) { std::println(std::cerr, "okld: {}", why.text); return 1; }
+        // No version is stated where a name is beyond this tool's ledger.
+        const release stated = n.unknown.empty() ? n.openkal : release{ 0, 0, 0 };
+        if (okld_set_required_version(image->data(), image->size(), stated.major, stated.minor, stated.patch, &why) < 0) {
+            std::println(std::cerr, "okld: {}", why.text);
+            return 1;
+        }
         if (!write_file(args[1], *image)) return 1;
-        std::println("{}: requires {}", args[1], interfaces(bits));
+        std::println("{}: requires {}", args[1], interfaces(n.interfaces));
+        if (!n.unknown.empty()) {
+            std::println(std::cerr, "okld: {}: {} is not in this okld's ledger, so the image states no openkal version; "
+                         "note it with a later okld", args[1], n.unknown);
+        } else if (!n.by.empty()) {
+            const auto runner = runner_for(n);
+            std::println("{}: needs openkal {} ({}), {}{}", args[1], text(n.openkal), n.by,
+                         runner ? "okrun " + text(*runner) + " or later" : std::string("an okrun later than this okld knows"),
+                         n.replaced.empty() ? std::string() : std::format("; {} is a replaced name", n.replaced));
+        }
         return 0;
     }
     if (verb == "place" && (args.size() == 2 || (args.size() == 4 && args[2] == "--base"))) {
@@ -824,6 +902,23 @@ int main(int argc, char** argv) {
         std::println("architecture  {}", arch ? arch : "other");
         std::println("format        {}", info.has_requirements ? std::format("{}.{}", info.format_major, info.format_minor) : std::string("no requirements note"));
         std::println("requires      {}", interfaces(info.interfaces));
+        {
+            const needs n = needs_of(*image);
+            const release stated{ info.required_major, info.required_minor, info.required_patch };
+            const auto runner = runner_for(n);
+            if (!n.unknown.empty()) {
+                std::println("openkal       {} ({} is not in this okld's ledger)",
+                             stated > n.openkal ? text(stated) + " stated" : std::string("later than this okld knows"), n.unknown);
+                std::println("okrun         later than this okld knows");
+            } else if (n.by.empty()) {
+                std::println("openkal       none");
+                std::println("okrun         any");
+            } else {
+                std::println("openkal       {} ({})", text(n.openkal), n.by);
+                std::println("okrun         {}{}", runner ? ">=" + text(*runner) : std::string("later than this okld knows"),
+                             n.replaced.empty() ? std::string() : std::format(" ({} is a replaced name)", n.replaced));
+            }
+        }
         unsigned char key[32];
         const int v = okld_verify(image->data(), image->size(), key);
         std::println("signature     {}", v == 1 ? "valid, by " + hex(key, 32) : v == 0 ? std::string("none") : std::string("PRESENT AND WRONG"));

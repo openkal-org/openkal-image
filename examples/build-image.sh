@@ -6,7 +6,8 @@
 # x18 left alone on AArch64, segments aligned to 64 KiB, relative relocations
 # packed, the addends stated (RELA; i386's default is REL), the notes linked in,
 # the requirements written by `okld note', and the image placed at its base by
-# `okld place' (openkal 0.23; PLACE=0 leaves the placement note empty).
+# `okld place' (openkal 0.23; PLACE=0 leaves the placement note empty). The image
+# is then checked (CHECK=0 keeps one that is meant not to hold).
 set -euo pipefail
 arch="$1"; out="$2"; shift 2
 sources=(); link=()
@@ -39,4 +40,4 @@ case "$out" in *.okso) entry=(-soname "$(basename "$out")") ;; esac
 [ "${PLACE:-1}" = 0 ] || "$OKLD" place "$out"
 with=()
 for l in "${link[@]}"; do case "$l" in *.okso) with+=(--with "$l") ;; esac; done
-"$OKLD" check "$out" "${with[@]}"
+[ "${CHECK:-1}" = 0 ] || "$OKLD" check "$out" "${with[@]}"

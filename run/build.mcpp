@@ -1,8 +1,14 @@
 // The names an image may import, read from the specification this package is
-// built against (openkal's SURFACE.txt), as the lines libokrun binds:
-// surface.inc (every interface but openkal.space) and surface_space.inc
-// (openkal.space). Generated at every build from the specification itself, so
-// the list cannot fall behind it.
+// built against (openkal's SURFACE.txt, and IMAGE-SURFACE.txt for those it no
+// longer declares), as the lines libokrun binds: surface.inc (every interface
+// but openkal.space) and surface_space.inc (openkal.space). Generated at every
+// build from the specification itself, so the list cannot fall behind it.
+//
+// A NAME A LATER VERSION REPLACED (0.9.0, clause 12.5) is bound to an adapter
+// onto its successor, so that an image built before runs unchanged: releases,
+// property enquiries and stream views are generated here (superseded.inc) from
+// the ledger and the table of kinds below, and the others are written in
+// src/superseded.cpp. A replaced name with neither is a build error.
 //
 // BOUND BY WHAT THE IMPLEMENTATION PROVIDES (0.6, mcpp >= 2026.11.10.1): the
 // interfaces the resolved implementation states (`provides-interfaces', read
@@ -63,7 +69,10 @@ int main() {
         "kal_timeout_wait_process",
         "kal_secret_open", "kal_secret_put", "kal_secret_get", "kal_secret_remove",
         // openkal.event (0.27.1): the wait for a queue's completions.
-        "kal_event_wait" };
+        "kal_event_wait",
+        // The replaced names of the same calls (0.9.0).
+        "kal_net_accept", "kal_net_connect", "kal_net_connect_at", "kal_channel_accept",
+        "kal_channel_connect_at", "kal_channel_send", "kal_channel_receive" };
     // THE OPERATIONS A PATCH ADDED TO AN INTERFACE (0.7.7): an implementation of
     // an earlier patch of the minor version provides the interface without them
     // and conforms (openkal clause 8), so each is bound where the implementation
@@ -77,6 +86,38 @@ int main() {
     const std::set<std::string> later{};
     // The interfaces a loader answers itself, whatever the implementation provides (SPEC 12.3).
     const std::set<std::string> loaders{ "openkal.prof", "openkal.debug" };
+    // THE LEDGER (openkal clause 12.5): every name a release has carried, with
+    // its interface position, the first version that declared it and, for a
+    // name no longer declared, its successor.
+    struct entry {
+        std::string name;
+        int position = -1;
+        unsigned major = 0, minor = 0, patch = 0;
+        std::string successor;
+    };
+    const std::filesystem::path ledger_file = std::filesystem::path(dep) / "IMAGE-SURFACE.txt";
+    std::vector<entry> ledger;
+    {
+        std::ifstream l(ledger_file);
+        if (!l) {
+            mcpp::warning(std::format("{} cannot be read (openkal 0.27.3 and later carry it)", ledger_file.string()).c_str());
+            return 1;
+        }
+        for (std::string row; std::getline(l, row);) {
+            if (row.rfind("kal_", 0) != 0) continue;
+            std::istringstream fields(row);
+            entry e;
+            std::string position, version;
+            fields >> e.name >> position >> version >> e.successor;
+            if (position != "-") e.position = std::atoi(position.c_str());
+            if (std::sscanf(version.c_str(), "%u.%u.%u", &e.major, &e.minor, &e.patch) != 3) {
+                mcpp::warning(std::format("{}: not a ledger line: {}", ledger_file.string(), row).c_str());
+                return 1;
+            }
+            ledger.push_back(e);
+        }
+    }
+
     std::vector<std::string> main_names, space_names, groups;
     std::map<std::string, std::string> group_of;
     std::string group, line;
@@ -91,6 +132,69 @@ int main() {
         if (group == "openkal.prof" || group == "openkal.debug") own.insert(line);
         group_of[line] = group;
         (group == "openkal.space" ? space_names : main_names).push_back(line);
+    }
+    // The replaced names follow the declared ones. Each belongs to the group of
+    // its position, position 20 (openkal.channel) to that of 11 (clause 12.5).
+    std::map<int, std::string> group_at;
+    std::set<std::string> in_ledger;
+    for (const auto& e : ledger) {
+        in_ledger.insert(e.name);
+        if (e.successor.empty() && e.position >= 0 && group_of.contains(e.name)) group_at[e.position] = group_of[e.name];
+    }
+    group_at[20] = group_at[11];
+    for (const auto& [n, g] : group_of) {
+        if (in_ledger.contains(n)) continue;
+        mcpp::warning(std::format("{} is in {} and not in {}", n, surface.string(), ledger_file.string()).c_str());
+        return 1;
+    }
+    // What a release or a stream view names beside its successor: the kind of
+    // the handle, and the handle's type.
+    const std::map<std::string, std::pair<std::string, std::string>> kinds{
+        { "kal_fs_close_file", { "KAL_KIND_FILE", "kal_file" } }, { "kal_fs_close_dir", { "KAL_KIND_DIR", "kal_dir" } },
+        { "kal_net_close", { "KAL_KIND_CONN", "kal_conn" } },
+        { "kal_net_close_listener", { "KAL_KIND_LISTENER", "kal_listener" } },
+        { "kal_channel_close", { "KAL_KIND_CONN", "kal_conn" } },
+        { "kal_channel_listener_close", { "KAL_KIND_LISTENER", "kal_listener" } },
+        { "kal_datagram_close", { "KAL_KIND_DATAGRAM", "kal_datagram" } },
+        { "kal_process_close", { "KAL_KIND_PROCESS", "kal_process" } },
+        { "kal_process_job_close", { "KAL_KIND_JOB", "kal_job" } },
+        { "kal_secret_close", { "KAL_KIND_SECRET", "kal_secret_store" } },
+        { "kal_process_channel_close", { "KAL_KIND_STREAM_OWNED", "kal_stream" } },
+        { "kal_fs_stream", { "KAL_KIND_FILE", "kal_file" } }, { "kal_net_stream", { "KAL_KIND_CONN", "kal_conn" } },
+        { "kal_channel_stream", { "KAL_KIND_CONN", "kal_conn" } },
+    };
+    // The replaced names whose arguments are taken apart or built (src/superseded.cpp).
+    const std::set<std::string> written{
+        "kal_process_channel",
+        "kal_net_connect", "kal_net_connect_at", "kal_net_listen", "kal_net_listen_at", "kal_net_accept",
+        "kal_net_shutdown", "kal_net_peer", "kal_net_local", "kal_net_listener_local",
+        "kal_channel_pair", "kal_channel_listen_at", "kal_channel_connect_at", "kal_channel_accept",
+        "kal_channel_adopt", "kal_channel_send", "kal_channel_receive", "kal_channel_limits" };
+    std::set<std::string> superseded;
+    std::ostringstream generated;
+    for (const auto& e : ledger) {
+        if (e.successor.empty()) continue;
+        superseded.insert(e.name);
+        group_of[e.name] = group_at[e.position];
+        main_names.push_back(e.name);
+        if (written.contains(e.name)) continue;
+        if (e.successor == "kal_props") {
+            // The net word had the two positions 0.26 declared; the connection's has more.
+            const char* mask = e.name == "kal_net_props" ? " & (KAL_CONN_PROP_IPV6 | KAL_CONN_PROP_HALFCLOSE)" : "";
+            generated << "inline kal_uintptr " << e.name << "() { return interface_props(kal_u64{1} << "
+                      << e.position << ")" << mask << "; }\n";
+        } else if (e.successor == "kal_close" && kinds.contains(e.name)) {
+            const auto& [kind, type] = kinds.at(e.name);
+            generated << "inline void " << e.name << "(::" << type << " h) { ::kal_close(::kal_handle{" << kind
+                      << ", h.h}); }\n";
+        } else if (e.successor == "kal_stream_of" && kinds.contains(e.name)) {
+            const auto& [kind, type] = kinds.at(e.name);
+            generated << "inline ::kal_stream " << e.name << "(::" << type << " h) { return ::kal_stream_of(::kal_handle{"
+                      << kind << ", h.h}); }\n";
+        } else {
+            mcpp::warning(std::format("{} was replaced by {} and this runner has no adapter for it", e.name, e.successor).c_str());
+            return 1;
+        }
     }
     // A name this runner treats as its own, as a callback or as a call that waits
     // is one the specification has: a name it dropped or renamed would be bound
@@ -134,6 +238,7 @@ int main() {
             // as well, except the loader's own interfaces, which it answers everywhere.
             const std::string& g = group_of[n];
             o << (!provided.contains(g) && !loaders.contains(g) ? "OKRUN_ABSENT(" :
+                  superseded.contains(n) ? (waits.contains(n) ? "OKRUN_ADAPT_WAIT(" : "OKRUN_ADAPT(") :
                   own.contains(n) ? "OKRUN_OWN(" :
                   callbacks.contains(n) ? "OKRUN_CALLBACK(" :
                   waits.contains(n) ? "OKRUN_WAIT(" :
@@ -143,6 +248,24 @@ int main() {
     };
     emit("surface.inc", main_names);
     emit("surface_space.inc", space_names);
+    {
+        std::ofstream o(std::filesystem::path(out) / "superseded.inc");
+        o << "// Generated by openkal-run's build.mcpp from " << ledger_file.generic_string()
+          << ": the replaced names that differ from their successor only in what the name said.\n"
+          << generated.str();
+    }
+    {
+        std::ofstream o(std::filesystem::path(out) / "ledger.inc");
+        o << "// Generated by openkal-run's build.mcpp from " << ledger_file.generic_string() << ".\n";
+        for (const auto& e : ledger)
+            o << "{ \"" << e.name << "\", " << e.position << ", " << e.major << ", " << e.minor << ", " << e.patch
+              << ", " << (e.successor.empty() ? std::string("nullptr") : "\"" + e.successor + "\"") << " },\n";
+    }
+    {
+        std::ofstream o(std::filesystem::path(out) / "version.inc");
+        o << "// Generated by openkal-run's build.mcpp: the version of this runner.\n";
+        o << "inline constexpr char kRunnerVersion[] = \"" << mcpp::package_version() << "\";\n";
+    }
     {
         std::ofstream o(std::filesystem::path(out) / "later.inc");
         o << "// Generated by openkal-run's build.mcpp: the operations a patch added, declared weak.\n";
@@ -212,5 +335,6 @@ int main() {
     }
     mcpp::include_dir(out);
     mcpp::rerun_if_changed(surface.string().c_str());
+    mcpp::rerun_if_changed(ledger_file.string().c_str());
     return 0;
 }
