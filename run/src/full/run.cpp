@@ -1863,8 +1863,10 @@ int admit_start(const unsigned char* bytes, u64 size, bool archive, const okrun_
 
 char hex_digit(unsigned v) { return static_cast<char>(v < 10 ? '0' + v : 'a' + v - 10); }
 
-// The loader's command: `<loader> [--require-signature] [--trust <hex>]...
-// --argv0=<argv[0]> -- <image> <argv[1]>...', in memory one allocation holds.
+// The loader's command: `okrun [--require-signature] [--trust <hex>]...
+// --argv0=<argv[0]> -- <image> <argv[1]>...', in memory one allocation holds. It
+// is called okrun whatever its file is called: under another name it starts what
+// that name's record states (names.cpp).
 struct loader_command {
     const char** words = nullptr;
     kal_uintptr* lens = nullptr;
@@ -1895,7 +1897,7 @@ bool compose(loader_command& c, const okrun_options* o, const char* image, kal_u
         for (kal_uintptr i = 0; i < n; ++i) c.text[at++] = p[i];
         return start;
     };
-    word(o->loader, length(o->loader));
+    word("okrun", 5);
     if (o->require_signature) word("--require-signature", 19);
     for (kal_uintptr k = 0; k < keys; ++k) {
         word("--trust", 7);

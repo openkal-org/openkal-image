@@ -588,8 +588,9 @@ needs, and nothing else that was not granted.
 **A copy of the runner under a name** (0.9.1, [names.md](names.md)). An image starts itself again by the file of its
 loader and its own path. Under a link the loader is `okrun`; under a copy it is the name, whose launch record states
 the image already, and the image observed its own path as its first argument. A first argument that is the record's
-image is that path now, and is not passed on. A link to a copy starts what the record beside the copy states, so a
-package holds one file and one record, and any directory of names may link to it.
+image is that path now, and is not passed on. Where an image starts another, this runner composes the loader's command
+and calls the loader `okrun`, under which name it reads no record. A name that is a link has the record of the name it
+leads to, a link at a time, so any directory of names may link to one that has the records.
 
 **An environment that starts images** (0.9.1, openkal 7.29). Asked to (`KAL_SPAWN_STARTS_IMAGES`), an
 implementation has the environment run an image as it runs a program, by the loader that runs the caller, so a

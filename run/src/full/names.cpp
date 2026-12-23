@@ -19,14 +19,16 @@
 // are searched in order, as the starter searched them, and the first that holds
 // the name is the one.
 //
-// A LINK TO A COPY (0.9.1) has no record beside it: the copy has one, and the
-// file the implementation names is the copy. The name is looked at first, then
-// that file, unless it is called okrun.
+// A NAME THAT LEADS TO ANOTHER (0.9.1), `~/bin/luban -> /opt/luban/bin/luban',
+// may have no record beside it: the name it leads to is looked at next, and the
+// one that leads to, a link at a time, until one has a record or is okrun's own.
 //
 // AN IMAGE THAT STARTS ITSELF AGAIN is started by the file of its loader and
 // its own path (kal_env_loader, kal_env_image). Where the name is a copy of
 // this runner, that file is the name, whose record states the path already: the
-// path is not a word of whoever started it, and is not passed on (0.9.1).
+// path is not a word of whoever started it, and is not passed on (0.9.1). An
+// image that starts another has the loader started as okrun, whatever its file
+// is called (run.cpp, `compose').
 //
 // NOTHING CHANGES WHERE THERE IS NO RECORD: a name without one is okrun's own
 // command line, as before.
@@ -203,6 +205,24 @@ bool find_dir(started& s) {
 }
 
 bool absolute(const char* p) { return sep(p[0]) || (p[0] && p[1] == ':' && sep(p[2])); }
+
+// What the name of this start leads to, where it is a link: read, not followed
+// further, and beneath the directory of the name where it starts at no root.
+bool leads_to(const started& s, line& out) {
+    line at;
+    at.add(s.dir.s, s.dir.n).add("/").add(s.file.s, s.file.n);
+    kal_dir dir{};
+    const char* rest = nullptr;
+    if (!at.ok || !locate_path(at.s, dir, rest)) return false;
+    static char to[kName];
+    const kal_intptr n = kal_fs_link_read(dir, rest, len(rest), to, sizeof to - 1);
+    if (n <= 0 || n >= static_cast<kal_intptr>(sizeof to)) return false;
+    to[n] = 0;
+    out.clear();
+    if (!absolute(to)) out.add(s.dir.s, s.dir.n).add("/");
+    out.add(to, static_cast<unsigned long>(n));
+    return out.ok;
+}
 
 // A path of the record: `${arch}' is this machine's architecture, and a
 // relative path is beneath the directory that holds the name.
@@ -433,8 +453,9 @@ int start_by_name(int argc, char** argv, const okrun_options& options) {
         return path.ok ? read_small(path.s, text, kRecord) : -1;
     };
     long size = beside(argv[0]);
-    // The file the name leads to, where the name is not okrun's own.
-    if (size == -1 && !same(s.name.s, "okrun") && options.loader) size = beside(options.loader);
+    // The names it leads to, up to okrun's own.
+    static line next;
+    for (int i = 0; size == -1 && i < 16 && s.dir.n && !same(s.name.s, "okrun") && leads_to(s, next); ++i) size = beside(next.s);
     if (size == -1) return -1;   // no record: okrun's own command line
     if (size < 0) return refuse(path, "cannot be read, or is larger than 64 KiB");
     static record r;
