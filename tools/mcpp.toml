@@ -10,9 +10,6 @@ repo        = "https://github.com/openkal-org/openkal-image"
 [dependencies]
 openkal-run = { path = "../run" }
 openkal-ld  = { path = "../ld" }
-# Until openkal 0.27.3 is in the index (the workspace's mcpp.toml states why):
-# the tools are also built outside the workspace, over a platform.
-openkal     = { git = "https://github.com/openkal-org/openkal", rev = "50118d4346de58f1651137a7b9f2bd1ecce172ec", override = true }
 
 # The compressor of `okld bundle --compress' (0.4): zlib's DEFLATE. The runner
 # expands with libokld's own (freestanding) reader.

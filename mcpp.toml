@@ -5,9 +5,3 @@
 # cannot share a name in one package (`okld').
 [workspace]
 members = ["ld", "run", "tools", "bind"]
-
-# UNTIL openkal 0.27.3 IS IN THE INDEX: the ledger (IMAGE-SURFACE.txt) that
-# openkal-run reads is taken from the revision that introduces it. Removed, with
-# the same lines of examples/host and examples/bind/app, once it is indexed.
-[workspace.dependencies]
-openkal = { git = "https://github.com/openkal-org/openkal", rev = "50118d4346de58f1651137a7b9f2bd1ecce172ec", override = true }
