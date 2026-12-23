@@ -456,6 +456,16 @@ jobs:
             ${{ runner.temp }}/packaged-runner-jit/symbols.log
           if-no-files-found: ignore
 
+      # What is reviewed with this branch runs its images with it before it is released
+      # (openkal's tools/unreleased.py).
+      - name: Kept for what is reviewed with it
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: okrun-${{ matrix.id }}
+          path: out/okrun-*.zip
+          retention-days: 14
+
       - name: Attached to the release
         if: github.event_name != 'pull_request'
         env:
