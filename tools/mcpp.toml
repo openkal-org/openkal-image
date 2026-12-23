@@ -10,6 +10,11 @@ repo        = "https://github.com/openkal-org/openkal-image"
 [dependencies]
 openkal-run = { path = "../run" }
 openkal-ld  = { path = "../ld" }
+# The specification whose ledger the runner binds, where these tools are the
+# root (the programs of a release). A platform names one openkal for its whole
+# group and is released after the runner it carries, so the one it names here is
+# the one before.
+openkal     = { version = "0.27.3", override = true }
 
 # The compressor of `okld bundle --compress' (0.4): zlib's DEFLATE. The runner
 # expands with libokld's own (freestanding) reader.
