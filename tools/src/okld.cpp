@@ -27,7 +27,8 @@
 //                                  (okgdb.py and oklldb.py look there). Before `okld note'.
 //   okld sign <image> <seed-file>  the signature note filled (Ed25519); prints the key
 //   okld keygen <seed-file>        a new seed, written; prints its public key
-//   okld inspect <image>           what the image is, and what a runner of it has to be
+//   okld inspect <image>           what the image is, what a runner of it has to be, and, of a plugin, a line
+//                                  `provides      <interface>' for each it states
 //   okld note-source               the assembly that lays down the five notes, for the link
 //   okld bundle <out.okb> [--name <n>] [--version <v>] [--entry <image>] [--sign <seed-file>] <image>...
 //                                  an okb (docs/okb.md): the images, by architecture, and
@@ -183,6 +184,82 @@ std::string nodes_of(const std::vector<unsigned char>& image, bool offered) {
     }, &of, &why);
     std::string out;
     for (const auto& node : of.nodes) out += (out.empty() ? "" : " ") + node;
+    return out;
+}
+
+// The bytes of an image at an address it states, where the file holds them: a PT_LOAD segment's. The image is a
+// stranger's, so every number is held to the file.
+const unsigned char* at_address(const std::vector<unsigned char>& image, okld_u64 address, okld_u64 length) {
+    const auto read = [&](okld_u64 offset, int bytes) {
+        okld_u64 value = 0;
+        if (offset + static_cast<okld_u64>(bytes) <= image.size())
+            for (int i = 0; i < bytes; ++i) value |= okld_u64{ image[offset + i] } << (8 * i);
+        return value;
+    };
+    const okld_u64 headers = read(32, 8), size = read(54, 2), count = read(56, 2);   // e_phoff, e_phentsize, e_phnum
+    for (okld_u64 i = 0; i < count; ++i) {
+        const okld_u64 header = headers + i * size;
+        if (read(header, 4) != 1) continue;   // PT_LOAD
+        const okld_u64 offset = read(header + 8, 8), vaddr = read(header + 16, 8), filesz = read(header + 32, 8);
+        if (address < vaddr || address - vaddr > filesz || length > filesz - (address - vaddr)) continue;
+        if (offset > image.size() || filesz > image.size() - offset) return nullptr;
+        return image.data() + offset + (address - vaddr);
+    }
+    return nullptr;
+}
+
+// THE INTERFACES A PLUGIN PROVIDES (openkal.plugin's openkal_plugin.h), read from the file without loading it: the
+// object the image exports and the statements it points to, whose pointers are what its relocations make them.
+std::vector<std::string> provided_by(const std::vector<unsigned char>& image) {
+    struct Symbols {
+        std::map<std::string_view, okld_u64> values;
+        okld_u64 plugin = 0;
+    } symbols;
+    okld_why why{};
+    if (okld_dynamic_symbols(image.data(), image.size(), [](const okld_symbol_entry* s, void* c) {
+            auto& found = *static_cast<Symbols*>(c);
+            if (!s->defined) return;
+            found.values.emplace(s->name, s->value);
+            if (std::string_view(s->name) == "openkal_plugin") found.plugin = s->value;
+        }, &symbols, &why) < 0 || symbols.plugin == 0)
+        return {};
+    struct Pointers {
+        const Symbols* symbols;
+        std::map<okld_u64, okld_u64> targets;
+    } pointers{ &symbols, {} };
+    if (okld_relocations(image.data(), image.size(), [](const okld_relocation_entry* r, void* c) {
+            auto& found = *static_cast<Pointers*>(c);
+            okld_u64 target = r->addend;
+            if (r->symbol && *r->symbol) {
+                const auto value = found.symbols->values.find(r->symbol);
+                if (value == found.symbols->values.end()) return;
+                target += value->second;
+            }
+            found.targets[r->address] = target;
+        }, &pointers, &why) < 0)
+        return {};
+    const auto word = [&](okld_u64 address) -> okld_u32 {
+        const unsigned char* at = at_address(image, address, 4);
+        return at ? static_cast<okld_u32>(at[0] | at[1] << 8 | at[2] << 16 | static_cast<okld_u32>(at[3]) << 24) : 0;
+    };
+    // struct openkal_plugin { uint32 size, format; first; end; runtime }; format 1.
+    if (word(symbols.plugin) < 32 || word(symbols.plugin + 4) != 1) return {};
+    const okld_u64 first = pointers.targets[symbols.plugin + 8], end = pointers.targets[symbols.plugin + 16];
+    std::vector<std::string> out;
+    // A statement: its size, the layout's count, then name, description, layout, make, call.
+    for (okld_u64 at = first; at < end && out.size() < 4096;) {
+        const okld_u32 size = word(at);
+        if (size < 48 || size > end - at) break;
+        const okld_u64 name = pointers.targets[at + 8];
+        std::string text;
+        for (okld_u64 i = 0; i < 1024; ++i) {
+            const unsigned char* c = at_address(image, name + i, 1);
+            if (!c || *c == 0) break;
+            text.push_back(*c >= 0x20 && *c != 0x7f ? static_cast<char>(*c) : '?');
+        }
+        if (!text.empty()) out.push_back(std::move(text));
+        at += size;
+    }
     return out;
 }
 
@@ -979,6 +1056,7 @@ int main(int argc, char** argv) {
         std::println("architecture  {}", arch ? arch : "other");
         std::println("format        {}", info.has_requirements ? std::format("{}.{}", info.format_major, info.format_minor) : std::string("no requirements note"));
         std::println("requires      {}", interfaces(info.interfaces));
+        for (const std::string& interface : provided_by(*image)) std::println("provides      {}", interface);
         {
             const needs n = needs_of(*image);
             const release stated{ info.required_major, info.required_minor, info.required_patch };

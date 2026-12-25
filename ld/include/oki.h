@@ -75,9 +75,10 @@ void oki_close(struct oki_image* image);
 
 /* --- the end of a task, and of the program ------------------------------------- */
 
-/* AN IMAGE THAT HOLDS A RUN-TIME ASKS TO BE TOLD OF TWO THINGS IT CANNOT SEE: a
- * program of the system calls the functions of its images from threads the
- * run-time did not start, and ends by an exit of its own. */
+/* AN IMAGE THAT HOLDS A RUN-TIME ASKS TO BE TOLD OF TWO THINGS IT CANNOT SEE:
+ * tasks the run-time did not start call into it (the threads of a program of the
+ * system, the tasks another image started) and end, and the program ends by an
+ * exit that is not its own. Whoever holds the process tells it. */
 struct oki_ends {
     __SIZE_TYPE__ size;            /* the bytes of this structure that are filled */
     /* The calling task will use no image again: its thread-local objects are

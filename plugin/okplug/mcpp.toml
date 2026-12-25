@@ -1,0 +1,38 @@
+[package]
+namespace   = "mcpplibs"
+name        = "openkal-plugin-okplug"
+version     = "0.10.0"
+description = "okplug: the program a plugin runs in apart from its host, which says what a plugin provides and calls it."
+license     = "Apache-2.0"
+authors     = ["mcpplibs"]
+repo        = "https://github.com/openkal-org/openkal-image"
+# openidl's and openkal-run's floor.
+mcpp        = ">=2026.12.13.1"
+
+# A program of openkal where the host is one, a program of the system with the loader where the host is one.
+[targets.okplug]
+kind = "bin"
+main = "src/main.cpp"
+
+[dependencies]
+openlifa.openidl = "^0.2.0"
+openkal = "^0.27.5"
+
+# It carries no image and opens the plugin it is given.
+[target.'cfg(not(os = "openkal"))'.dependencies]
+openkal-run = { path = "../../run", features = ["opened"] }
+
+[build]
+sources      = []
+include_dirs = ["../include", "../src", "../../ld/include"]
+
+[target.'cfg(os = "openkal")'.build]
+sources = ["src/image/*.cpp"]
+
+[target.'cfg(not(os = "openkal"))'.build]
+sources = ["src/native/*.cpp"]
+
+# `confined' holds a program of Linux to the directories it is given, and one linked dynamically reaches its C
+# library outside them.
+[target.'cfg(os = "linux")'.targets.okplug]
+linkage = "static"

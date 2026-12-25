@@ -4,7 +4,10 @@ A plugin is an image (`<name>.okso`, or an okb of it for several architectures) 
 interface is a class of virtual functions in a module of its own, described by
 [openidl](https://github.com/openlifa/openidl/blob/main/SPEC.md); the host and the plugin import the module and this
 library, and nothing else is agreed between them. The same file serves a host that is an image, a program of Linux,
-macOS or Windows built by any compiler, and a program of its own that the system holds to what it was given.
+macOS or Windows built by GCC or clang, and a program of its own that the system holds to what it was given.
+
+A host is not built by cl.exe. Every name the loader binds in an image, and every function a plugin and its host call
+each other by, has System V's convention on x86-64, which cl.exe cannot declare.
 
 ## Providing an interface
 
@@ -37,7 +40,7 @@ auto image  = filter->apply(input, 0.5, log);
 
 | Name | What it is |
 |---|---|
-| `open<I>(file, options)` | a new object of the plugin's, `std::shared_ptr<I>`; it keeps the plugin for as long as it lives |
+| `open<I>(file, options)` | a new object of the plugin's, `std::shared_ptr<I>`; it keeps the plugin, or its program, for as long as it lives |
 | `open<I>(file, place)` | the same with the place alone |
 | `find<I>()` | the plugins of the interface that are installed: beside the program, in `plugins/<interface>/`, then in the environment's `lib/openkal/plugins/<interface>/`; each with its file and its name |
 | `mismatch` | thrown by `open`: the file provides another form of the interface, or none |
@@ -57,11 +60,6 @@ blur.okso was built for another form of this interface
 
 What may differ is what [openidl, clause 7](https://github.com/openlifa/openidl/blob/main/SPEC.md#7-two-versions-of-an-interface)
 allows: functions and fields added at the end.
-
-A program of Linux, macOS or Windows states in its link the two facts of [a program of the system that uses
-images](native.md#what-the-program-states), `openkal_process_lent` and `okrun_program_images`, unless mcpp composes it
-with images of its own. An image states neither, so they stand in a source file the manifest selects for such programs
-(`examples/plugin/host`).
 
 ## Where a plugin runs
 
@@ -84,11 +82,44 @@ auto filter = plugin::open<acme::Filter>(file, { .where = plugin::confined, .rea
 ```
 
 `confined` is refused, with what is missing, where the system cannot hold a program to that: on Windows, and on Linux
-before 6.2. A plugin in the host's process is the machine's own code: the names it imports say what it uses and do not
-limit what it can do.
+before 6.2. A limit of memory or of processor time is refused where the system holds no program to it. A plugin in the
+host's process is the machine's own code: the names it imports say what it uses and do not limit what it can do.
+Where the host is an image, its runner starts the plugin's program, and on Linux a confined one starts only under a
+runner that is linked statically, as the released one is: the libraries of a runner that loads them lie outside what
+the program was given.
 
-The program a plugin runs in apart is `okplug`, which the package brings along with a program that uses it. By hand it
-says what a file provides, and calls it:
+### A plugin in a program of its own
+
+The program is `okplug`, which the package brings along: a program that uses `openkal-plugin` has it beside itself
+(mcpp `artifacts`), and a program that is moved takes it with it. It is started by openkal alone, and what it has is
+
+| Of the host's | In the plugin's program |
+|---|---|
+| directories | the plugin's own, to be read, which is its working directory; the program's own and those of `OKRUN_PATH`, to be read; `read`, to be read; `write` |
+| named values | the host's; where `confined`, those that begin with `OKRUN_` alone |
+| standard output and error | what the plugin prints goes to the host's standard error |
+| standard input | none: it reads an end of file |
+
+Apart, a plugin is a file: a name with no separator is a file beside the program. Each `open` starts a program of its
+own, so two objects opened from one file do not share what the plugin keeps. Calls are as concurrent as within one
+process: a thread's calls go on a connection of their own, on which the calls the other side makes back in their course
+come, on the same thread.
+
+A `buffer` that crosses to another program is memory both programs map, and its bytes are not copied: it is one that
+`openidl::Buffer(size)` made in a program that links openkal.plugin, or one that came from the other program. It stays
+while either side has it, also where the plugin's program has ended. A plugin that shortens the memory it shares makes
+the host's access to it fault: the memory of a buffer is shared with the plugin as it is written.
+
+**An end is an exception.** A plugin's program that crashes, exits, uses more memory or processor time than it was
+given, or takes longer than `call` for one call (opening it included) is ended, and the caller has `openidl::Ended`,
+whose sentence says which; every later call on the objects of that program has it as well, and `open` gives a new one.
+The program ends with the host, however the host ends.
+
+What only a plugin apart needs --- openkal.process, openkal.conn and memory that two programs map --- an image imports
+weakly: a plugin or a host that opens nothing apart loads where they are not provided, and `open` apart is refused
+there.
+
+By hand `okplug` says what a file provides, and calls it:
 
 ```
 $ okplug describe blur.okso
@@ -99,11 +130,15 @@ $ okplug call blur.okso name
 blur
 ```
 
+`describe` runs nothing of the file. `call` calls the function of that name and number of parameters, whose
+parameters are numbers, `bool`, `char`, text or enumerations, given as words, and writes its result.
+
 ## A plugin that is replaced
 
 A file is the image it contains. Opened again while it is unchanged, it is the same image; changed, it is another beside
 the first, and the objects of the first keep it. The state of an object does not pass to the new version: an interface
-that needs it has functions to save and restore it.
+that needs it has functions to save and restore it. Windows lets no file be put over one that an image is loaded from:
+there the old file is renamed aside first, as with a library of the system.
 
 ## An interface that changes
 
@@ -131,7 +166,13 @@ The image exports one object, which is data and may be read before any of the im
 | `make` | makes an object: its address as the interface's class |
 | `call` | the plugin's side of the message form, a function as openidl states it (6) |
 
-Called with no `self`, function 1 of object 0 of `call` opens the plugin's side. Its arguments are the host's side,
+`okld inspect <file>` states the interfaces a file provides, without loading it, one line each:
+`provides      acme::Filter`.
+
+Called with no `self`, function 2 of object 0 of `call` serves a host in another program: its arguments are a
+connection to it (openkal.conn, a word of 64 bits) and the numbers of lines in common; it returns when the host ends
+the connection or is no more, and answers a `bool` that is false where a call of the plugin's was still running a
+second after. Function 1 opens the plugin's side in one process. Its arguments are the host's side,
 `self` and `call`, as two addresses of 64 bits, and a `std::vector<std::uint32_t>` of the numbers of lines in common, block
 by block of the plugin's description, empty where everything is. The answer is the `self` of the calls that follow, an
 address of 64 bits.

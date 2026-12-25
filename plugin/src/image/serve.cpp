@@ -14,6 +14,21 @@ struct Served {
     std::shared_ptr<openidl::Side> side;
 };
 
+// The plugin's side in a program of its own: it serves the host until the host ends the link or is no more.
+class ServedLink final : public Link {
+public:
+    explicit ServedLink(std::uint64_t control) : Link(control) {}
+    // False where a thread of the plugin's is still in a call a second after the host has gone.
+    bool until_ended() noexcept {
+        run();
+        hang_up();
+        return join(std::chrono::seconds(1));
+    }
+
+protected:
+    std::string lost() override { return "the host is no more"; }
+};
+
 }  // namespace
 
 int open_side(std::uint32_t object, std::uint32_t function, const void* arguments, std::uint64_t size,
@@ -25,8 +40,20 @@ int open_side(std::uint32_t object, std::uint32_t function, const void* argument
     *answer = nullptr;
     *answer_size = 0;
     try {
-        if (object != 0 || function != 1) return openidl_failure;
+        if (object != 0 || (function != 1 && function != 2)) return openidl_failure;
         openidl::Reader in{ arguments, size };
+        if (function == 2) {   // the control connection to the host, and the lines in common
+            const auto control = in.get<std::uint64_t>();
+            const auto counts = in.get<std::vector<std::uint32_t>>();
+            in.finish();
+            const std::shared_ptr<ServedLink> link(new ServedLink(control));
+            serve(*link);
+            if (!counts.empty()) link->agree(counts, blocks);
+            answered[0] = link->until_ended() ? 1 : 0;
+            *answer = answered.data();
+            *answer_size = 1;
+            return openidl_result;
+        }
         const auto self = in.get<std::uint64_t>();
         const auto call = in.get<std::uint64_t>();
         const auto counts = in.get<std::vector<std::uint32_t>>();

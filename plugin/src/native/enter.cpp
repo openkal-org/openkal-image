@@ -5,9 +5,16 @@ module;
 
 module openkal.plugin;
 
+import std;
+
 namespace openkal::plugin::detail {
 
 Entered::Entered() : state(okrun_call_enter()) {}
 Entered::~Entered() { okrun_call_leave(state); }
+
+std::span<const std::string_view> programs() noexcept {
+    static constexpr std::string_view names[] = { "okplug", "okplug.exe" };
+    return names;
+}
 
 }  // namespace openkal::plugin::detail

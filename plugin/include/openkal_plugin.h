@@ -18,7 +18,8 @@ struct openkal_plugin_provided {
     const uint32_t* layout;             /* sizes and offsets, as openidl 8 lists them */
     /* A new object, as the address of its interface: for a host over the same run-time. */
     void*         (*make)(void);
-    /* The plugin's side for any other host. With no `self', function 1 of object 0 opens it. */
+    /* The plugin's side for any other host. With no `self', function 1 of object 0 opens it, and function 2 serves a
+     * host in another program over a connection. */
     openidl_call*   call;
 };
 

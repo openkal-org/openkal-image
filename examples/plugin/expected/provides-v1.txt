@@ -1,0 +1,3 @@
+provides      acme::Defect
+provides      acme::Filter
+provides      acme::Store

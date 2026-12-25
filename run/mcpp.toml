@@ -29,11 +29,12 @@ openkal-ld = { path = "../ld" }
 # runner, does not need.
 #
 # `carried': mcpp composes that program (its SPEC-014 §6.1) and has put the images in one block, which this
-# feature reads; the program states nothing. `own-process': it is itself written above openkal.
+# feature reads; the program states nothing. `opened': it carries none, and opens what it uses; it
+# states nothing either. `carried' stands where a graph asks for both.
 [features]
 native      = { sources = ["src/native/*.cpp"], description = "for a program of this system that uses images: its threads and its end are told to them" }
 carried     = { implies = ["native"], description = "for such a program that mcpp composes: its images are those mcpp put in it" }
-own-process = { description = "for such a program that is written above openkal itself, whose process is its own" }
+opened      = { implies = ["native"], description = "for such a program that carries no image: its images are those it opens" }
 
 [defaults."mcpp:kernel-abi=openkal"]
 linux   = "openkal-linux@^0.28.9"

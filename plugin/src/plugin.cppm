@@ -80,15 +80,69 @@ struct Wanted {
     std::span<const std::uint32_t> layout;
 };
 
-// A statement that was found to fit, of an image that is started. `image' holds it.
+// A statement that was found to fit, of an image that is started: in this process, `image' holding it, or in a
+// program of its own, `apart' being the host's side of the link to it.
 struct Found {
     std::shared_ptr<oki_image> image;
     const openkal_plugin_provided* statement = nullptr;
     openidl::Agreement agreement;
     bool direct = false;
+    std::shared_ptr<openidl::Side> apart;
 };
 
 Found find(const std::filesystem::path& file, const options& how, const Wanted& wanted);
+Found find_apart(const std::filesystem::path& file, const options& how, const Wanted& wanted);
+
+// The names a host of this kind finds `okplug' by beside itself (src/image, src/native).
+std::span<const std::string_view> programs() noexcept;
+
+// The lines in common of a description a plugin states and the host's; `mismatch' where it is of another form.
+openidl::Agreement agreed(const std::string& file, const Wanted& wanted, const char* description);
+std::string shown(const std::filesystem::path& file);
+// What `mismatch' says of a file whose statements are of `others' alone.
+std::string provides_no(const std::string& file, std::string_view name, const std::string& others);
+
+// A side over connections to another program (openidl 6, "on an openkal link"; src/link.cpp): a connection for each
+// chain of calls, made by the side whose thread begins it and sent to the other over `control', the connection
+// between the two programs.
+class Link : public openidl::Side {
+public:
+    ~Link() override;
+    void put_buffer(openidl::Writer& out, const openidl::Buffer& buffer) override;
+    openidl::Buffer get_buffer(openidl::Reader& in) override;
+
+protected:
+    explicit Link(std::uint64_t control) : control_(control) {}
+    int transfer(std::uint32_t object, std::uint32_t function, const openidl::Writer& arguments,
+                 std::string& answer) override;
+    // Serves the connections the other side sends until it ends the link or is no more.
+    void run() noexcept;
+    // Closes the connections this side's threads made: the threads of the other that serve them end.
+    void hang_up() noexcept;
+    // Waits for the threads that serve; false where one is still in a call after `limit', and then they are left.
+    bool join(std::optional<std::chrono::milliseconds> limit) noexcept;
+    // Why the other side is no more; asked once, when a connection to it has ended.
+    virtual std::string lost() { return "the other side is no more"; }
+    // What `lost' answered, asking it the first time.
+    std::string why_gone();
+    // Around the outermost call a thread makes; `entered' is false for one made within another.
+    virtual bool entered() noexcept { return false; }
+    virtual void left() noexcept {}
+    std::uint64_t control_;
+
+private:
+    void serve(std::uint64_t connection) noexcept;
+    bool own_connection(std::uint64_t& out);
+    bool answer_call(std::uint64_t connection, std::uint32_t object, std::uint32_t function, const std::string& bytes);
+
+    std::mutex mutex_;
+    std::condition_variable idle_;
+    std::map<std::thread::id, std::pair<std::uint64_t, bool>> links_;   // a thread's connection; whether it made it
+    std::vector<std::thread> serving_;
+    std::size_t busy_ = 0;
+    std::mutex gone_mutex_;
+    std::string gone_;
+};
 
 // The host's side of the message form, connected to a new side of the plugin's; it holds the image.
 std::shared_ptr<openidl::Side> connect(const Found& found);
@@ -150,12 +204,13 @@ template <class I, class T> struct provides {
 template <class I>
 [[nodiscard]] std::shared_ptr<I> open(const std::filesystem::path& file, const options& how = {}) {
     using Stated = openidl::Interface<I>;
-    detail::Found found = detail::find(file, how, { Stated::name, Stated::description, Stated::layout });
+    const detail::Wanted wanted{ Stated::name, Stated::description, Stated::layout };
+    detail::Found found = how.where == here ? detail::find(file, how, wanted) : detail::find_apart(file, how, wanted);
     if (found.direct) {
         I* object = static_cast<I*>(found.statement->make());
         return std::shared_ptr<I>(object, [image = std::move(found.image)](I* made) { delete made; });
     }
-    const std::shared_ptr<openidl::Side> side = detail::connect(found);
+    const std::shared_ptr<openidl::Side> side = found.apart ? found.apart : detail::connect(found);
     if (!found.agreement.mine.empty()) side->agree(found.agreement.mine, Stated::blocks);
     return side->template make<I>();
 }

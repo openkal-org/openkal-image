@@ -17,11 +17,16 @@
 // of okrun.h: its images lie in one block that mcpp links, whose names and bytes are at offsets from
 // its start. All of it is little-endian.
 extern "C" const unsigned char mcpp_carried_files[];
-// openkal is in such a program for its images alone. One that is itself written above openkal says
-// so by the feature `own-process', and its process is arranged as before.
-#if !defined(MCPP_FEATURE_OWN_PROCESS)
-extern "C" const int openkal_process_lent = 1;
+#elif defined(MCPP_FEATURE_OPENED)
+// A PROGRAM THAT CARRIES NO IMAGE (the feature `opened'): a host of plugins, which defines neither
+// name either.
+extern "C" const okrun_carried okrun_program_images = { nullptr, 0 };
 #endif
+
+// openkal is in such a program for its images alone. A program that is itself written above openkal
+// defines `openkal_process_own', which stands over this (openkal, clause 10.2).
+#if defined(MCPP_FEATURE_CARRIED) || defined(MCPP_FEATURE_OPENED)
+extern "C" const int openkal_process_lent = 1;
 #endif
 
 namespace okrun {

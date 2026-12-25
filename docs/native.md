@@ -30,14 +30,23 @@ extern "C" const int openkal_process_lent = 1;
 | Name | What it states |
 |---|---|
 | `okrun_program_images` | the images the program carries in its own bytes; of none where they lie beside it. They are found by their names, by `okrun_open_library` and by the images that need them, before any file |
-| `openkal_process_lent` | the process is the program's: openkal is in the program for its images alone (openkal, clause 10.2). A program that is itself written above openkal does not define it, and its process is arranged as before |
+| `openkal_process_lent` | the process is the program's: openkal is in the program for its images alone (openkal, clause 10.2) |
 
 **A program that mcpp composes states neither.** mcpp puts the images of the library packages it uses into the program
 as one block (mcpp SPEC-014 §6.1), which the feature `carried` of `openkal-run` reads; the process is the program's.
-One that is itself written above openkal keeps its process by the feature `own-process`.
 
 ```toml
 openkal-run = { version = "0.10.0", features = ["carried"] }
+```
+
+A program that carries no image and only opens them states neither as well: the feature `opened` of `openkal-run`
+states both, and `openkal-plugin` asks for it unless its default features are switched off.
+
+A program that is itself written above openkal, and keeps a process of its own while it uses images through either
+feature, defines the name that stands over `openkal_process_lent` in a source of its own (openkal, clause 10.2):
+
+```cpp
+extern "C" const int openkal_process_own = 1;
 ```
 
 ## What holds then

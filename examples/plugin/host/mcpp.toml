@@ -14,13 +14,6 @@ sources = []
 acme.filter    = { path = "../interface" }
 openkal-plugin = { path = "../../../plugin" }
 
-# A program of this system states two facts of its link (docs/native.md); an image states neither.
-[target.'cfg(not(os = "openkal"))'.dependencies]
-openkal-run = { path = "../../../run", features = ["native"] }
-
-[target.'cfg(not(os = "openkal"))'.build]
-sources = ["native/*.cpp"]
-
 # The images are over the C library that tells the loader of a host's threads (openkal-musl 0.32.0), which the
 # platform's next version names.
 [target.'cfg(os = "openkal")']

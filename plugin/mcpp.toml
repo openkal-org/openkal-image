@@ -12,8 +12,18 @@ mcpp        = ">=2026.12.13.1"
 [targets.openkal-plugin]
 kind = "lib"
 
+# A program of Linux, macOS or Windows states two facts of its link (openkal-run's docs/native.md): `opened'
+# states them for a program that opens its plugins and carries no image. One that lists images of
+# its own switches it off by `default-features = false' and states them itself.
+[features]
+default = ["opened"]
+opened  = { forward = ["openkal-run/opened"] }
+
 [dependencies]
 openlifa.openidl = "^0.2.0"
+openkal = "^0.27.5"
+# The program a plugin runs in apart from its host: built for the host's target and put beside it.
+openkal-plugin-okplug = { path = "okplug", artifacts = ["okplug"] }
 
 # A program of Linux, macOS or Windows carries the loader, and tells it of its threads and its end.
 [target.'cfg(not(os = "openkal"))'.dependencies]
@@ -30,6 +40,8 @@ include_dirs = ["include", "../ld/include"]
 # only an image provides an interface.
 [target.'cfg(os = "openkal")'.build]
 sources = ["src/image/*.cpp"]
+# What only a plugin apart needs is imported weakly in an image (src/optional.h).
+cxxflags = ["-DOPENKAL_PLUGIN_IMAGE=1"]
 
 [target.'cfg(not(os = "openkal"))'.build]
 sources = ["src/native/*.cpp"]

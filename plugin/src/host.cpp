@@ -12,11 +12,6 @@ import std;
 namespace openkal::plugin::detail {
 namespace {
 
-std::string shown(const std::filesystem::path& file) {
-    const auto utf8 = file.u8string();
-    return { utf8.begin(), utf8.end() };
-}
-
 std::shared_ptr<oki_image> placed(const std::string& name) {
     oki_image* image = nullptr;
     char why[1024] = {};
@@ -37,7 +32,7 @@ const openkal_plugin_provided* statement_of(const struct openkal_plugin& stated,
         others += (others.empty() ? "" : ", ") + std::string(provided->name);
         at += provided->size;
     }
-    throw mismatch(std::format("{} provides no {}; it provides {}", file, name, others.empty() ? "nothing" : others));
+    throw mismatch(provides_no(file, name, others));
 }
 
 // A buffer the plugin makes holds code of the plugin's image, which nothing holds for it in a direct call: an
@@ -60,7 +55,7 @@ public:
     bool connected = false;
 
 protected:
-    int transfer(std::uint32_t object, std::uint32_t function, std::string_view arguments, std::string& answer) override {
+    int transfer(std::uint32_t object, std::uint32_t function, const openidl::Writer& arguments, std::string& answer) override {
         const Entered in;
         return Side::transfer(object, function, arguments, answer);
     }
@@ -71,9 +66,27 @@ private:
 
 }  // namespace
 
+std::string shown(const std::filesystem::path& file) {
+    const auto utf8 = file.u8string();
+    return { utf8.begin(), utf8.end() };
+}
+
+std::string provides_no(const std::string& file, std::string_view name, const std::string& others) {
+    return std::format("{} provides no {}; it provides {}", file, name, others.empty() ? "nothing" : others);
+}
+
+openidl::Agreement agreed(const std::string& file, const Wanted& wanted, const char* description) {
+    auto compared = openidl::compare(wanted.description, description);
+    if (compared) return std::move(*compared);
+    const openidl::Difference& difference = compared.error();
+    throw mismatch(std::format("{} was built for another form of this interface\n  {}\n    this program   {}\n"
+                               "    the plugin     {}",
+                               file, difference.block.empty() ? std::string(wanted.name) : difference.block,
+                               difference.mine.empty() ? "has none" : difference.mine,
+                               difference.theirs.empty() ? "has none" : difference.theirs));
+}
+
 Found find(const std::filesystem::path& file, const options& how, const Wanted& wanted) {
-    if (how.where != here)
-        throw std::runtime_error("openkal.plugin: `apart' and `confined' are not implemented; open the plugin with `here'");
     if (!how.read.empty() || !how.write.empty() || how.memory != 0 || how.processor.count() != 0 || how.call.count() != 0)
         throw std::invalid_argument("openkal.plugin: a plugin `here' has what the host has: `read', `write', `memory', "
                                     "`processor' and `call' hold a plugin that runs apart");
@@ -85,16 +98,7 @@ Found find(const std::filesystem::path& file, const options& how, const Wanted& 
     if (stated->format != 1 || stated->size < sizeof(struct openkal_plugin))
         throw mismatch(std::format("{} states its interfaces in a form this program does not read", name));
     found.statement = statement_of(*stated, name, wanted.name);
-    auto agreed = openidl::compare(wanted.description, found.statement->description);
-    if (!agreed) {
-        const openidl::Difference& difference = agreed.error();
-        throw mismatch(std::format("{} was built for another form of this interface\n  {}\n    this program   {}\n"
-                                   "    the plugin     {}",
-                                   name, difference.block.empty() ? std::string(wanted.name) : difference.block,
-                                   difference.mine.empty() ? "has none" : difference.mine,
-                                   difference.theirs.empty() ? "has none" : difference.theirs));
-    }
-    found.agreement = std::move(*agreed);
+    found.agreement = agreed(name, wanted, found.statement->description);
     found.direct = direct_form(*stated, *found.statement, wanted, found.agreement);
     oki_start(found.image.get());
     return found;
