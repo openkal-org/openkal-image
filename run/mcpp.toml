@@ -27,8 +27,13 @@ openkal-ld = { path = "../ld" }
 # told of the end of its threads, and the images end with the program. It asks two things of the
 # program's own C library --- a thread's end, `atexit' --- which a program that runs an image, the
 # runner, does not need.
+#
+# `carried': mcpp composes that program (its SPEC-014 §6.1) and has put the images in one block, which this
+# feature reads; the program states nothing. `own-process': it is itself written above openkal.
 [features]
-native = { sources = ["src/native/*.cpp"], description = "for a program of this system that uses images: its threads and its end are told to them" }
+native      = { sources = ["src/native/*.cpp"], description = "for a program of this system that uses images: its threads and its end are told to them" }
+carried     = { implies = ["native"], description = "for such a program that mcpp composes: its images are those mcpp put in it" }
+own-process = { description = "for such a program that is written above openkal itself, whose process is its own" }
 
 [defaults."mcpp:kernel-abi=openkal"]
 linux   = "openkal-linux@^0.28.9"

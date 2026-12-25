@@ -103,12 +103,12 @@ const void* archive_image(search& s, const char* name, unsigned long long& size)
 
 const void* find_needed(const char* name, okld_size* size, void* ctx) {
     auto& s = *static_cast<search*>(ctx);
+    unsigned long long n = 0;
+    if constexpr (kNative) if (const void* p = native_image(name, n)) { *size = n; return p; }
     const okrun_image* found = nullptr;
-    if constexpr (kNative) found = native_image(name);
     for (unsigned long i = 0; i < s.image_count && !found; ++i) if (same(s.images[i].name, name)) found = &s.images[i];
     if (found) { *size = found->size; return found->bytes; }
     if (s.archive) {
-        unsigned long long n = 0;
         if (const void* p = archive_image(s, name, n)) { *size = n; return p; }
     }
     return nullptr;

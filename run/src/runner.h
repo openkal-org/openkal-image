@@ -91,8 +91,8 @@ void native_call();
 bool native_may_not_wait();
 // The program's own exit, which ends the images; returns where it is under way already.
 void native_exit(int status);
-// An image the program carries, by its name; null where it carries none.
-const okrun_image* native_image(const char* name);
+// The bytes of an image the program carries, by its name; null where it carries none.
+const void* native_image(const char* name, unsigned long long& size);
 
 inline void say(char* why, unsigned long long cap, const char* s) {
     unsigned long long i = 0;

@@ -645,8 +645,8 @@ bool find_on_path(const char* name, found_image& f) {
 
 // A group's image, one a program of this system carries, or an archive's member.
 bool find_in_memory(search& s, const okrun_image* images, unsigned long count, okb& a, const char* name, found_image& f) {
+    if constexpr (kNative) if ((f.bytes = native_image(name, f.size))) return true;
     const okrun_image* found = nullptr;
-    if constexpr (kNative) found = native_image(name);
     for (unsigned long i = 0; i < count && !found; ++i) if (same(images[i].name, name)) found = &images[i];
     if (found) { f.bytes = found->bytes; f.size = found->size; return true; }
     if (a.bytes && (f.bytes = archive_image(s, a, name, f.size))) f.in = &a;

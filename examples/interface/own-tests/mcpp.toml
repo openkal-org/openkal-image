@@ -11,7 +11,7 @@ main = "src/main.cpp"
 
 [dependencies]
 openkal      = "^0.27.5"
-openkal-run  = { path = "../../../run", features = ["native"] }
+openkal-run  = { path = "../../../run", features = ["carried"] }
 compat.gtest = "1.17.0"
 
 [build]

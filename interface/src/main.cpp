@@ -177,10 +177,12 @@ int run(const fs::path& request_file) {
     for (const auto& [file, names] : own.provided) put(out / "src" / fs::path(file).filename(), okb::text_of(source_root / file));
 
     json result = { { "kind", "mcpp.interface-result" }, { "version", 1 }, { "include_dirs", { "." } }, { "sources", made.front().sources }, { "modules", made.front().modules },
-                    { "carrier", { { "name", "openkal-run" }, { "version", std::format("^{}", version) }, { "features", { "native" } } } },
-                    { "systems", { "linux", "macos", "windows" } } };
+                    { "carrier", { { "name", "openkal-run" }, { "version", std::format("^{}", version) }, { "features", { "carried" } } } },
+                    { "systems", { "linux", "macos", "windows" } },
+                    // Written with the GNU extensions of C and C++ (support/okb_c.h), which cl.exe has none of.
+                    { "compilers", { "gcc", "clang" } } };
     // Nothing of the library is private to its side of the interface.
-    if (cxx) result["library"] = { { "name", stem + "-c" }, { "sources", { std::format("library/{}.cpp", stem) } }, { "cxxflags", { "-fno-access-control" } } };
+    if (cxx) result["library"] = { { "name", stem + "-c" }, { "sources", { std::format("library/{}.cpp", stem) } }, { "cxxflags", { "-fno-access-control", "-fvisibility=hidden" } } };
     auto& missing = result["missing"] = json::array();
     std::set<std::string> told;
     for (const auto& p : made)

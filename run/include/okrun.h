@@ -151,7 +151,10 @@ void okrun_call_leave(unsigned long long state);
  *                           beside it;
  *   openkal_process_lent    (openkal/process.h) 1 where openkal is in the
  *                           program for its images alone: the process stays as the
- *                           program arranged it (openkal clause 10.2). */
+ *                           program arranged it (openkal clause 10.2).
+ *
+ * A program that mcpp composes defines neither: the feature `carried' of this package
+ * reads the images where mcpp has put them. */
 struct okrun_carried {
     const struct okrun_image* images;
     unsigned long             count;
