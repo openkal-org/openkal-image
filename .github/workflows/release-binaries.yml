@@ -182,7 +182,8 @@ jobs:
           # openkal's tools/unreleased.py: before a release, the versions of the branches of
           # this name are listed in this machine's index, as their releases will be.
           at="https://raw.githubusercontent.com/openkal-org/openkal/$GITHUB_HEAD_REF/tools/unreleased.py"
-          curl -fsSL "$at" -o "$RUNNER_TEMP/unreleased.py" || { echo "openkal has no branch of this name"; exit 0; }
+          git ls-remote --exit-code --heads https://github.com/openkal-org/openkal.git "$GITHUB_HEAD_REF" > /dev/null || { [ $? = 2 ] && echo "openkal has no branch of this name" && exit 0; exit 1; }
+          curl -fsSL --retry 5 --retry-all-errors "$at" -o "$RUNNER_TEMP/unreleased.py"
           python=python3; [ "$RUNNER_OS" = Windows ] && python=python
           "$python" "$RUNNER_TEMP/unreleased.py" "$GITHUB_HEAD_REF"
 
