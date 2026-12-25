@@ -25,7 +25,6 @@ struct text {
     text& operator<<(const char* s) { while (s && *s && at + 1 < cap) out[at++] = *s++; if (cap) out[at] = 0; return *this; }
 };
 
-unsigned long length(const char* s) { unsigned long n = 0; while (s && s[n]) ++n; return n; }
 void copy_text(char* d, unsigned long cap, const char* s) {
     unsigned long i = 0;
     for (; s && s[i] && i + 1 < cap; ++i) d[i] = s[i];
