@@ -89,6 +89,50 @@ okld_u64 okld_symbols(const void* bytes, okld_size size,
                       void (*each)(okld_u64 value, okld_u64 symbol_size, const char* name, void* ctx),
                       void* ctx);
 
+/* THE NAMES AND THE RELOCATIONS OF AN IMAGE, for a tool that holds it to a
+ * record of its interface (docs/abi.md). The image's bytes are read as a
+ * stranger's: every offset and count is held to the size, and one that is not
+ * ends the walk with a negative value and `why' filled, never with fewer
+ * entries. Every string and `data' point into `bytes'. */
+#define OKLD_SYMBOL_OTHER    0
+#define OKLD_SYMBOL_OBJECT   1
+#define OKLD_SYMBOL_FUNCTION 2
+
+/* One name of the dynamic symbol table. `version' is the node the name carries,
+ * or needs of another image, null for none; `hidden' a definition kept for
+ * images linked before (name@NODE), which a new link does not find. `data' is
+ * an object's bytes as the file holds them, null where it holds not all. */
+struct okld_symbol_entry {
+    const char*          name;
+    const char*          version;
+    okld_u64             value;
+    okld_u64             size;
+    const unsigned char* data;
+    int                  defined;
+    int                  weak;
+    int                  hidden;
+    int                  kind;    /* OKLD_SYMBOL_* */
+};
+
+/* Every name of the dynamic symbol table that is not local, in its order. */
+int okld_dynamic_symbols(const void* bytes, okld_size size,
+                         void (*each)(const struct okld_symbol_entry* entry, void* ctx), void* ctx,
+                         struct okld_why* why);
+
+/* One relocation: the word at `address' takes the address of `symbol' plus
+ * `addend'; where `symbol' is null, the address the image lies at plus
+ * `addend', and where it is empty, `addend' alone. */
+struct okld_relocation_entry {
+    okld_u64    address;
+    const char* symbol;
+    okld_u64    addend;
+};
+
+/* Every relocation but the none ones: DT_RELA's, DT_JMPREL's and DT_RELR's. */
+int okld_relocations(const void* bytes, okld_size size,
+                     void (*each)(const struct okld_relocation_entry* entry, void* ctx), void* ctx,
+                     struct okld_why* why);
+
 /* The `KAL_IFACE_*' positions a set of imported names requires: each `kal_'
  * name belongs to the interface its prefix names. */
 okld_u64 okld_interface_of(const char* kal_name);

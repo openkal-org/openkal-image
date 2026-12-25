@@ -59,4 +59,15 @@ sources = []
 ldflags = ["-Wl,/STACK:8650752"]
 
 [target.'cfg(all(windows, env = "gnu"))'.build]
-ldflags = ["-Wl,--stack,8650752"]
+ldflags = ["-Wl,--stack,8650752", "-Wl,--gc-sections"]
+
+# A PROGRAM HOLDS WHAT IT CALLS. libokld is one library for the programs that
+# load an image and for the one that says what an image is, and its code is
+# compiled a function to a section, so the reader of names and relocations that
+# only `okld abi' calls is not part of okrun. The MSVC ABI's linker drops an
+# unreferenced section unasked.
+[target.'cfg(os = "linux")'.build]
+ldflags = ["-Wl,--gc-sections"]
+
+[target.'cfg(os = "macos")'.build]
+ldflags = ["-Wl,-dead_strip"]
