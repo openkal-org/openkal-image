@@ -3,7 +3,7 @@ namespace   = "mcpplibs"
 name        = "openkal-bind"
 version     = "0.10.0"
 # `mcpp::xpkg_request', `mcpp::decision' (protocol 15).
-mcpp        = ">=2026.10.1.3"
+mcpp        = ">=2026.12.13.1"
 description = "A build plugin: a library published as an ok image (.okso) and a C header is called from a program of any system, through a binding generated from the header and libokrun."
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
@@ -14,6 +14,10 @@ repo        = "https://github.com/openkal-org/openkal-image"
 # the library that uses it and nowhere else.
 [build]
 sources = ["src/*.cppm"]
+
+# What reads the header and writes the source (docs/interface.md).
+[dependencies]
+openkal-interface = { path = "../interface" }
 
 # The clang that reads the header, when nothing nearer names one: the
 # toolchain's own when it is clang, else this payload, installed only when the
