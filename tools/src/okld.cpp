@@ -765,46 +765,27 @@ int debug_split(const std::vector<std::string>& args) {
         return 2;
     }
     auto image = read_file(args[1]);
-    if (!image || image->size() < 64) { std::println(std::cerr, "okld: {} cannot be read", args[1]); return 1; }
-    auto& b = *image;
-    std::uint64_t phoff = 0, shoff = 0; std::uint16_t phnum = 0;
-    std::memcpy(&phoff, b.data() + 32, 8); std::memcpy(&shoff, b.data() + 40, 8); std::memcpy(&phnum, b.data() + 56, 2);
-    if (shoff == 0) { std::println(std::cerr, "okld: {} has no section table: it is split already", args[1]); return 1; }
-    // The build-id: the GNU note of type 3 in a note segment.
-    std::string id;
-    std::uint64_t end = phoff + static_cast<std::uint64_t>(phnum) * 56;
-    for (unsigned i = 0; i < phnum; ++i) {
-        const auto* ph = b.data() + phoff + i * 56;
-        std::uint32_t type = 0; std::uint64_t off = 0, fs = 0;
-        std::memcpy(&type, ph, 4); std::memcpy(&off, ph + 8, 8); std::memcpy(&fs, ph + 32, 8);
-        if (off + fs > end) end = off + fs;
-        if (type != 4 /* PT_NOTE */) continue;
-        for (std::uint64_t at = off; at + 12 <= off + fs;) {
-            std::uint32_t namesz = 0, descsz = 0, ntype = 0;
-            std::memcpy(&namesz, b.data() + at, 4); std::memcpy(&descsz, b.data() + at + 4, 4); std::memcpy(&ntype, b.data() + at + 8, 4);
-            const std::uint64_t desc = at + 12 + ((namesz + 3u) & ~3u);
-            if (namesz == 4 && std::memcmp(b.data() + at + 12, "GNU", 4) == 0 && ntype == 3)
-                id = hex(b.data() + desc, descsz);
-            at = desc + ((descsz + 3u) & ~3u);
-        }
-    }
-    if (id.size() < 4) {
-        std::println(std::cerr, "okld: {} has no build-id (link with --build-id)", args[1]);
+    if (!image) { std::println(std::cerr, "okld: {} cannot be read", args[1]); return 1; }
+    const auto b = *image;   // the whole of it, for the debug file
+    okld_why why{};
+    const okld_u64 keep = okld_strip_sections(image->data(), image->size(), &why);
+    const unsigned char* note = nullptr;
+    okld_u32 note_size = 0;
+    if (keep == 0 || okld_build_id(b.data(), b.size(), &note, &note_size, &why) != 0) {
+        std::println(std::cerr, "okld: {}: {}", args[1], why.text);
         return 1;
     }
+    const std::string id = hex(note, note_size);
+    if (id.size() < 4) { std::println(std::cerr, "okld: {}: its build-id is too short to name a file", args[1]); return 1; }
     const std::filesystem::path dir = args.size() == 4 ? std::filesystem::path(args[3]) : std::filesystem::path(args[1]).parent_path();
     const auto debug = dir / ".build-id" / id.substr(0, 2) / (id.substr(2) + ".debug");
     std::error_code ec;
     std::filesystem::create_directories(debug.parent_path(), ec);
     if (!write_file(debug.string(), b)) return 1;
     // The image: its segments and what precedes them, no section table.
-    std::vector<unsigned char> kept(b.begin(), b.begin() + static_cast<std::ptrdiff_t>(std::min<std::uint64_t>(end, b.size())));
-    const std::uint64_t zero8 = 0; const std::uint16_t zero2 = 0;
-    std::memcpy(kept.data() + 40, &zero8, 8);   // e_shoff
-    std::memcpy(kept.data() + 60, &zero2, 2);   // e_shnum
-    std::memcpy(kept.data() + 62, &zero2, 2);   // e_shstrndx
-    if (!write_file(args[1], kept)) return 1;
-    std::println("{}: {} bytes kept; {} bytes for the debugger in {}", args[1], kept.size(), b.size(), debug.string());
+    image->resize(keep);
+    if (!write_file(args[1], *image)) return 1;
+    std::println("{}: {} bytes kept; {} bytes for the debugger in {}", args[1], image->size(), b.size(), debug.string());
     return 0;
 }
 

@@ -24,6 +24,8 @@ export using ::okld_exports;
 export using ::okld_symbol_entry;
 export using ::okld_relocation_entry;
 export using ::okld_dynamic_symbols;
+export using ::okld_build_id;
+export using ::okld_strip_sections;
 export using ::okld_relocations;
 export using ::okld_interface_of;
 export using ::okld_set_requirements;

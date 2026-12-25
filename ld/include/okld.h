@@ -134,6 +134,18 @@ int okld_relocations(const void* bytes, okld_size size,
                      void (*each)(const struct okld_relocation_entry* entry, void* ctx), void* ctx,
                      struct okld_why* why);
 
+/* The GNU build-id of an image, which its debug file is named by: zero with
+ * `*id' pointing into `bytes', or negative with `why'. Of the feature `ledger',
+ * as the next. */
+int okld_build_id(const void* bytes, okld_size size, const unsigned char** id, okld_u32* id_size,
+                  struct okld_why* why);
+
+/* Removes an image's section table, in place, from its header, of either class:
+ * the answer is the number of bytes the image keeps, which is what its program
+ * headers and segments occupy; or zero with `why', where there is no section
+ * table or a segment lies beyond the file. */
+okld_u64 okld_strip_sections(void* bytes, okld_size size, struct okld_why* why);
+
 /* The `KAL_IFACE_*' positions a set of imported names requires: each `kal_'
  * name belongs to the interface its prefix names. */
 okld_u64 okld_interface_of(const char* kal_name);
