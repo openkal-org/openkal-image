@@ -211,14 +211,32 @@ void discard(okld_module* m) {
 
 namespace {
 
+// The file `okld debug-split' wrote for an image that keeps nothing for a debugger, where the
+// host finds it; it is the image's, by the build-id both hold.
+const void* debug_file_of(const okld_module* m, const unsigned char* bytes, okld_size n, okld_size& size) {
+    const okld_host* h = m->host;
+    const unsigned char *id = nullptr, *its = nullptr;
+    okld_u32 length = 0, other = 0;
+    if (!h->debug_file || !okld_is_split(bytes, n) || okld_build_id(bytes, n, &id, &length, nullptr) != 0) return nullptr;
+    const void* file = h->debug_file(m->name, id, length, &size, h->ctx);
+    if (!file) return nullptr;
+    if (okld_build_id(file, size, &its, &other, nullptr) == 0 && other == length && equal(its, id, length)) return file;
+    h->release_bytes(file, size, h->ctx);
+    return nullptr;
+}
+
 // A debugger object retains link relocations and describes allocated sections
 // at their actual addresses. The original executable bytes stay unchanged.
 bool announce(okld_module* m, const unsigned char* bytes, okld_size n, okld_why* why) {
     const okld_host* h = m->host;
     if (!h->debugger) return true;
     void* copy_ = nullptr;
-    okld_size size = 0;
-    if (!debugger_image(bytes, n, reinterpret_cast<elf::u64>(m->base), h, &copy_, &size, why)) return false;
+    okld_size size = 0, apart_size = 0;
+    const void* apart = debug_file_of(m, bytes, n, apart_size);
+    const bool described = debugger_image(apart ? apart : bytes, apart ? apart_size : n, reinterpret_cast<elf::u64>(m->base),
+                                          h, &copy_, &size, why);
+    if (apart) h->release_bytes(apart, apart_size, h->ctx);
+    if (!described) return h->debugger == 2;
     auto* entry = static_cast<jit_code_entry*>(h->alloc(sizeof(jit_code_entry), h->ctx));
     if (!entry) {
         h->free(copy_, size, h->ctx);

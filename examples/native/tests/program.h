@@ -57,6 +57,14 @@ inline void sums_write(const char* s) { image_call<void>("sums_write", s); }
 inline void sums_exit(int status) { image_call<void>("sums_exit", status); }
 
 // --- this program as a child -----------------------------------------------------------------
+// A named value of this program and of what it starts; an empty one is none.
+inline void set_value(const char* name, const std::string& value) {
+#if defined(_WIN32)
+    _putenv_s(name, value.c_str());
+#else
+    if (value.empty()) ::unsetenv(name); else ::setenv(name, value.c_str(), 1);
+#endif
+}
 struct ended { int status; std::string said; };
 inline ended run(const std::vector<std::string>& command) {
     std::string line;

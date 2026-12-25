@@ -52,6 +52,15 @@ exclusive::~exclusive() {
 #endif
 }
 
+int announcing(const okrun_options* options) {
+    if (options && options->debugger) return options->debugger;
+    char stated[2];
+    const kal_intptr n = kal_env_var("OKRUN_DEBUGGER", 14, stated, sizeof stated);
+    if (n == 1) return stated[0] != '0';
+    if constexpr (kNative) return native_traced() ? 2 : 0;
+    return 0;
+}
+
 // An initialiser or finaliser, in the image's floating-point state and then the
 // caller's again: a library's are called on a task of the program that opens it.
 void call_image(void* fn, void*) {

@@ -159,7 +159,8 @@ const okld_host* host_of(search& s, bool permanent) {
     h.reserve_at = (kal_props(KAL_IFACE_EXEC) & KAL_EXEC_PROP_PLACE) ? &reserve_at : nullptr;
     h.seal = &seal;
     h.call = &call_image;
-    h.debugger = s.options ? s.options->debugger : 0;
+    h.debugger = announcing(s.options);
+    h.debug_file = nullptr;
     h.permanent = permanent ? 1 : 0;
     h.prefetch = 0;
     h.ctx = &s;

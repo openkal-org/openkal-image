@@ -307,7 +307,7 @@ jobs:
           grep -q "sha256" tampered.txt
           (cd out && sha256sum */*.oke */*.okso *.okb | tee SHA256SUMS)
       - uses: actions/upload-artifact@v4
-        with: { name: images, path: out/ }
+        with: { name: images, path: out/, include-hidden-files: true }   # .build-id, the images' debug files
 
   run:
     name: run (${{ matrix.host }})
@@ -753,11 +753,21 @@ jobs:
           grep -q "CRC-32" crc.txt
           echo "  ok  an okb and a group of images run from memory; a library's exports are called from here"
       # THE PROCESS STAYS THE PROGRAM'S (0.10.0, docs/native.md): programs of this
-      # system that carry two images, their threads and their end.
+      # system that carry two images, their threads and their end; and the system's
+      # own debugger and profiler over them (docs/debugging.md).
       - name: A program of this system that uses images (0.10.0)
         run: |
           mkdir -p examples/native/images
-          cp out/${{ matrix.arch }}/native/*.okso examples/native/images/
+          cp -R "out/${{ matrix.arch }}/native/." examples/native/images/
+          case $RUNNER_OS in
+            Linux)
+              export DEBUGGER=gdb PERF=perf
+              sudo apt-get update -qq && sudo apt-get install -y -qq linux-tools-common "linux-tools-$(uname -r)" > /dev/null
+              sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 ;;
+            macOS)   export DEBUGGER=lldb ;;
+            Windows) export DEBUGGER='C:\Program Files\LLVM\bin\lldb.exe' ;;
+          esac
+          "$DEBUGGER" --version
           (cd examples/native && mcpp test)
       # Of C and of C++, by their headers and by modules; and one held to the tests it has of its own.
       - name: Libraries used by the interfaces made of theirs (0.10.0, docs/interface.md)

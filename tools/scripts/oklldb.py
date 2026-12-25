@@ -6,7 +6,7 @@
 # As okgdb.py: each mapped part of an image names the image's file and, with
 # the part's place in the image, its base; each image is added as a module and
 # loaded with that slide. A debug file `okld debug-split' wrote is found by the
-# build-id beside the image or in OKGDB_DEBUG_DIR. lldb reads an image the
+# build-id beside the image or in OKRUN_DEBUG_PATH. lldb reads an image the
 # runner copied through the GDB JIT interface
 # (`settings set plugin.jit-loader.gdb.enable on').
 import os

@@ -241,6 +241,7 @@ bool is_archive(const void* bytes, unsigned long long size) {
 }
 
 // The directory part of a name, or "." when it has none.
+bool has_separator(const char* s) { for (; *s; ++s) if (separator(*s)) return true; return false; }
 void directory_of(const char* name, char* out, unsigned long cap) {
     unsigned long last = 0, k = 0;
     bool any = false;
@@ -342,6 +343,8 @@ struct search {
     // A member of the archive expanded into a file of the cache (0.4): its
     // name in the archive, beside the file it is held in.
     char needed_member[16][256] = {};
+    // What `okld debug-split' kept apart from the image being announced (0.10).
+    file_bytes debug{};
 };
 
 // The file a run's image or okb was read from, given back once the image is
@@ -625,9 +628,11 @@ bool find_beside(const char* directory, const char* name, found_image& f) {
                             || try_file(f, directory, "lib", name));
 }
 
-bool find_on_path(const char* name, found_image& f) {
+// The directories a variable lists, in order, until `found' says that one has what is looked for.
+template <class Found>
+bool in_listed(const char* variable, Found&& found) {
     char list[4096];
-    const kal_intptr n = kal_env_var("OKRUN_PATH", 10, list, sizeof list - 1);
+    const kal_intptr n = kal_env_var(variable, length(variable), list, sizeof list - 1);
     if (n <= 0 || n >= static_cast<kal_intptr>(sizeof list)) return false;
     list[n] = 0;
     const char sep = list_separator();
@@ -636,11 +641,17 @@ bool find_on_path(const char* name, found_image& f) {
         while (*end && *end != sep) ++end;
         const char was = *end;
         *end = 0;
-        if (*at && (try_file(f, at, okrun_arch, name) || try_file(f, at, name))) return true;
+        if (*at && found(static_cast<const char*>(at))) return true;
         if (!was) break;
         at = end + 1;
     }
     return false;
+}
+
+bool find_on_path(const char* name, found_image& f) {
+    return in_listed("OKRUN_PATH", [&](const char* directory) {
+        return try_file(f, directory, okrun_arch, name) || try_file(f, directory, name);
+    });
 }
 
 // A group's image, one a program of this system carries, or an archive's member.
@@ -720,6 +731,35 @@ const void* find_needed(const char* name, okld_size* size, void* ctx) {
     return f.bytes;
 }
 
+// WHAT A DEBUGGER ALONE READS, KEPT APART BY `okld debug-split' (docs/debugging.md): the file
+// `.build-id/xx/rest.debug' of the image's build-id, in the directory of the image's own file, in the
+// program's, in those OKRUN_DEBUG_PATH lists.
+bool find_debug_file(const char* image, const unsigned char* id, okld_u32 id_size, found_image& f) {
+    constexpr okld_u32 kLongest = 32;
+    if (id_size < 2 || id_size > kLongest) return false;
+    char below[] = ".build-id/xx", hex[2 * kLongest + 1], name[2 * kLongest + 8], directory[1024];
+    to_hex(id, static_cast<int>(id_size), hex);
+    below[10] = hex[0]; below[11] = hex[1];
+    copy_text(name, sizeof name, hex + 2);
+    copy_text(name + length(name), 7, ".debug");
+    const auto in = [&](const char* where) { return try_file(f, where, below, name); };
+    if (image && has_separator(image)) {
+        directory_of(image, directory, sizeof directory);
+        if (in(directory)) return true;
+    }
+    program_directory(directory, sizeof directory);
+    return in(directory) || in_listed("OKRUN_DEBUG_PATH", in);
+}
+
+const void* debug_file(const char* image, const unsigned char* id, okld_u32 id_size, okld_size* size, void* ctx) {
+    auto& s = *static_cast<search*>(ctx);
+    found_image f;
+    if (s.debug.data || !find_debug_file(image, id, id_size, f)) return nullptr;
+    s.debug = f.file;
+    *size = f.size;
+    return f.bytes;
+}
+
 // What an image found for another is called: the file's name, by which
 // `dladdr' finds what lies beside it. A member of an archive has none.
 const char* needed_name(const void* bytes, void* ctx) {
@@ -733,6 +773,7 @@ const char* needed_name(const void* bytes, void* ctx) {
 // read with; the archive's and the group's bytes are not this search's.
 void release_needed(const void* bytes, okld_size, void* ctx) {
     auto& s = *static_cast<search*>(ctx);
+    if (s.debug.data && s.debug.data == bytes) { release_file(s.debug); return; }
     for (unsigned k = 0; k < 16; ++k) {
         auto& h = s.needed[k];
         if (!h.data || h.data != bytes) continue;
@@ -845,7 +886,8 @@ void prepare_host(okld_host& host, search& s, bool permanent) {
     host.find_needed = &find_needed; host.release_bytes = &release_needed;
     host.needed_name = &needed_name; host.call = &call_image;
     host.reserve_at = placing() ? &reserve_at : nullptr;
-    host.debugger = s.options ? s.options->debugger : 0;
+    host.debugger = announcing(s.options);
+    host.debug_file = &debug_file;
     host.ctx = &s;
     host.seal = &seal;
     host.permanent = permanent ? 1 : 0;
@@ -2355,8 +2397,6 @@ extern "C" unsigned long long okrun_cache_reclaim(int all) {
 namespace okrun {
 namespace {
 
-bool has_separator(const char* s) { for (; *s; ++s) if (separator(*s)) return true; return false; }
-
 // The search of one opening, and the files it holds, for as long as it takes.
 struct opening {
     search* s;
@@ -2394,6 +2434,17 @@ bool find_opened(search& s, const char* name, found_image& f, char* why, unsigne
 }
 
 }  // namespace
+
+void with_debug_file(const void* bytes, kal_u64 size, const char* name,
+                     void (*use)(const void* bytes, kal_u64 size, void* ctx), void* ctx) {
+    const unsigned char *id = nullptr, *its = nullptr;
+    okld_u32 length = 0, other = 0;
+    found_image f;
+    if (okld_build_id(bytes, size, &id, &length, nullptr) != 0 || !find_debug_file(name, id, length, f)) return;
+    if (okld_build_id(f.bytes, f.size, &its, &other, nullptr) == 0 && other == length && same_bytes(its, id, length))
+        use(f.bytes, f.size, ctx);
+    release_file(f.file);
+}
 
 okld_module* open_image(const char* name, const void* bytes, unsigned long long size, const okrun_options* options,
                         unsigned flags, char* why, unsigned long long cap) {

@@ -231,6 +231,15 @@ void index_symbols(image_record& r, const void* bytes, kal_u64 size) {
     r.names_size = g.names_cap;
 }
 
+// The names of an image, or, where it keeps none of its own, of the file `okld debug-split' wrote.
+void name_image(image_record& r, const void* bytes, kal_u64 size) {
+    if (okld_is_split(bytes, size))
+        with_debug_file(bytes, size, r.source[0] ? r.source : r.name, [](const void* apart, kal_u64 length, void* of) {
+            index_symbols(*static_cast<image_record*>(of), apart, length);
+        }, &r);
+    if (!r.symbols) index_symbols(r, bytes, size);
+}
+
 // The bytes of an image again: those that stayed, or its file's region.
 bool reread(image_record& r, void*& region, kal_uintptr& region_len, const void*& bytes) {
     region = nullptr;
@@ -333,7 +342,7 @@ void write_perf_map(image_record& r, const void* bytes, kal_u64 size) {
     find_base fb{ r.name, nullptr };
     okld_iterate(&base_of, &fb);
     if (!fb.base) return;
-    index_symbols(r, bytes, size);
+    name_image(r, bytes, size);
     if (!r.symbols) return;
     out_buffer b;
     for (kal_u64 i = 0; i < r.symbol_count; ++i) {
@@ -591,7 +600,7 @@ kal_intptr symbolize(kal_uintptr address, char* out, kal_uintptr cap, kal_uintpt
         r->tried = true;
         void* region = nullptr; kal_uintptr region_len = 0; const void* bytes = nullptr;
         if (reread(*r, region, region_len, bytes)) {
-            if (!r->symbols) index_symbols(*r, bytes, r->size);
+            if (!r->symbols) name_image(*r, bytes, r->size);
             if (region) kal_map_release(region, region_len);
         }
     }

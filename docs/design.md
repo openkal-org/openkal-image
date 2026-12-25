@@ -618,23 +618,20 @@ built over the system's C library refuses it.
 An image's instructions and read-only data are its file's pages, so a debugger finds the image
 and its base in the process's mappings, and in a core's. `tools/scripts/okgdb.py` (`ok-symbols`,
 gdb) and `tools/scripts/oklldb.py` (lldb) read them and load the image's symbols at its base.
-`okrun --debugger` announces a debugger object through the GDB JIT interface.
-Source debugging requires embedded DWARF and retained debug relocations
-(`--emit-relocs` at link time). The loader inflates zlib debug sections only in
-that object; the executable image stays unchanged. An image with source debug
-information but no retained debug relocations is refused in debugger mode.
-Ordinary execution is available independently. The checked source-debugger
-combination is Linux x86-64 with the GDB and LLDB bundled in CLion 2026.1.5.2;
-other native debugger combinations are not qualified by the runner matrix.
-See [source debugging](debugging.md) for commands and input limits.
+`okrun --debugger`, and the runner in a program of the system while a debugger holds it, announce a debugger
+object through the GDB JIT interface. Source debugging requires DWARF, in the image or in its debug file, and
+retained debug relocations (`--emit-relocs` at link time). The loader inflates zlib debug sections only in that
+object; the executable image stays unchanged. An image with source debug information but no retained debug
+relocations is refused in debugger mode. Ordinary execution is available independently. The commands, the limits
+and the systems this has been verified on are in [debugging and measuring](debugging.md).
 
 `okld debug-split` keeps what only a debugger reads apart from the image, as
-`.build-id/xx/rest.debug` named by its build-id, where the scripts look for it. The image
-keeps its segments and a section table of the sections within them: a linker reads a shared
+`.build-id/xx/rest.debug` named by its build-id, where the loader, the runner's profile and the scripts look
+for it. The image keeps its segments and a section table of the sections within them: a linker reads a shared
 library through its sections, and takes its soname and the versions of its names from them
 ([docs/abi.md](abi.md)). An image is split before it is noted and placed, since the bytes a
 placement adds lie beyond the segments. A fault the implementation reports names the frames
-from the image's symbols (`kal_debug_symbolize`).
+from the image's symbols (`kal_debug_symbolize`), or from its debug file's.
 
 ## A library from a program of any system
 

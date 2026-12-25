@@ -51,6 +51,9 @@ openkal-run = { version = "0.10.0", features = ["carried"] }
 | `exit` called in an image | is the program's own |
 | `_exit`, `abort`, `std::quick_exit` | end the process at once, without the images |
 
+A debugger that holds the program shows the images by their source, and the system's profiler names their
+functions ([debugging and measuring](debugging.md)).
+
 `okrun_call_enter` and `okrun_call_leave` stand around each call, as a binding writes them: they mark the thread
 and establish the image's floating-point state (SPEC 12.2). An image's run-time takes part by
 [two names](images.md#the-end-of-the-program) it exports.

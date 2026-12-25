@@ -7,7 +7,9 @@
 # packed, the addends stated (RELA; i386's default is REL), the notes linked in,
 # the requirements written by `okld note', and the image placed at its base by
 # `okld place' (openkal 0.23; PLACE=0 leaves the placement note empty). The image
-# is then checked (CHECK=0 keeps one that is meant not to hold).
+# is then checked (CHECK=0 keeps one that is meant not to hold). With DEBUG=1 it
+# holds what a debugger reads (docs/debugging.md), and with DEBUG=<directory>
+# that is kept apart in the directory, by `okld debug-split'.
 set -euo pipefail
 arch="$1"; out="$2"; shift 2
 sources=(); link=()
@@ -17,7 +19,8 @@ while [ $# -gt 0 ]; do
 done
 : "${CLANG:=clang}" "${LLD:=ld.lld}" "${OKLD:=okld}"
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-extra=()
+extra=() described=()
+[ -z "${DEBUG:-}" ] || described=(--emit-relocs --build-id=sha1)
 [ "$arch" = aarch64 ] && extra=(-ffixed-x18 -mno-outline-atomics)
 # i386 (0.6.3): the 486's instructions (an image runs where DOSBox does, which
 # executes no CMPXCHG8B), and the stack aligned to sixteen bytes at a call
@@ -29,13 +32,14 @@ for src in "${sources[@]}" "$work/note.S"; do
   o="$work/$(basename "$src").o"
   "$CLANG" --no-default-config --target="$arch-unknown-none-elf" -ffreestanding -nostdlibinc -fPIC -fvisibility=hidden -femulated-tls \
     -fasynchronous-unwind-tables -Xclang -fstack-clash-protection \
-    -fno-stack-protector -fno-builtin -O2 "${extra[@]}" -c "$src" -o "$o"
+    -fno-stack-protector -fno-builtin -O2 ${DEBUG:+-g} "${extra[@]}" -c "$src" -o "$o"
   objs+=("$o")
 done
 entry=(-e ok_main)
 case "$out" in *.okso) entry=(-soname "$(basename "$out")") ;; esac
-"$LLD" -shared -z max-page-size=65536 -z now -z noexecstack -z pack-relative-relocs -z rela --hash-style=both "${entry[@]}" \
+"$LLD" -shared -z max-page-size=65536 -z now -z noexecstack -z pack-relative-relocs -z rela --hash-style=both "${described[@]}" "${entry[@]}" \
   -o "$out" "${objs[@]}" "${link[@]}"
+case ${DEBUG:-1} in 1) ;; *) "$OKLD" debug-split "$out" -o "$DEBUG" ;; esac
 "$OKLD" note "$out"
 [ "${PLACE:-1}" = 0 ] || "$OKLD" place "$out"
 with=()

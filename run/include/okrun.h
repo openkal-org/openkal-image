@@ -15,7 +15,10 @@ struct okrun_options {
     int                   require_signature;
     const unsigned char*  trusted;
     unsigned              trusted_count;
-    /* Announce the image to a debugger (GDB JIT interface). */
+    /* Announce each image to a debugger (GDB JIT interface, docs/debugging.md).
+     * 1: one that cannot be described to it is not loaded, and the reason is given;
+     * 2 (0.10): it is loaded without. 0: as OKRUN_DEBUGGER says, and in a program of
+     * this system as 2 while a debugger holds the process. */
     int                   debugger;
     /* The image is carried inside the program that runs it (a self-contained
      * program, M3): the image's own name (kal_env_image) is that program's,

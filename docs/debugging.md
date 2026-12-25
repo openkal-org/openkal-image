@@ -1,17 +1,24 @@
-# Source debugging
+# Debugging and measuring
 
-This page describes source breakpoints and variables in an image launched by
-`okrun --debugger` with `openkal-ld` 0.5.0 or later. Remote board debug servers
-and external debug-sidecar loading are separate interfaces.
+A debugger and a profiler of the system know the files the system loaded. An image is not among them, so whoever
+loads it tells them: `okrun` for a program that is an image, and the runner in a [program of the system](native.md)
+for the images that program uses.
 
-## Build and start
+## What the image has to hold
 
-Compile the image with DWARF debug information (`-g`) and retain its debug
-relocations at link time (`--emit-relocs`). Retain the `.rela.debug_*` sections
-when further processing the linked ELF. The normal requirements-note, placement
-and format checks still apply.
+The image is compiled with debug information (`-g`) and linked so that it keeps the relocations of it
+(`--emit-relocs`). A build with mcpp for openkal does both in its debug profile. The information may stay in the
+image, or be kept apart:
 
-For GDB:
+```text
+okld debug-split libfoo.okso -o debug        # debug/.build-id/xx/rest.debug, named by the image's build-id
+```
+
+The image is split before it is noted and placed. It keeps the names it offers, and nothing else a debugger reads.
+
+## Under a debugger
+
+An image that `okrun` runs is announced to the debugger with `--debugger`:
 
 ```text
 gdb --args okrun --debugger app.oke
@@ -20,22 +27,54 @@ gdb --args okrun --debugger app.oke
 (gdb) run
 ```
 
-For LLDB:
+The images of a program of the system are announced while a debugger holds the program; nothing is stated. A
+breakpoint is one of the source as in any library, and the stack goes on from the image into the program:
 
 ```text
-lldb -- okrun --debugger app.oke
-(lldb) settings set plugin.jit-loader.gdb.enable on
-(lldb) breakpoint set --name ok_main
-(lldb) run
+gdb --args ./app
+(gdb) set breakpoint pending on
+(gdb) break sums.c:sums_work
+(gdb) run
+Breakpoint 1, sums_work (n=4) at image/sums.c:14
+(gdb) backtrace 2
+#0  sums_work (n=4) at image/sums.c:14
+#1  0x000000000040cf96 in image_call<long long, long long> (name=0x566549 "sums_work") at tests/program.h:51
 ```
 
-The debugger resolves the pending breakpoint when the image is registered.
-Source-line breakpoints, local variables, stepping and normal exit are
-verified on Linux x86-64 with the GDB and LLDB bundled in CLion 2026.1.5.2.
-The runtime matrix for Windows, macOS and Linux AArch64 does not establish
-native source-debugger compatibility on those systems.
+LLDB takes the announcements once it is told to: `settings set plugin.jit-loader.gdb.enable on`, before `run`.
 
-## Image requirements and limits
+| Named value | What it states |
+|---|---|
+| `OKRUN_DEBUGGER` | `1`: announce the images, whoever runs them, and refuse one that cannot be described, with the reason; `0`: do not. Without it, `okrun` does as `--debugger` says, and a program of the system announces them, as far as each can be described, while a debugger holds it. A debugger that is to be attached later needs `1` |
+| `OKRUN_DEBUG_PATH` | directories that hold `.build-id/xx/rest.debug`, separated as in `PATH`. They are looked in after the image's own directory and the program's |
+
+The process image and a core can be read as well, without an announcement: `tools/scripts/okgdb.py` and `oklldb.py`
+load the symbols of the images they find mapped from their files.
+
+## Under the system's profiler
+
+`OKRUN_PROF=perfmap`, for `okrun` and for a program of the system alike, writes `/tmp/perf-<pid>.map` on Linux, from
+which `perf` takes the names of the functions of the images:
+
+```text
+OKRUN_PROF=perfmap perf record -- ./app
+perf report
+```
+
+The names of an image whose debug information is kept apart are those of its debug file, found as above. What
+`okrun` measures itself, on every system, is [`okprof`](design.md)'s.
+
+## Where this has been verified
+
+| System | Debugger | `okrun --debugger` | A program that uses images |
+|---|---|---|---|
+| Linux x86-64 | GDB 18.1 | yes, from the released packages | yes |
+| Linux x86-64 | LLDB of CLion 2026.1.5.2 | yes | — |
+
+`examples/native` holds the program and its tests: the source line and the variables of an image that holds its
+debug information and of one whose debug file lies apart, and the profiler's names of both.
+
+## Limits
 
 The debugger-object builder accepts little-endian ELF64 metadata for x86-64
 and AArch64, and ELF32 metadata for i386 (0.6.3). An i386 image's retained
@@ -54,6 +93,5 @@ its retained defined symbols.
 
 GNU legacy `.zdebug_*` sections, zstd-compressed debug sections and native
 TLS symbols are unsupported in this debugger view. A stripped image's
-external debug sidecar is not automatically loaded by the JIT path.
-`okld debug-split` and the scripts in `tools/scripts` retain their separate
-build-id-based interface for symbols outside the image.
+debug file is found where `okld debug-split` wrote it (above); one that another
+tool made is not.

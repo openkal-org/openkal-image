@@ -93,6 +93,11 @@ bool native_may_not_wait();
 void native_exit(int status);
 // The bytes of an image the program carries, by its name; null where it carries none.
 const void* native_image(const char* name, unsigned long long& size);
+// Whether a debugger holds this process now (src/native/debugger_*.cpp).
+bool native_traced();
+// How images are announced to a debugger (okld_host::debugger): as the options say, else OKRUN_DEBUGGER,
+// else, in such a program, as far as they can be while a debugger holds it (src/images.cpp).
+int announcing(const okrun_options* options);
 
 inline void say(char* why, unsigned long long cap, const char* s) {
     unsigned long long i = 0;
@@ -133,6 +138,11 @@ void profile_loaded(const char* name, const void* bytes, kal_u64 size,
                     const char* source, kal_u64 offset);
 void profile_settle();
 kal_intptr symbolize(kal_uintptr address, char* out, kal_uintptr cap, kal_uintptr* start);
+// WHAT `okld debug-split' KEPT APART FROM AN IMAGE (docs/debugging.md, src/full/run.cpp): the file named
+// by the image's build-id, given to `use' where one is found --- beside the image (`name' is that of
+// its file, or a name alone), beside the program, in a directory of OKRUN_DEBUG_PATH.
+void with_debug_file(const void* bytes, kal_u64 size, const char* name,
+                     void (*use)(const void* bytes, kal_u64 size, void* ctx), void* ctx);
 // A name as openkal names things: the supplied directory that is the longest
 // prefix of it, and the rest (src/run.cpp).
 bool locate_path(const char* path, kal_dir& dir, const char*& rest);
