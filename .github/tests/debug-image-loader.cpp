@@ -107,7 +107,9 @@ struct Host {
         const int rc=okld_load(image.data(),image.size(),"main.oke",&api,&result,&why);
         require(rc!=0 && result==nullptr,"announcement failure did not refuse the image");
         require(std::strstr(why.text,failure==2?"debugger registration":failure==1?"debugger object":"retained link relocations"),"failure did not reach announcement");
-        const unsigned lookups=shared && !previous ? 3 : 2;
+        // An image the process has is used and not looked for (0.10.0): dep-a when it was loaded before, with it the
+        // dep-b that the shared one needs, and a dep-b that two of them need once.
+        const unsigned lookups=!previous ? 2 : shared ? 0 : 1;
         require(image==original && finds-before_finds==lookups && byte_releases-before_byte_releases==lookups,"input or source-release identity changed");
         if(heap.size()!=before_heap || regions.size()!=before_regions || modules()!=before_modules || registrations()!=before_reg)
             std::printf("ROLLBACK before_heap=%zu after_heap=%zu before_regions=%zu after_regions=%zu modules=%u registrations=%u\n",before_heap,heap.size(),before_regions,regions.size(),modules(),registrations());

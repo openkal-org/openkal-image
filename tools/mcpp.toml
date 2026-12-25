@@ -14,16 +14,16 @@ openkal-ld  = { path = "../ld" }
 # released with, where these tools are the root (the programs of a release). A
 # platform names one of each for its whole group and is released after the runner
 # it carries, so the ones it names here are the ones before.
-openkal     = { version = "0.27.4", override = true }
+openkal     = { version = "0.27.5", override = true }
 
 [target.'cfg(os = "linux")'.dependencies]
-openkal-linux = { version = "0.28.7", override = true }
+openkal-linux = { version = "0.28.9", override = true }
 
 [target.'cfg(os = "macos")'.dependencies]
-openkal-macos = { version = "0.25.3", override = true }
+openkal-macos = { version = "0.25.5", override = true }
 
 [target.'cfg(os = "windows")'.dependencies]
-openkal-windows = { version = "0.24.7", override = true }
+openkal-windows = { version = "0.24.8", override = true }
 
 # The compressor of `okld bundle --compress' (0.4): zlib's DEFLATE. The runner
 # expands with libokld's own (freestanding) reader.
