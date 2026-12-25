@@ -10,6 +10,7 @@ import openkal.interface.image;
 import openkal.interface.reader;
 import openkal.interface.result;
 import openkal.interface.run;
+import openkal.interface.units;
 
 #define OKB_WORDS(x) #x
 #define OKB_TEXT(x) OKB_WORDS(x)
@@ -115,7 +116,18 @@ int run(const fs::path& request_file) {
     const auto own = request.contains("settings") ? stated(request["settings"]) : okb::settings{};
     auto headers = request.contains("settings") ? strings(request["settings"], "headers") : std::vector<std::string>{};
     if (headers.empty()) headers = strings(request, "headers");
-    if (headers.empty()) throw refused{ std::format("{} has no header", package) };
+    std::vector<okb::unit> units;
+    std::vector<fs::path> beside;
+    if (const auto modules = request.find("modules"); modules != request.end())
+        for (const auto& m : *modules) {
+            const auto file = root / m.at("source").get<std::string>();
+            auto one = okb::unit_of(okb::text_of(file));
+            if (!one) throw refused{ std::format("{}: {}", file.generic_string(), one.error()) };
+            units.push_back(std::move(*one));
+            if (!std::ranges::contains(beside, file.parent_path())) beside.push_back(file.parent_path());
+        }
+    if (const auto done = okb::in_order(units); !done) throw refused{ std::format("{}: {}", package, done.error()) };
+    if (headers.empty() && units.empty()) throw refused{ std::format("{} has neither a header nor a module", package) };
 
     scratch own_files;
     std::vector<leg> legs;
@@ -127,6 +139,8 @@ int run(const fs::path& request_file) {
         const auto place = own_files.at / arch;
         one.asked.scratch = place;
         one.asked.headers = headers;
+        one.asked.units = units;
+        one.asked.beside = beside;
         one.asked.defines = strings(request, "defines");
         one.asked.standard = "gnu17";
         for (const auto& d : strings(request, "include_dirs")) one.asked.include_dirs.push_back((root / d).lexically_normal());
@@ -141,7 +155,7 @@ int run(const fs::path& request_file) {
     for (const auto& file : strings(request, "native")) native.push_back(names_in(root / file));
 
     const auto stem = file_word(package.substr(package.rfind('.') + 1));
-    const bool cxx = is_cxx(legs.front());
+    const bool cxx = !units.empty() || is_cxx(legs.front());
     std::vector<okb::product> made;
     for (auto& l : legs) {
         std::expected<okb::product, std::string> one;
@@ -168,7 +182,7 @@ int run(const fs::path& request_file) {
     lay(&okb::product::library, out / "library");
     for (const auto& [file, names] : own.provided) put(out / "src" / fs::path(file).filename(), okb::text_of(source_root / file));
 
-    json result = { { "kind", "mcpp.interface-result" }, { "version", 1 }, { "include_dirs", { "." } }, { "sources", made.front().sources }, { "modules", json::array() },
+    json result = { { "kind", "mcpp.interface-result" }, { "version", 1 }, { "include_dirs", { "." } }, { "sources", made.front().sources }, { "modules", made.front().modules },
                     { "carrier", { { "name", "openkal-run" }, { "version", std::format("^{}", version) }, { "features", { "native" } } } },
                     { "systems", { "linux", "macos", "windows" } } };
     if (cxx) result["library"] = { { "name", stem + "-c" }, { "sources", { std::format("library/{}.cpp", stem) } } };

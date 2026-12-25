@@ -35,8 +35,9 @@ struct klass {
     std::set<std::string> names;          // of its types and constants
     struct taken_over { const node* by; const node* constructor; };
     std::vector<taken_over> inherited;    // the constructors `using base::base' gives it
+    bool shown = true;                    // false for one that its module does not export
 
-    bool named_by_all() const { return access == "public" && (!outer || outer->named_by_all()); }
+    bool named_by_all() const { return access == "public" && (outer ? outer->named_by_all() : shown); }
 };
 
 struct routine {
@@ -54,8 +55,11 @@ struct routine {
     std::string qualifiers;               // `const', `&&'
     std::string exceptions;               // `noexcept', with what it asks
     bool variadic = false, understood = false;
+    bool shown = true;                    // as for a class
     std::string symbol;                   // its name in the library's image
 
+    // Whether a program can name it; a member that derives from the class can is one it can.
+    bool named_by_all() const { return access != "private" && (of ? of->named_by_all() : shown); }
     bool is_const() const { return qualifiers.contains("const"); }
     std::string path() const { return (of ? of->path : joined()) + (of || !spaces.empty() ? "::" : "") + at->name; }
     std::string joined() const {
@@ -71,7 +75,10 @@ struct variable {
     std::vector<std::string> spaces;
     std::string access = "public", type;
     bool is_static = false, is_inline = false, is_extern = false, defined = false, constant = false;
+    bool shown = true;
     std::string symbol;
+
+    bool named_by_all() const { return access != "private" && (of ? of->named_by_all() : shown); }
 };
 
 struct entities {
@@ -115,7 +122,9 @@ std::string trimmed(std::string_view s) {
 }
 
 struct gatherer {
-    entities out;
+    const reading& r;
+    entities out{};
+    std::set<std::string> exported;                        // the classes that a module exports before it defines them
 
     std::map<std::string, const node*> unnamed;            // structures without a name, until a typedef gives one
     const node* using_now = nullptr;
@@ -133,6 +142,7 @@ struct gatherer {
         k->outer = outer;
         k->access = access;
         k->path = outer ? outer->path + "::" + k->name : joined(spaces) + k->name;
+        k->shown = r.shows(n.at) || exported.contains(k->path);
         out.by_path.emplace(k->path, k);
         for (const auto& i : n.inner)
             if (i.is("Base")) k->bases.push_back({ i.type, out.named(i.desugared.empty() ? i.type : i.desugared, spaces, outer), i.has("isVirtual"), i.fact("access") == "public" });
@@ -174,6 +184,7 @@ struct gatherer {
             auto* f = before->second;
             f->all.push_back(&whole);
             if (body_of(n)) f->body = &n;
+            f->shown |= r.shows(n.at);
             f->befriended &= befriended;
             f->defaulted |= n.fact("explicitlyDefaulted") == "default";
             out.routine_of.emplace(n.id, f);
@@ -197,6 +208,7 @@ struct gatherer {
         f->deleted = n.has("explicitlyDeleted") || n.fact("explicitlyDefaulted") == "deleted";
         f->defaulted = n.fact("explicitlyDefaulted") == "default";
         f->symbol = n.fact("mangledName");
+        f->shown = r.shows(n.at);
         if (auto s = signature_of(n.type)) {
             f->understood = true;
             f->result = std::move(s->result);
@@ -213,6 +225,7 @@ struct gatherer {
     void of_variable(const node& n, const std::vector<std::string>& spaces, klass* of, const std::string& access) {
         if (const auto before = out.variable_of.find(n.fact("previousDecl")); before != out.variable_of.end()) {
             before->second->defined |= n.has("init") || n.fact("storageClass") != "extern";
+            before->second->shown |= r.shows(n.at);
             out.variable_of.emplace(n.id, before->second);
             return;
         }
@@ -228,6 +241,7 @@ struct gatherer {
         v->defined = n.has("init") || (!of && !v->is_extern);
         v->constant = n.has("constexpr") || (n.has("init") && n.type.starts_with("const "));
         v->symbol = n.fact("mangledName");
+        v->shown = r.shows(n.at);
         out.variable_of.emplace(n.id, v.get());
         out.variables.push_back(std::move(v));
     }
@@ -245,6 +259,10 @@ struct gatherer {
         } else if (n.is("CXXRecordDecl") || n.is("ClassTemplateSpecializationDecl")) {
             if (n.has("completeDefinition") && !n.name.empty() && !n.has("TemplateInstantiationPattern")) of_class(n, spaces, of, access);
             if (n.has("completeDefinition") && n.name.empty()) unnamed.emplace(n.id, &n);
+            if (!n.has("completeDefinition") && !of && r.shows(n.at)) {
+                exported.insert(joined(spaces) + n.name);
+                if (const auto k = out.by_path.find(joined(spaces) + n.name); k != out.by_path.end()) k->second->shown = true;
+            }
         } else if (n.is("TypedefDecl")) {
             // `typedef struct { ... } point;'
             for (const auto& i : n.inner) if (const auto rec = unnamed.find(i.refers); rec != unnamed.end()) of_class(*rec->second, spaces, of, access, n.name);
@@ -296,7 +314,7 @@ struct gatherer {
 }  // namespace
 
 entities gathered(const reading& r) {
-    gatherer g;
+    gatherer g{ r };
     for (const auto& n : r.declarations) g.declared(n, {}, nullptr, "public");
     g.defines(r.declarations);
     for (const auto& [id, m] : g.pending) g.out.undefined.emplace_back(m.first, m.second + "::" + m.first->name);

@@ -1,0 +1,11 @@
+# A library whose interface is modules: one with a partition, and one that imports it.
+[package]
+name    = "verse"
+version = "1.0.0"
+
+[targets.verse]
+kind = "shared"
+
+[build]
+sources = ["src/*.cppm", "src/*.cpp"]
+flags   = [{ glob = "**", cxxflags = ["-fvisibility=default"] }]

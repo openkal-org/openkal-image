@@ -9,10 +9,14 @@
 //                  package's --- compiled once and put aside, so that the reading that
 //                  follows states the library's own declarations and no others;
 //   the headers    their declarations, each with the place it is written at.
+//
+// The units of a module's interface are read with them (openkal.interface.units), and once more as
+// units, for the names their functions have in the library.
 export module openkal.interface.reader;
 
 import std;
 import openkal.interface.text;
+import openkal.interface.units;
 
 export namespace okb {
 
@@ -26,6 +30,8 @@ using compiler = std::function<answer(const std::vector<std::string>& words, std
 struct question {
     std::vector<fs::path> include_dirs;
     std::vector<std::string> headers;     // as a program includes them
+    std::vector<unit> units;              // of a module's interface, in their order (units.cppm)
+    std::vector<fs::path> beside;         // of each unit, the directory it lies in
     std::vector<std::string> defines;
     bool cxx = false;
     std::string standard;                 // the word after `-std='
@@ -39,6 +45,7 @@ struct header {
     std::string text;
     std::vector<token> tokens;
     changes made;                         // what a program's copy has otherwise
+    const unit* of = nullptr;             // where it is a unit, whose text this has blanked
 };
 
 // Where a declaration is written: a header of the reading, or -1 for none of them.
@@ -66,7 +73,14 @@ struct node {
 struct reading {
     std::vector<header> headers;
     std::vector<std::string> others;      // `<stddef.h>': the headers they include of others, as written
+    bool aside = false;                   // whether there is anything of others, compiled and put aside
     std::vector<node> declarations;
+
+    // Whether what stands there can be named by who includes the header, or imports the module.
+    bool shows(const place& at) const {
+        const auto* u = at.header < 0 ? nullptr : headers[static_cast<std::size_t>(at.header)].of;
+        return !u || u->shows(at.begin);
+    }
 };
 
 std::expected<reading, std::string> read(const question& asked);
@@ -121,6 +135,7 @@ struct library {
     std::optional<fs::path> found(std::string_view name, const fs::path& from) const {
         const auto bare = name.substr(1, name.size() - 2);
         std::vector<fs::path> dirs(asked.include_dirs);
+        if (name.front() == '"') dirs.insert(dirs.begin(), asked.beside.begin(), asked.beside.end());
         if (name.front() == '"' && !from.empty()) dirs.insert(dirs.begin(), from.parent_path());
         for (const auto& dir : dirs)
             if (const auto file = (dir / bare).lexically_normal(); fs::is_regular_file(file)) return file;
@@ -130,6 +145,16 @@ struct library {
         if (known.contains(file) || under(file).empty()) return;
         header h{ under(file), file, contents(file), {}, {} };
         h.tokens = tokens_of(h.text);
+        known.emplace(file, static_cast<int>(headers.size()));
+        headers.push_back(std::move(h));
+    }
+    void add(const unit& u, std::size_t number) {
+        const auto file = (asked.scratch / "units" / std::format("{}.cppm", number)).lexically_normal();
+        fs::create_directories(file.parent_path());
+        std::ofstream(file, std::ios::binary | std::ios::trunc) << u.blanked;
+        auto name = u.name();
+        std::ranges::replace(name, ':', '-');
+        header h{ name + ".cppm", file, u.blanked, tokens_of(u.blanked), {}, &u };
         known.emplace(file, static_cast<int>(headers.size()));
         headers.push_back(std::move(h));
     }
@@ -159,12 +184,14 @@ std::vector<std::string> searched(const question& q) {
     std::vector<std::string> out;
     for (const auto& d : q.defines) out.push_back("-D" + d);
     for (const auto& d : q.include_dirs) out.push_back("-I" + d.generic_string());
+    for (const auto& d : q.beside) out.insert(out.end(), { "-iquote", d.generic_string() });
     return out;
 }
 
-std::string including(const std::vector<std::string>& headers) {
+std::string including(const question& q) {
     std::string out;
-    for (const auto& h : headers) out += std::format("#include <{}>\n", h);
+    for (const auto& h : q.headers) out += std::format("#include <{}>\n", h);
+    for (std::size_t i = 0; i < q.units.size(); ++i) out += std::format("#include \"{}\"\n", (q.scratch / "units" / std::format("{}.cppm", i)).lexically_normal().generic_string());
     return out;
 }
 
@@ -248,7 +275,7 @@ std::expected<taken, std::string> preprocessed(const library& lib) {
         overlay["roots"].push_back({ { "type", "file" }, { "name", h.file.string() }, { "external-contents", copy.string() } });
     }
     put(q.scratch / "copies.yaml", overlay.dump());
-    const auto done = q.compile(joined(joined(language(q), { "-E", "-dI", "-ivfsoverlay", (q.scratch / "copies.yaml").generic_string() }), searched(q)), including(q.headers));
+    const auto done = q.compile(joined(joined(language(q), { "-E", "-dI", "-ivfsoverlay", (q.scratch / "copies.yaml").generic_string() }), searched(q)), including(q));
     if (!done.ok) return std::unexpected(done.err);
     for (std::size_t at = 0; at < done.out.size();) {
         const auto end = std::min(done.out.find('\n', at), done.out.size());
@@ -343,11 +370,11 @@ struct describer {
 // The compiler run over the headers and `more', its description on its output.
 answer describes(const question& q, const reading& r, std::string_view more, const std::vector<std::string>& what) {
     auto words = language(q);
-    if (!r.others.empty()) {
+    if (r.aside) {
         const auto aside = q.scratch / "others.pch";
         words.insert(words.end(), { "-include-pch", aside.generic_string() });
     }
-    return q.compile(joined(joined(joined(words, { "-fsyntax-only", "-fno-access-control", "-Xclang", "-ast-dump=json" }), what), searched(q)), including(q.headers) + std::string(more));
+    return q.compile(joined(joined(joined(words, { "-fsyntax-only", "-fno-access-control", "-Xclang", "-ast-dump=json" }), what), searched(q)), including(q) + std::string(more));
 }
 
 std::expected<std::vector<node>, std::string> declared(const question& q, const library& lib, const reading& r) {
@@ -357,6 +384,41 @@ std::expected<std::vector<node>, std::string> declared(const question& q, const 
     if (tree.is_discarded() || !tree.contains("inner")) return std::unexpected(done.err.empty() ? "the compiler's description of the headers cannot be read" : done.err);
     describer d{ lib, {}, {}, 0 };
     return std::move(d.described(tree).inner);
+}
+
+// WHAT THE FUNCTIONS OF A MODULE ARE CALLED IN THE LIBRARY. A name of a module's has the module in it, which
+// what is read as a header has not; so each unit is compiled as what it is, in their order, and its functions
+// are found again by where they stand.
+std::expected<void, std::string> named_as_units(const question& q, reading& r) {
+    std::map<std::pair<int, std::size_t>, std::string> names;
+    std::vector<std::string> made;
+    for (std::size_t i = 0; i < q.units.size(); ++i) {
+        const auto& u = q.units[i];
+        const auto of = std::ranges::find(r.headers, &u, &header::of);
+        if (of == r.headers.end()) continue;
+        const auto index = static_cast<int>(of - r.headers.begin());
+        const auto words = joined(joined({ "-x", "c++-module", "-std=" + q.standard, "-w" }, made), searched(q));
+        const auto file = (q.scratch / "units" / std::format("{}.pcm", i)).generic_string();
+        const auto built = q.compile(joined(words, { "--precompile", "-o", file }), u.source);
+        if (!built.ok) return std::unexpected(std::format("`{}', as a unit of a module: {}", u.name(), built.err));
+        made.push_back(std::format("-fmodule-file={}={}", u.name(), file));
+        const auto told = q.compile(joined(words, { "-fsyntax-only", "-Xclang", "-ast-dump=json" }), u.source);
+        const auto tree = json::parse(told.out, nullptr, false);
+        if (tree.is_discarded() || !tree.contains("inner")) return std::unexpected(std::format("the compiler's description of `{}' cannot be read: {}", u.name(), told.err));
+        const library itself{ q, {}, { { fs::path("<stdin>"), index } } };
+        describer d{ itself, {}, {}, 0 };
+        const auto walk = [&](this const auto& self, const node& n) -> void {
+            if (const auto name = n.fact("mangledName"); !name.empty() && n.at.header == index && !n.has("isImplicit")) names.emplace(std::pair(index, n.at.name), name);
+            for (const auto& c : n.inner) self(c);
+        };
+        walk(d.described(tree));
+    }
+    const auto rename = [&](this const auto& self, node& n) -> void {
+        if (const auto name = names.find({ n.at.header, n.at.name }); name != names.end() && n.has("mangledName")) n.facts["mangledName"] = name->second;
+        for (auto& c : n.inner) self(c);
+    };
+    for (auto& n : r.declarations) rename(n);
+    return {};
 }
 
 library again(const question& q, const reading& r) {
@@ -374,6 +436,7 @@ std::expected<reading, std::string> read(const question& asked) {
         if (!file) return std::unexpected(std::format("{} is in none of the library's include directories", name));
         lib.add(*file);
     }
+    for (std::size_t i = 0; i < asked.units.size(); ++i) lib.add(asked.units[i], i);
     lib.follow();
     std::expected<taken, std::string> took;
     for (std::size_t before = 0; before != lib.headers.size();) {
@@ -393,9 +456,9 @@ std::expected<reading, std::string> read(const question& asked) {
         out.headers.push_back(std::move(h));
     }
     out.others = std::move(took->others);
-    if (!out.others.empty()) {
-        std::string unit;
-        for (const auto& name : out.others) unit += "#include " + name + "\n";
+    auto unit = included_by(asked.units);
+    for (const auto& name : out.others) unit += "#include " + name + "\n";
+    if (out.aside = !unit.empty(); out.aside) {
         const auto done = asked.compile(joined(joined(language(asked, true), { "-fno-access-control", "-o", (asked.scratch / "others.pch").generic_string() }), searched(asked)), unit);
         if (!done.ok) return std::unexpected(done.err);
     }
@@ -403,6 +466,7 @@ std::expected<reading, std::string> read(const question& asked) {
     auto declarations = declared(asked, own, out);
     if (!declarations) return std::unexpected(declarations.error());
     out.declarations = std::move(*declarations);
+    if (auto named = named_as_units(asked, out); !named) return std::unexpected(named.error());
     return out;
 }
 

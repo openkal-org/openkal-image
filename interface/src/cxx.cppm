@@ -32,6 +32,7 @@ module :private;
 import openkal.interface.entities;
 import openkal.interface.support;
 import openkal.interface.text;
+import openkal.interface.units;
 
 namespace okb {
 namespace {
@@ -505,6 +506,7 @@ struct cxx_side {
         if (u.of && of_class.at(u.of).against) return objection{ std::format("of `{}': {}", u.of->path, of_class.at(u.of).against->why), of_class.at(u.of).against->systems };
         if (u.of && of_class.at(u.of).abstract && u.kind == routine::constructor) return objection{ "a class with functions it does not define, from which a class of the program cannot derive", {} };
         if (u.qualifiers.contains("volatile")) return objection{ "a function of a volatile object", {} };
+        if (const auto* k = unnameable(u)) return objection{ std::format("it is of `{}', which a program has no name for", k->path), {} };
         std::optional<objection> worst;
         for (std::size_t i = 0; i < f.verdicts.size(); ++i) {
             if (!f.verdicts[i]) continue;
@@ -515,6 +517,18 @@ struct cxx_side {
         }
         return worst;
     }
+    // A class of its type that is private, or that its module does not export.
+    const klass* unnameable(const routine& u) const {
+        const auto of = [&](const std::string& type) -> const klass* {
+            auto t = bare_type(type);
+            while (t.ends_with('*') || t.ends_with(' ')) t.pop_back();
+            const auto* k = e.named(bare_type(t), u.spaces, u.of);
+            return k && !k->named_by_all() ? k : nullptr;
+        };
+        if (const auto* k = of(u.result)) return k;
+        for (const auto& p : u.parameters) if (const auto* k = of(p)) return k;
+        return nullptr;
+    }
     static std::string parameter_name(const routine& u, std::size_t n) {
         for (const auto& i : u.at->inner) if (i.is("ParmVarDecl") && n-- == 0) return i.name;
         return {};
@@ -524,19 +538,17 @@ struct cxx_side {
         auto& f = of_routine[&u];
         const bool everywhere = o.systems.empty();
         if (everywhere) f.to = fate::lost;
-        // One the program cannot name anyway is no loss to it.
-        if ((u.of && !u.of->named_by_all()) || u.access == "private") return;
+        if (!u.named_by_all()) return;           // no loss to a program, which has no name for it
         if (!f.against) missing.emplace_back(u.at->at, absence{ u.path(), named(r, u.at->at), o.why, o.systems });
         f.against = std::move(o);
     }
 
     void fates() {
-        const auto reachable = [](const routine& u) { return u.access != "private" && (!u.of || u.of->named_by_all()); };
         std::set<const routine*> gone;                      // what no body on the program's side can use
         const auto pass = [&](const routine& u) {
             auto& f = of_routine[&u];
             if (f.to == fate::lost) return;
-            if (!reachable(u)) { f.out_of_reach = true; f.to = fate::lost; gone.insert(&u); return; }
+            if (!u.named_by_all()) { f.out_of_reach = true; f.to = fate::lost; gone.insert(&u); return; }
             f.to = fate::passed;
             if (auto o = against(u)) { gone.insert(&u); lose(u, std::move(*o)); return; }
         };
@@ -624,6 +636,16 @@ struct cxx_side {
     // --- the program's headers -----------------------------------------------------------------------------
 
     header& in(const place& at) { return r.headers[static_cast<std::size_t>(at.header)]; }
+    // The module a declaration is of; none for a header's.
+    std::string module_at(const place& at) const {
+        const auto* u = at.header < 0 ? nullptr : r.headers[static_cast<std::size_t>(at.header)].of;
+        return u ? u->module : std::string();
+    }
+    // Where a declaration begins, with the `export' before it.
+    static std::size_t with_export(const header& h, std::size_t begin) {
+        if (h.of) for (const auto& x : h.of->exports) if (x.begin == begin) return x.word;
+        return begin;
+    }
     static std::size_t first_token(const header& h, std::size_t at) {
         return static_cast<std::size_t>(std::ranges::lower_bound(h.tokens, at, {}, &token::at) - h.tokens.begin());
     }
@@ -869,7 +891,7 @@ struct cxx_side {
                 auto& h = in(n->at);
                 if (f.own_long) for (const auto& i : n->inner) if (i.is("ParmVarDecl")) kept[n->at.header].emplace_back(i.at.begin, i.at.end);
                 if (!f.one_on_windows) continue;
-                h.made.insert(n->at.begin, "\n#if !defined(_WIN32)\n");
+                h.made.insert(with_export(h, n->at.begin), "\n#if !defined(_WIN32)\n");
                 h.made.insert(gathered_body(*n) && f.to == fate::stays ? n->at.end : statement_end(h.text, h.tokens, n->at.begin), "\n#endif\n");
             }
         }
@@ -880,8 +902,17 @@ struct cxx_side {
             std::string head;
             if (widths) head += width_names();
             if (touched.contains(static_cast<int>(i))) head += std::format("#include <{}.hpp>\n", space);
-            if (!head.empty()) h.made.insert(0, head);
-            out.files.push_back({ h.name, h.made.applied(h.text) });
+            if (!h.of) {
+                if (!head.empty()) h.made.insert(0, head);
+                out.files.push_back({ h.name, h.made.applied(h.text) });
+                continue;
+            }
+            // A unit has what it includes in a part of its own before it, and what it keeps to itself after it.
+            if (!head.empty() && h.of->fragment) h.made.insert(*h.of->fragment, "\n" + head);
+            else if (!head.empty()) h.made.insert(h.of->begins, "module;\n" + head);
+            if (h.of->ends) h.made.remove(*h.of->ends, h.of->source.size());
+            out.files.push_back({ h.name, h.made.applied(h.of->source) });
+            out.modules.push_back(h.name);
         }
         out.files.push_back({ space + ".hpp", named_for_library(support_class()) });
     }
@@ -903,24 +934,26 @@ struct cxx_side {
 
     // --- variables -------------------------------------------------------------------------------------------
 
-    std::vector<item> variables_text;     // what defines them, for the program's source
+    using by_module = std::map<std::string, std::vector<item>>;       // of what module the declarations are; none for the headers'
+    by_module variables_text;             // what defines them, for the program's sources
 
     void variables() {
         std::size_t i = 0;
         for (const auto& v : e.variables) {
             const auto n = i++;
             if (v->at->at.header < 0 || v->access == "private" || (v->of && (!v->of->named_by_all() || of_class.at(v->of).kind == class_facts::own))) continue;
+            auto& defined = variables_text[module_at(v->at->at)];
             const auto path = (v->of ? v->of->path + "::" : std::accumulate(v->spaces.begin(), v->spaces.end(), std::string(), [](std::string a, const auto& s) { return a + s + "::"; })) + v->at->name;
             const bool in_header = v->defined || v->at->has("constexpr");
             if (in_header && (v->constant || !v->is_inline || !offered(v->symbol))) {
                 // A constant that a class states is defined for a program that takes its address.
-                if (v->of && v->constant && !v->is_inline && !v->at->has("constexpr")) variables_text.push_back({ v->spaces, std::format("{}{}::{};", before(e.outside(v->type, v->of)), in_space(*v->of), v->at->name) });
+                if (v->of && v->constant && !v->is_inline && !v->at->has("constexpr")) defined.push_back({ v->spaces, std::format("{}{}::{};", before(e.outside(v->type, v->of)), in_space(*v->of), v->at->name) });
                 continue;
             }
-            const auto lose_it = [&](std::string why) { missing.emplace_back(v->at->at, absence{ path, named(r, v->at->at), std::move(why), {} }); };
+            const auto lose_it = [&](std::string why) { if (v->shown || v->of) missing.emplace_back(v->at->at, absence{ path, named(r, v->at->at), std::move(why), {} }); };
             if (!offered(v->symbol)) { if (!absent(path)) lose_it("the image does not export it"); continue; }
             if (const auto value = constant(*v)) {
-                variables_text.push_back({ v->spaces, std::format("{}{}{} = {};", before(e.outside(v->type, v->of)), v->of ? in_space(*v->of) + "::" : "", v->at->name, *value) });
+                defined.push_back({ v->spaces, std::format("{}{}{} = {};", before(e.outside(v->type, v->of)), v->of ? in_space(*v->of) + "::" : "", v->at->name, *value) });
                 continue;
             }
             const auto plain = answered.find(std::format("v{}", n)), to = answered.find(std::format("v{}_to", n));
@@ -979,19 +1012,33 @@ struct cxx_side {
         std::ranges::reverse(out);        // a base stands before what derives from it
         return out;
     }
-    std::string own_part_of_both() const {
+    // The modules that a source which is of one has the declarations of.
+    std::set<std::string> known_to(const std::string& module) const {
+        std::set<std::string> out{ module, "" };
+        for (std::size_t before = 0; before != out.size();) {
+            before = out.size();
+            for (const auto& u : q.asked->units) if (out.contains(u.module)) for (const auto& i : u.imports)
+                for (const auto& other : q.asked->units) if (other.name() == u.whole(i)) out.insert(other.module);
+        }
+        return out;
+    }
+    std::string classes_at_the_boundary(const std::set<std::string>* known = nullptr) const {
+        const auto here = [&](const klass& k) { return k.named_by_all() && (!known || known->contains(module_at(k.at->at))); };
         std::string o = std::format("\n// What the library's classes are at the boundary.\nnamespace {} {{\n", space);
         for (const auto& k : e.classes) {
             const auto& f = of_class.at(k.get());
-            if (f.kind == class_facts::thrown && k->named_by_all()) o += std::format("template <> inline constexpr bool exception_of<{}> = true;\n", whole(*k));
+            if (f.kind == class_facts::thrown && here(*k)) o += std::format("template <> inline constexpr bool exception_of<{}> = true;\n", whole(*k));
         }
         for (const auto& k : e.classes) {
-            if (of_class.at(k.get()).kind != class_facts::memberwise || !k->named_by_all()) continue;
+            if (of_class.at(k.get()).kind != class_facts::memberwise || !here(*k)) continue;
             std::string members;
             for (const auto& m : k->members) members += std::format(", &{}::{}", whole(*k), m.name);
             o += std::format("template <> struct form<{0}> : by_members<{0}{1}> {{}};\n", whole(*k), members);
         }
-        o += "bool tell_own(call* c, const failure& f) noexcept {\n    (void)c;\n    (void)f;\n    try { throw; }\n";
+        return o + "}\n\n";
+    }
+    std::string exceptions_told() const {
+        auto o = std::format("namespace {} {{\nbool tell_own(call* c, const failure& f) noexcept {{\n    (void)c;\n    (void)f;\n    try {{ throw; }}\n", space);
         const auto all = thrown();
         for (const auto& [k, names] : all) {
             std::string list;
@@ -1079,7 +1126,7 @@ struct cxx_side {
             return;
         }
         const auto asks = std::format("okb::ask_at<{}>(entry, this{});", w.types.empty() ? "" : w.types.substr(2), w.names);
-        const auto n = bases_ended(k);
+        const auto n = exceptions.contains("noexcept") ? 0 : bases_ended(k);
         o.program.push_back({ k.spaces, defined(head + leaves(k), symbol, n ? std::format("    try {{\n        {}\n    }} catch (...) {{\n        okb::ending += {};\n        throw;\n    }}\n", asks, n) : std::format("    {}\n", asks)) });
     }
 
@@ -1156,10 +1203,11 @@ struct cxx_side {
         o.program.push_back({ k.spaces, defined(std::format("{}::okb_of_{}::operator {}() const", in_space(k), one.name, type), s, std::format("    const void* place = this;\n    return okb::ask<{}, const void*>(entry, place);\n", type)) });
     }
 
-    std::string layouts() const {
+    std::string layouts(const std::string& module) const {
         std::string o;
         for (const auto& k : e.classes) {
             const auto& f = of_class.at(k.get());
+            if (module_at(k->at->at) != module) continue;
             if ((f.kind != class_facts::same && f.kind != class_facts::opaque) || f.against || !k->named_by_all()) continue;
             const auto x = whole(*k);
             std::string holds = std::format("static_assert(sizeof({0}) == {1} && alignof({0}) == {2}, \"laid out as in the image\");", x, f.size, f.align);
@@ -1174,39 +1222,72 @@ struct cxx_side {
     }
 
     void sources(product& out) {
-        side o;
+        by_module program;
+        std::vector<item> library;
+        const auto take = [&](side&& one, const place& at, const std::string& before = {}, const std::string& systems = {}) {
+            for (auto& i : one.library) library.push_back({ i.spaces, before + i.text });
+            for (auto& i : one.program) program[module_at(at)].push_back({ i.spaces, before + (systems.empty() ? i.text : std::format("#if {}\n{}#endif\n", systems, i.text)) });
+        };
         for (const auto& u : e.routines) {
             const auto& f = of_routine.at(u.get());
+            const auto& at = u->at->at;
             const bool special_of_exception = u->of && of_class.at(u->of).kind == class_facts::thrown && !u->deleted && special_of(*u) && *special_of(*u) != makes;
+            side one;
             if (special_of_exception && (u->body || !u->defaulted) && u->of->named_by_all()) {
                 const auto w = written(parameters_of(*u));
-                o.program.push_back({ u->spaces, std::format("{}{}::{}({}){} = default;\n", u->kind == routine::ordinary ? before(result_of(*u)) : "", in_space(*u->of), u->at->name, w.declared, u->exceptions.empty() ? "" : " " + u->exceptions) });
+                one.program.push_back({ u->spaces, std::format("{}{}::{}({}){} = default;\n", u->kind == routine::ordinary ? before(result_of(*u)) : "", in_space(*u->of), u->at->name, w.declared, u->exceptions.empty() ? "" : " " + u->exceptions) });
+                take(std::move(one), at);
                 continue;
             }
             if (f.to != fate::passed) continue;
-            side one;
             function_text(one, *u);
-            for (auto& i : one.library) o.library.push_back({ i.spaces, std::format("// {}\n{}", named(r, u->at->at), i.text) });
-            const auto systems = f.against && f.against->systems.size() > 1 ? "!defined(_WIN32) && !defined(__APPLE__)" : f.against || f.one_on_windows ? "!defined(_WIN32)" : "";
-            for (auto& i : one.program) o.program.push_back({ i.spaces, *systems ? std::format("// {}\n#if {}\n{}#endif\n", named(r, u->at->at), systems, i.text) : std::format("// {}\n{}", named(r, u->at->at), i.text) });
+            take(std::move(one), at, std::format("// {}\n", named(r, at)), f.against && f.against->systems.size() > 1 ? "!defined(_WIN32) && !defined(__APPLE__)" : f.against || f.one_on_windows ? "!defined(_WIN32)" : "");
         }
         for (const auto& k : e.classes) {
             const auto& f = of_class.at(k.get());
             if (f.against || !k->named_by_all() || f.kind == class_facts::own || f.kind == class_facts::memberwise) continue;
-            unsaid(o, *k);
+            side one;
+            unsaid(one, *k);
+            take(std::move(one), k->at->at);
         }
-        for (const auto& t : inherited) constructor(o, *t.of, t.symbol, t.parameters, "");
-        for (const auto& [k, m] : read_by_templates) read_member(o, *k, m);
-        std::string includes;
+        for (const auto& t : inherited) {
+            side one;
+            constructor(one, *t.of, t.symbol, t.parameters, "");
+            take(std::move(one), t.of->at->at);
+        }
+        for (const auto& [k, m] : read_by_templates) {
+            side one;
+            read_member(one, *k, m);
+            take(std::move(one), k->at->at);
+        }
+
+        std::string includes, imports;
         for (const auto& h : q.asked->headers) includes += std::format("#include <{}>\n", h);
-        const auto both = own_part_of_both();
-        const auto here = std::format("// Generated by openkal-interface: what the headers of {0} declare, passed on to its image.\n#define OKB_IMAGE \"lib{1}-c.okso\"\n#define OKB_PACKAGE \"{0}\"\n#include \"okb_c.h\"\n\n{2}\n#include \"{3}_calls.hpp\"\nnamespace okb = {3};\n",
-                                      q.package, q.stem, includes, space);
-        out.files.push_back({ std::format("src/{}.cpp", q.stem), here + both + layouts() + together(variables_text) + together(o.program) });
+        std::vector<std::string> modules;
+        for (const auto& u : q.asked->units) if (!std::ranges::contains(modules, u.module)) modules.push_back(u.module);
+        for (const auto& m : modules) imports += std::format("import {};\n", m);
+        const auto opened = std::format("#define OKB_IMAGE \"lib{}-c.okso\"\n#define OKB_PACKAGE \"{}\"\n", q.stem, q.package);
+        const auto known = std::format("#include \"okb_c.h\"\n\n{}\n#include \"{}_calls.hpp\"\n", includes, space), alias = std::format("namespace okb = {};\n", space);
+        const auto passed_on = [&](const std::string& module) { return layouts(module) + together(variables_text[module]) + together(program[module]); };
+        out.files.push_back({ std::format("src/{}.cpp", q.stem), std::format("// Generated by openkal-interface: what {} of {} declare, passed on to its image.\n", includes.empty() ? "the modules" : "the headers", q.package)
+                                                                     + opened + known + imports + alias + classes_at_the_boundary() + exceptions_told() + passed_on("") });
+        out.sources.push_back(std::format("src/{}.cpp", q.stem));
+        // What a module declares is defined in it.
+        for (const auto& m : modules) {
+            const auto text = passed_on(m);
+            if (text.empty()) continue;
+            auto name = m;
+            std::ranges::replace(name, '.', '_');
+            const auto sees = known_to(m);
+            const bool widths = std::ranges::any_of(std::array{ "okb_long", "okb_ulong", "okb_wchar" }, [&](const auto* w) { return text.contains(w); });
+            out.files.push_back({ std::format("src/{}_{}.cpp", q.stem, name), std::format("// Generated by openkal-interface: what the module {} of {} declares, passed on to its image.\nmodule;\n#define OKB_PART\n", m, q.package)
+                                                                                  + (widths ? std::string(width_names()) : "") + opened + known + std::format("module {};\n", m) + alias + classes_at_the_boundary(&sees) + text });
+            out.sources.push_back(out.files.back().name);
+        }
         out.files.push_back({ std::format("src/{}_calls.hpp", space), calls() });
         out.files.push_back({ "src/okb_c.h", std::string(support_c()) });
-        out.sources.push_back(std::format("src/{}.cpp", q.stem));
-        out.library.push_back({ std::format("{}.cpp", q.stem), std::format("// Generated by openkal-interface: the functions of {0} as a program of another C++ library calls them.\n#define OKB_LIBRARY\n{1}\n#include \"{2}_calls.hpp\"\nnamespace okb = {2};\n{3}{4}", q.package, includes, space, both, together(o.library)) });
+        out.library.push_back({ std::format("{}.cpp", q.stem), std::format("// Generated by openkal-interface: the functions of {} as a program of another C++ library calls them.\n#define OKB_LIBRARY\n{}\n#include \"{}_calls.hpp\"\n", q.package, includes, space)
+                                                                   + imports + alias + classes_at_the_boundary() + exceptions_told() + together(library) });
         out.library.push_back({ std::format("{}_calls.hpp", space), calls() });
         out.library.push_back({ space + ".hpp", named_for_library(support_class()) });
     }

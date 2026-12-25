@@ -31,6 +31,7 @@ struct written_file { std::string name, text; };
 struct product {
     std::vector<written_file> files;        // under the directory of the interface
     std::vector<std::string> sources;       // of them, what a program compiles
+    std::vector<std::string> modules;       // and the units of modules among them, each after those it imports
     std::vector<written_file> library;      // what becomes the library's side
     std::vector<absence> missing;
 };

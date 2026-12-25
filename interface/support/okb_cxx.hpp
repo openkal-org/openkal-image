@@ -80,6 +80,15 @@ struct call {
 };
 using function = void (OKB_CALL*)(void* const* at, call* c);
 
+// A FUNCTION THE OTHER SIDE CALLS is `there<f>::at', f being one of this side that does not throw. For
+// Windows GCC writes nothing by which a function of another convention is unwound, and refuses one with a
+// handler in it; so such a function holds nothing but a call, of one that is not made a part of it.
+#define OKB_APART __attribute__((noinline))
+template <auto F> struct there;
+template <class R, class... A, R (*F)(A...) noexcept> struct there<F> {
+    static R OKB_CALL at(A... a) { return F(a...); }
+};
+
 // The exception being handled, told to the caller; and what a caller is told, thrown.
 void report(call* c) noexcept;
 [[noreturn]] void raise(const failure& f);
@@ -142,12 +151,12 @@ template <class C> struct form<std::basic_string<C>, std::enable_if_t<std::is_sa
 };
 
 template <> struct form<std::filesystem::path> {
-    using portable = text;                                           // in UTF-8
+    using portable = text;                                           // in UTF-8, its parts apart by `/'
     struct packed {
         std::string held;
         portable value;
         packed(const std::filesystem::path& p) {
-            const auto u = p.u8string();
+            const auto u = p.generic_u8string();
             held.assign(reinterpret_cast<const char*>(u.data()), u.size());
             value = { held.data(), held.size() };
         }
@@ -367,9 +376,9 @@ struct borrowed {
     void operator()(const volatile void*) const { from->drop(owner); }
 };
 template <class Owner> struct lends {
-    static void* OKB_CALL copy(const void* owner) { return new Owner(*static_cast<const Owner*>(owner)); }
-    static void OKB_CALL drop(void* owner) { delete static_cast<Owner*>(owner); }
-    static constexpr lender value{ copy, drop };
+    OKB_APART static void* copy(const void* owner) noexcept { return new Owner(*static_cast<const Owner*>(owner)); }
+    OKB_APART static void drop(void* owner) noexcept { delete static_cast<Owner*>(owner); }
+    static constexpr lender value{ there<copy>::at, there<drop>::at };
 };
 struct shared { const void* at; const void* owner; const lender* from; const void* own; };
 template <class T> struct form<std::shared_ptr<T>, std::enable_if_t<!std::is_array_v<T>>> {
@@ -400,7 +409,7 @@ struct callable { const void* owner; const lender* from; function run; const voi
 template <class R, class... P> struct form<std::function<R(P...)>> {
     using owner = std::function<R(P...)>;
     using portable = callable;
-    static void OKB_CALL serves(void* const* at, call* c) {
+    OKB_APART static void serves(void* const* at, call* c) noexcept {
         serve(at, c, [](const void* f, P... p) -> R { return (*static_cast<const owner*>(f))(static_cast<P&&>(p)...); });
     }
     struct called {
@@ -416,7 +425,7 @@ template <class R, class... P> struct form<std::function<R(P...)>> {
         packed(const owner& f) {
             if (!f) return;
             const auto* back = f.template target<called>();
-            value = { &f, &lends<owner>::value, &form::serves, back ? back->lent->owner : nullptr };
+            value = { &f, &lends<owner>::value, &there<serves>::at, back ? back->lent->owner : nullptr };
         }
     };
     static owner taken(const portable& p) {
@@ -497,13 +506,13 @@ inline void give_state(std::ios& s, const stream_state& state) {
 
 struct stream_calls {
     static std::streambuf& in(void* s) { return *static_cast<std::ios*>(s)->rdbuf(); }
-    static int64_t OKB_CALL write(void* s, const char* from, int64_t size) noexcept {
+    OKB_APART static int64_t write(void* s, const char* from, int64_t size) noexcept {
         try { return in(s).sputn(from, static_cast<std::streamsize>(size)); } catch (...) { return -1; }
     }
-    static int64_t OKB_CALL read(void* s, char* into, int64_t size) noexcept {
+    OKB_APART static int64_t read(void* s, char* into, int64_t size) noexcept {
         try { return in(s).sgetn(into, static_cast<std::streamsize>(size)); } catch (...) { return -1; }
     }
-    static int32_t OKB_CALL one(void* s, int32_t way) noexcept {
+    OKB_APART static int32_t one(void* s, int32_t way) noexcept {
         using T = std::char_traits<char>;
         try {
             if (way == 3) return in(s).pubsync();
@@ -511,12 +520,12 @@ struct stream_calls {
             return T::eq_int_type(c, T::eof()) ? -1 : static_cast<unsigned char>(T::to_char_type(c));
         } catch (...) { return -1; }
     }
-    static int64_t OKB_CALL seek(void* s, int64_t by, int32_t from, int32_t which) noexcept {
+    OKB_APART static int64_t seek(void* s, int64_t by, int32_t from, int32_t which) noexcept {
         const auto w = (which & 1 ? std::ios::in : std::ios::openmode()) | (which & 2 ? std::ios::out : std::ios::openmode());
         try { return static_cast<int64_t>(std::streamoff(in(s).pubseekoff(static_cast<std::streamoff>(by), from == 0 ? std::ios::beg : from == 1 ? std::ios::cur : std::ios::end, w))); }
         catch (...) { return -1; }
     }
-    static constexpr stream_ways value{ write, read, one, seek };
+    static constexpr stream_ways value{ there<write>::at, there<read>::at, there<one>::at, there<seek>::at };
 };
 class relayed : public std::streambuf {
 public:
@@ -593,10 +602,10 @@ template <class P> struct given<P, way::changed> {
     using T = bare<P>;
     typename form<T>::packed held;
     changing form_of;
-    static void OKB_CALL receive(call* c, void* into, const void* value) noexcept {
+    OKB_APART static void receive(call* c, void* into, const void* value) noexcept {
         try { *static_cast<T*>(into) = form<T>::taken(*static_cast<const typename form<T>::portable*>(value)); } catch (...) { report(c); }
     }
-    given(P&& x) : held(x), form_of{ &held.value, receive, std::addressof(x) } {}
+    given(P&& x) : held(x), form_of{ &held.value, there<receive>::at, std::addressof(x) } {}
     void* at() { return &form_of; }
     void over() {}
 };
@@ -755,12 +764,12 @@ template <class H, class... P> struct all_got<H, P...> {
 
 struct frame : call { std::exception_ptr failed; };
 
-inline void OKB_CALL failed(call* c, const failure* f) noexcept {
+OKB_APART inline void failed(call* c, const failure* f) noexcept {
     try { raise(*f); } catch (...) { static_cast<frame*>(c)->failed = std::current_exception(); }
 }
 
 // A result in its form is made by the caller where the caller has its place.
-template <class T> void OKB_CALL received(call* c, void* into, const void* value) noexcept {
+template <class T> OKB_APART void received(call* c, void* into, const void* value) noexcept {
     try { static_cast<std::optional<T>*>(into)->emplace(form<T>::taken(*static_cast<const typename form<T>::portable*>(value))); } catch (...) { report(c); }
 }
 
@@ -781,7 +790,7 @@ struct entered { entered() {} };
 template <class... P> struct passage {
     all_given<P...> args;
     void* at[sizeof...(P) + 1] = {};
-    frame c{ { nullptr, failed }, nullptr };
+    frame c{ { nullptr, there<failed>::at }, nullptr };
     passage(P&&... a) : args(static_cast<P&&>(a)...) { args.list(at + 1); }
     void run(function f, void* result = nullptr) {
         at[0] = result;
@@ -819,7 +828,7 @@ template <class R, class... P> R ask(function f, std::remove_reference_t<P>&... 
 #endif
     } else if constexpr (has_form<T>) {
         std::optional<T> value;
-        p.c.receive = received<T>;
+        p.c.receive = there<received<T>>::at;
         p.run(f, &value);
         return std::move(*value);
     } else if constexpr (is_built<T>) {
@@ -879,7 +888,7 @@ template <class F> void serve(void* const* at, call* c, F&& f) noexcept {
 
 inline bool named(const char* a, const char* b) { return std::strcmp(a, b) == 0; }
 
-inline void OKB_CALL release_token(void* token) { delete static_cast<std::exception_ptr*>(token); }
+OKB_APART inline void release_token(void* token) noexcept { delete static_cast<std::exception_ptr*>(token); }
 
 // An exception that has no class both sides know.
 class unknown : public std::exception {
@@ -1022,7 +1031,7 @@ inline void report(call* c) noexcept {
     try { throw; } catch (const carried& e) { f.token = e.token.get(); } catch (...) {}
 #else
     f.token = new std::exception_ptr(std::current_exception());
-    f.release = release_token;
+    f.release = there<release_token>::at;
 #endif
     if (!tell_own(c, f)) report_standard(c, f);
 }
@@ -1055,6 +1064,7 @@ struct entry {
     operator function() { return reinterpret_cast<function>(okb_at(&kept, name)); }
 };
 
+#if !defined(OKB_PART)                 // one of several sources has these
 void* allocate(std::size_t size) {
     static entry e{ "okb_own_allocate" };
     uint64_t so_many = size;
@@ -1080,6 +1090,7 @@ object& object::operator=(const object& other) {
 }
 object::~object() { okb_kind->drop(okb_at); }
 const char* object::okb_what() const noexcept { return okb_kind->what(okb_at); }
+#endif
 
 // The object that a constructor of an exception's class has the library make.
 template <class E, class... P> object ask_object(function f, std::remove_reference_t<P>&... a) {
