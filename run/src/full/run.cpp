@@ -643,10 +643,12 @@ bool find_on_path(const char* name, found_image& f) {
     return false;
 }
 
-// A group's image, or an archive's member.
+// A group's image, one a program of this system carries, or an archive's member.
 bool find_in_memory(search& s, const okrun_image* images, unsigned long count, okb& a, const char* name, found_image& f) {
-    for (unsigned long i = 0; i < count; ++i)
-        if (same(images[i].name, name)) { f.bytes = images[i].bytes; f.size = images[i].size; return true; }
+    const okrun_image* found = nullptr;
+    if constexpr (kNative) found = native_image(name);
+    for (unsigned long i = 0; i < count && !found; ++i) if (same(images[i].name, name)) found = &images[i];
+    if (found) { f.bytes = found->bytes; f.size = found->size; return true; }
     if (a.bytes && (f.bytes = archive_image(s, a, name, f.size))) f.in = &a;
     return f.bytes != nullptr;
 }
@@ -1739,12 +1741,10 @@ int enter(search& s, const void* bytes, unsigned long long size, const char* nam
     profile_phase("initialised");
     const int status = reinterpret_cast<image_main>(entry)();
     profile_phase("main");
-    // What the program left open ends with it, the last started first.
-    okld_finalise_all(&call_image, nullptr);
-    // The program ends with the image's tasks alone (0.7.1, src/waits.cpp).
-    stop_watching();
-    profile_finish();
-    kal_exit(status);
+    // What the program left open ends with it, the last started first; and the
+    // program with the image's tasks alone (0.7.1, src/waits.cpp).
+    oki_exit(status);
+    return -1;
 }
 
 // The directory of the program: of the image that was run, or of the program of
@@ -2398,6 +2398,7 @@ bool find_opened(search& s, const char* name, found_image& f, char* why, unsigne
 okld_module* open_image(const char* name, const void* bytes, unsigned long long size, const okrun_options* options,
                         unsigned flags, char* why, unsigned long long cap) {
     const exclusive only;
+    if constexpr (kNative) if (!native_ready(why, cap)) return nullptr;
     if (!bytes && !has_separator(name)) {
         if (okld_module* held = okld_hold_named(name)) return opened(held, flags);
         if (flags & OKI_HELD) { text(why, cap) << "the process holds no image " << name; return nullptr; }

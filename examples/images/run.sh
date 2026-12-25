@@ -39,7 +39,10 @@ has "and what was linked with the first runs with it" "answers 2"
 # One opening at a time.
 plug="$dir/a/libplug.okso"
 says "$dir/opens.oke" "$plug" plug_calls_own end
-has "every image ends before the program does, the last started first" "ending" "plug a: ended, the store is there" "store: ended" "every image has ended"
+has "every image ends before the program does, the last started first" "ending" "plug a: ended, the store is there" "store: ended"
+! grep -q "GOES ON" "$work/said" || fail "the program went on after its end"
+"$okrun" "$dir/opens.oke" "$plug" plug_calls_own end > /dev/null && r=0 || r=$?
+[ "$r" -eq 4 ] || fail "the program ended with $r"
 says "$dir/opens.oke" "$plug" plug_calls_own twice
 has "a file opened twice is one image" "the same image" "still answers 2"
 says "$dir/opens.oke" "$plug" plug_calls_own often

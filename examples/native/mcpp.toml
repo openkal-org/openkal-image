@@ -1,0 +1,26 @@
+# A program of this system that uses images (docs/native.md). Its tests are such programs: each
+# carries the two images `image/' makes and is composed as an engine composes one
+# (tests/program.h). CI builds the images once for each architecture and runs the tests on every
+# system, from `images/' here.
+[package]
+name    = "okrun-native"
+version = "0.1.0"
+
+[targets.okrun-native]
+kind = "lib"
+
+[dependencies]
+openkal     = "^0.27.5"
+openkal-run = { path = "../../run", features = ["native"] }
+
+[dev-dependencies]
+mcpplibs.mtest = "0.5.2"
+
+[build]
+sources = []
+
+# GCC on PE emits a template's static member in each object that uses it, which GNU ld refuses.
+[profile.gnu-odr]
+opt     = 0
+debug   = true
+ldflags = ["-Wl,--allow-multiple-definition"]

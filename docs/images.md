@@ -10,7 +10,7 @@ it. Since 0.10.0 it offers what it knows to the images themselves, as the names 
 | `oki_open`, `oki_open_bytes` | opens an image from a file, an okb or memory, and holds it | `dlopen` |
 | `oki_start` | runs the initialisers of an image opened with `OKI_STOPPED` | |
 | `oki_hold`, `oki_close` | one holder more, one fewer | `dlclose` |
-| `oki_end` | runs the finalisers of every image, before the program ends | `exit` |
+| `oki_exit` | ends the program: its images, the last started first, then the process | `exit` |
 | `oki_symbol`, `oki_find`, `oki_needed` | a name an image exports; one of it or of what it needs | `dlsym` |
 | `oki_containing`, `oki_name`, `oki_base` | the image an address lies in | `dladdr` |
 | `oki_each` | every image, with its program headers | `dl_iterate_phdr`, an unwinder |
@@ -66,17 +66,33 @@ meaning keeps it. [The ledger](abi.md) states how the nodes of a library are mad
 
 ## How long an image stays
 
-Everything that will still use an image holds it: whoever opened it, each image that needs it, and whatever
-else said so with `oki_hold` --- a run-time for a task the image started and for an exception it threw, a
-library of plugins for an object the image made. The last to let go ends it: its finalisers run, it leaves the
+Everything that will still use an image holds it: whoever opened it, each image that needs it, a task
+(`kal_task_start`) until it has returned from the function of the image it was started with, and whatever
+else said so with `oki_hold` --- a run-time for an exception the image threw, a library of plugins for an
+object it made. The last to let go ends it: its finalisers run, it leaves the
 process, and what it needed loses a holder. An image that is still held does not end because another that
 needs it did.
 
 While `oki_each` runs, an image given to it stays in memory, whoever closes it; it is taken down when the
 walk ends. Finalisers may open and close images, and the walk's own function may close the last hold.
 
-`oki_end` runs the finalisers of the images still there, the last started first, and leaves them in place.
-`okrun` does the same when the program returns.
+## The end of the program
+
+`oki_exit` ends the program as whoever holds the process ends one, and `okrun` does the same when the program
+returns. The images still there end where they lie: the finalisers of each run, the last started first. In a
+[program of the system](native.md) it is that program's own exit, and the images end among what it does.
+`kal_exit` ends the process at once.
+
+An image that holds a run-time is told by two names it exports, each a function without arguments:
+
+| Name | When | What it does |
+|---|---|---|
+| `okrt_thread_end` | a task that uses the images ends, or the program does, on the task that ends it | destroys the task's thread-local objects and releases what the run-time keeps for it; a task it does not know is no error |
+| `okrt_end` | the program ends, before the finalisers | runs what was registered to run then, the last first, whichever image registered it |
+
+What a run-time keeps of its own, text that was written and not yet handed on, it lets go in its own finaliser: the
+images that need it end before it does. A run-time calls `okrt_thread_end` itself at the end of the tasks it starts. `okrun` and `openkal-run` call it for
+the others: the first task of a program, and the threads of a program of the system.
 
 ## Tasks
 

@@ -71,9 +71,8 @@ EXPORT int ok_main(void) {
     }
     if (same(how, "end")) {
         line("ending");
-        oki_end();
-        line("every image has ended");
-        kal_exit(0);
+        oki_exit(4);
+        line("THE PROGRAM GOES ON");
     }
     return 0;
 }

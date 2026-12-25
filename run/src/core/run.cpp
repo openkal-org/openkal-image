@@ -103,8 +103,10 @@ const void* archive_image(search& s, const char* name, unsigned long long& size)
 
 const void* find_needed(const char* name, okld_size* size, void* ctx) {
     auto& s = *static_cast<search*>(ctx);
-    for (unsigned long i = 0; i < s.image_count; ++i)
-        if (same(s.images[i].name, name)) { *size = s.images[i].size; return s.images[i].bytes; }
+    const okrun_image* found = nullptr;
+    if constexpr (kNative) found = native_image(name);
+    for (unsigned long i = 0; i < s.image_count && !found; ++i) if (same(s.images[i].name, name)) found = &s.images[i];
+    if (found) { *size = found->size; return found->bytes; }
     if (s.archive) {
         unsigned long long n = 0;
         if (const void* p = archive_image(s, name, n)) { *size = n; return p; }
@@ -191,9 +193,8 @@ int enter(search& s, const void* bytes, unsigned long long size, const char* nam
     okrun_fp_enter();
     okld_initialise(m, &call_image, nullptr);
     const int status = reinterpret_cast<image_main>(entry)();
-    okld_finalise_all(&call_image, nullptr);
-    stop_watching();
-    kal_exit(status);
+    oki_exit(status);
+    return -1;
 }
 
 int run_archive(search& s, const char* entry, const char* name, int argc, const char* const* argv,
@@ -310,6 +311,7 @@ extern "C" int okrun_run_images(const okrun_image* images, unsigned long count, 
 okld_module* okrun::open_image(const char* name, const void* bytes, unsigned long long size, const okrun_options* options,
                                unsigned flags, char* why, unsigned long long cap) {
     const exclusive only;
+    if constexpr (kNative) if (!native_ready(why, cap)) return nullptr;
     search& s = g_search;
     if (options) s.options = options;
     s.refusal[0] = 0;

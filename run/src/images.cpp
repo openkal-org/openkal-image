@@ -60,6 +60,22 @@ void call_image(void* fn, void*) {
     okrun_fp_leave(state);
 }
 
+// The run-times are told by a name each exports (oki.h); one that has none is no
+// run-time, or one of before.
+void tell_run_times(const char* name) {
+    okld_each([](const oki_entry* e, void* told) {
+        if (void* fn = okld_symbol(module_of(e->image), static_cast<const char*>(told))) call_image(fn, nullptr);
+        return 0;
+    }, const_cast<char*>(name));
+}
+
+void end_images() {
+    const exclusive only;
+    tell_run_times("okrt_thread_end");
+    tell_run_times("okrt_end");
+    okld_finalise_all(&call_image, nullptr);
+}
+
 okld_module* opened(okld_module* m, unsigned flags) {
     if (flags & OKI_GLOBAL) okld_offer(m);
     if (!(flags & OKI_STOPPED)) okld_initialise(m, &call_image, nullptr);
@@ -104,9 +120,13 @@ extern "C" void oki_close(oki_image* image) {
     const exclusive only;
     okld_release(module_of(image), &call_image, nullptr);
 }
-extern "C" void oki_end(void) {
-    const exclusive only;
-    okld_finalise_all(&call_image, nullptr);
+extern "C" void oki_exit(int status) {
+    // A program of this system ends itself, and its images with it (native.cpp).
+    if constexpr (kNative) if (!state().started) native_exit(status);
+    end_images();
+    stop_watching();
+    profile_finish();
+    kal_exit(status);
 }
 extern "C" void* oki_symbol(oki_image* image, const char* name) {
     okld_module* m = or_program(image);

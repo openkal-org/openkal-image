@@ -6,6 +6,7 @@
 // OKRUN_HAS_<INTERFACE> and OKRUN_COMPILED_INTERFACES (build.mcpp, 0.6).
 #include "provided.inc"
 struct okrun_options;   // okrun.h
+struct okrun_image;
 struct okld_info;       // okld.h
 struct okld_module;
 
@@ -53,6 +54,11 @@ struct exclusive {
 };
 // Enters an initialiser or a finaliser of an image (okld_initialise's `call').
 void call_image(void* fn, void*);
+// Tells each run-time among the images: `okrt_thread_end', `okrt_end' (oki.h).
+void tell_run_times(const char* name);
+// The images end where they lie: the calling task, the program, then each image,
+// the last started first. A second call finds nothing left to do.
+void end_images();
 // An image found by its name, or in `bytes' where they are given, held once
 // more or loaded, and what `flags' ask of it done (OKI_*); null, with the reason
 // in `why'. `options': null for those the process runs its images by. Each
@@ -64,6 +70,21 @@ okld_module* opened(okld_module* m, unsigned flags);
 // The loader's operations as an image is given them: all, and one by its name.
 const binding* operations(unsigned long& count);
 void* operation(const char* name);
+
+// --- a program of this system that uses images (0.10, the feature `native', src/native/) ---
+#if defined(MCPP_FEATURE_NATIVE)
+inline constexpr bool kNative = true;
+#else
+inline constexpr bool kNative = false;
+#endif
+// What the process has to have before an image of it is started; false with the reason.
+bool native_ready(char* why, unsigned long long cap);
+// The calling thread uses an image: its end will be told to the run-times.
+void native_call();
+// The program's own exit, which ends the images; returns where it is under way already.
+void native_exit(int status);
+// An image the program carries, by its name; null where it carries none.
+const okrun_image* native_image(const char* name);
 
 inline void say(char* why, unsigned long long cap, const char* s) {
     unsigned long long i = 0;

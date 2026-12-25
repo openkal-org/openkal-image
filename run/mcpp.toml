@@ -23,6 +23,13 @@ kind = "lib"
 openkal = "^0.27.5"
 openkal-ld = { path = "../ld" }
 
+# A PROGRAM OF THIS SYSTEM THAT USES IMAGES (0.10, docs/native.md): the run-times of its images are
+# told of the end of its threads, and the images end with the program. It asks two things of the
+# program's own C library --- a thread's end, `atexit' --- which a program that runs an image, the
+# runner, does not need.
+[features]
+native = { sources = ["src/native/*.cpp"], description = "for a program of this system that uses images: its threads and its end are told to them" }
+
 [defaults."mcpp:kernel-abi=openkal"]
 linux   = "openkal-linux@^0.28.9"
 macos   = "openkal-macos@^0.25.5"
@@ -47,6 +54,7 @@ flags = [
   { glob = "src/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti"] },
   { glob = "src/full/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti"] },
   { glob = "src/core/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti"] },
+  { glob = "src/native/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti"] },
 ]
 
 # THE ROLE `okrun --prepare' STARTS THIS PROGRAM IN (0.9.1): openkal-linux has one, the helper a

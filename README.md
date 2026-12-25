@@ -10,7 +10,7 @@ okrun app.oke arguments...        # runs an image, or an okb: images of several 
 | Package | What it is |
 |---|---|
 | `openkal-tools` | `okrun`, which runs an image; `okld`, which checks, marks, signs and bundles one; `okprof`, which measures one |
-| `openkal-run` | `libokrun`, the runner as a library |
+| `openkal-run` | `libokrun`, the runner as a library, for a program that runs images or [uses them](docs/native.md) |
 | `openkal-ld` | `libokld`, the format: a reader, a checker, a signer and a loader, freestanding |
 | `openkal-bind` | a build plugin: a library in an image, called from a program of any system ([docs](docs/bind.md)) |
 
@@ -38,6 +38,7 @@ sudo okrun --prepare
 ```
 
 [Design notes](docs/design.md) | [the okb format](docs/okb.md) | [the images of a process](docs/images.md) |
+[a program of the system that uses images](docs/native.md) |
 [interfaces that outlive a build](docs/abi.md) | [names](docs/names.md) | [debugging](docs/debugging.md) |
 [snapshots](docs/snapshot.md) |
 [the format itself](https://github.com/openkal-org/openkal/blob/main/SPEC.md) (SPEC clause 12). Apache-2.0.

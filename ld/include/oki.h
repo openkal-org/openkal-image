@@ -70,9 +70,30 @@ void oki_hold(struct oki_image* image);
 /* One holder fewer. The last one ends the image: its finalisers run, it leaves
  * the process, and what it needed loses a holder. */
 void oki_close(struct oki_image* image);
-/* Runs the finalisers of every image that was started, the last started first,
- * and leaves each where it is: what precedes the end of the program. */
-void oki_end(void);
+
+/* --- the end of the program ---------------------------------------------------- */
+
+/* Ends the program as whoever holds the process ends one: what a run-time's
+ * `exit' asks for (`kal_exit' ends it at once). Where the runner entered the
+ * program, the images end and then the process. In a program of the system this
+ * is that program's own exit, and the images end among what it has to do. Does
+ * not return.
+ *
+ * THE IMAGES END where they lie: the finalisers of each that was started run,
+ * the last started first. AN IMAGE THAT HOLDS A RUN-TIME is told before that, by
+ * two names it exports, each a function without arguments and without a result:
+ *
+ *   okrt_thread_end   the calling task will use no image again: its thread-local
+ *                     objects are destroyed, its state is released. A program of
+ *                     the system calls the functions of its images from threads
+ *                     the run-time did not start and cannot see the end of; a task
+ *                     the run-time knows nothing of is no error;
+ *   okrt_end          the program ends: what was registered to run then runs, the
+ *                     last registered first, whichever image registered it. Once.
+ *
+ * What a run-time keeps of its own --- text that was written and not yet handed on
+ * --- it lets go in its own finaliser, after those of the images that need it. */
+void oki_exit(int status);
 
 /* --- names and addresses -------------------------------------------------------
  *

@@ -157,6 +157,8 @@ jobs:
             cp "out/$arch/hello.oke" "out/$arch/signed.oke"
             # One process and its images (0.10.0, docs/images.md).
             CPATH="${spec%/openkal/process.h}" bash examples/images/build.sh "$arch" "out/$arch/images"
+            # The images a program of each system uses (0.10.0, docs/native.md).
+            CPATH="${spec%/openkal/process.h}" bash examples/native/image/build.sh "$arch" "out/$arch/native"
             # The library examples/bind binds for a program of each system.
             bash examples/build-image.sh "$arch" "out/$arch/libmathlib.okso" examples/bind/mathlib/image/mathlib.c
             # 8 MiB of the file's bytes, and a sleep: what stays resident once it is loaded.
@@ -736,6 +738,13 @@ jobs:
           if "$host" archive staged/bad.zip needed.oke 2> crc.txt; then echo "::error::a changed member ran"; exit 1; fi
           grep -q "CRC-32" crc.txt
           echo "  ok  an okb and a group of images run from memory; a library's exports are called from here"
+      # THE PROCESS STAYS THE PROGRAM'S (0.10.0, docs/native.md): programs of this
+      # system that carry two images, their threads and their end.
+      - name: A program of this system that uses images (0.10.0)
+        run: |
+          mkdir -p examples/native/images
+          cp out/${{ matrix.arch }}/native/*.okso examples/native/images/
+          (cd examples/native && mcpp test)
       - name: The binding openkal-bind generates
         run: |
           for a in x86_64 aarch64; do mkdir -p "examples/bind/mathlib/lib/$a"; cp "out/$a/libmathlib.okso" "examples/bind/mathlib/lib/$a/"; done

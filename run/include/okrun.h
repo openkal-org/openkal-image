@@ -122,6 +122,36 @@ void  okrun_close(struct okrun_library* library);
 unsigned long long okrun_call_enter(void);
 void okrun_call_leave(unsigned long long state);
 
+/* --- a program of this system that uses images (0.10, the feature `native') --
+ *
+ * A PROGRAM THAT IS NOT AN IMAGE and calls the functions of some: a library
+ * published as one, used by a program of Linux, macOS or Windows
+ * (docs/native.md). With the feature `native' of this package its threads and
+ * its end are told to the images:
+ *
+ *   - a thread that has called an image (`okrun_call_enter') ends in the
+ *     images' run-time as well (`okrt_thread_end', oki.h);
+ *   - the images end where the program does (`exit', a return from main), after
+ *     every object of the program's that was made later than the first of them
+ *     was opened: their objects are destroyed, their streams flushed;
+ *   - an image that calls its `exit' ends the program as the program's own does.
+ *
+ * WHOEVER COMPOSES THE PROGRAM DEFINES TWO NAMES IN IT, facts of the link and
+ * not arranged as it runs, so that an object of the program made before main may
+ * use an image already:
+ *
+ *   okrun_program_images    the images the program carries, which are found by
+ *                           their names before any file; of none, where they are
+ *                           beside it;
+ *   openkal_process_lent    (openkal/process.h) 1 where openkal is in the
+ *                           program for its images alone: the process stays as the
+ *                           program arranged it (openkal clause 10.2). */
+struct okrun_carried {
+    const struct okrun_image* images;
+    unsigned long             count;
+};
+extern const struct okrun_carried okrun_program_images;
+
 /* --- a measurement (0.2) --------------------------------------------------- */
 
 /* What the next image run is measured for, as OKRUN_PROF would say it: any of

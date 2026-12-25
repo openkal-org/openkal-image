@@ -1,0 +1,60 @@
+# A program of the system that uses images
+
+A program of Linux, macOS or Windows calls a library published as an image through a
+[binding](bind.md), and carries the runner as a library (`openkal-run`). The process is the program's and
+not the runner's. With the feature `native` of `openkal-run` (0.10.0) it stays so, and the images take part in
+its threads and in its end:
+
+```toml
+[dependencies]
+openkal-run = { version = "0.10.0", features = ["native"] }
+```
+
+The feature refers to two things of the program's own C library: the end of a thread and `atexit`. `okrun`, a
+program that runs an image, does not have it.
+
+## What the program states
+
+Whoever composes the program defines two names in it. They are facts of the link and nothing is arranged as
+the program runs, so an object made before `main` may use an image already.
+
+```cpp
+#include <okrun.h>
+#include <openkal/process.h>
+
+static const okrun_image images[] = { { "libsums.okso", sums, sizeof sums } };
+extern "C" const okrun_carried okrun_program_images = { images, 1 };
+extern "C" const int openkal_process_lent = 1;
+```
+
+| Name | What it states |
+|---|---|
+| `okrun_program_images` | the images the program carries in its own bytes; of none where they lie beside it. They are found by their names, by `okrun_open_library` and by the images that need them, before any file |
+| `openkal_process_lent` | the process is the program's: openkal is in the program for its images alone (openkal, clause 10.2). A program that is itself written above openkal does not define it, and its process is arranged as before |
+
+## What holds then
+
+| Of the program | With images |
+|---|---|
+| how signals and faults are treated | stays; an image that writes where nobody reads any more has the error, and no signal reaches the program |
+| the directory, the named values | an image finds a name where the program works when it asks, and a named value as it is then |
+| threads | any thread calls an image. A run-time keeps a record of each that has, and is told when the thread ends, after the thread-local objects of the program that may use the images have gone |
+| `exit`, a return from `main` | the images end among what the program does then: after every object made later than the first of them was opened, before those made earlier. Their static objects are destroyed and what they wrote is written out |
+| `exit` called in an image | is the program's own |
+| `_exit`, `abort`, `std::quick_exit` | end the process at once, without the images |
+
+`okrun_call_enter` and `okrun_call_leave` stand around each call, as a binding writes them: they mark the thread
+and establish the image's floating-point state (SPEC 12.2). An image's run-time takes part by
+[two names](images.md#the-end-of-the-program) it exports.
+
+## What the two sides do not share
+
+An image has a C library of its own. As between two libraries of Windows that each carry one:
+
+- a file descriptor and a `FILE*` of one side mean nothing to the other;
+- memory is released by the side that allocated it;
+- both write to the same standard output, each through a buffer of its own: through a pipe the order is that of
+  the flushes;
+- an exception does not cross. A binding catches it on one side and throws it again on the other.
+
+[`examples/native`](../examples/native) is such a program: its tests are these statements, run on every system.
