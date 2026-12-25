@@ -101,3 +101,13 @@ inline constexpr char okrun_arch[] = "";
 inline unsigned long long okrun_fp_enter() { return 0; }
 inline void okrun_fp_leave(unsigned long long) {}
 #endif
+
+// A function of this program, entered in the image's convention. Where the two
+// conventions are one (every host but x86-64 Windows) this is a tail call.
+namespace okrun {
+template <auto F> struct in_convention;
+template <class R, class... A, R (*F)(A...)>
+struct in_convention<F> {
+    OKRUN_IMAGE_ABI static R call(A... a) { return F(a...); }
+};
+}  // namespace okrun

@@ -99,6 +99,8 @@ struct needs {
     std::string by;         // a name first declared by `openkal'
     std::string replaced;   // a replaced name among them, or empty
     std::string unknown;    // a name the ledger does not hold, or empty
+    release loader{ 0, 0, 0 };   // the okrun that first had every operation of the loader among them (oki.h)
+    std::string loader_by;       // one first in it, or empty
 };
 
 const std::map<std::string_view, const okrun_name*>& ledger() {
@@ -116,6 +118,12 @@ needs needs_of(const std::vector<unsigned char>& image) {
     needs out;
     okld_required_imports(image.data(), image.size(), [](const char* name, void* c) {
         auto& n = *static_cast<needs*>(c);
+        if (std::string_view(name).starts_with("oki_")) {
+            const auto* own = std::ranges::find(kLoaderNames, std::string_view(name), [](const loader_name& l) { return std::string_view(l.name); });
+            if (own == std::end(kLoaderNames)) { if (n.unknown.empty()) n.unknown = name; }
+            else if (own->okrun > n.loader) { n.loader = own->okrun; n.loader_by = name; }
+            return;
+        }
         const auto it = ledger().find(name);
         if (it == ledger().end()) {
             n.interfaces |= okld_interface_of(name);
@@ -139,10 +147,15 @@ std::string text(const release& v) { return std::format("{}.{}.{}", v.major, v.m
 std::optional<release> runner_for(const needs& n) {
     for (const auto& r : kRunners) {
         if (r.openkal < n.openkal) continue;
-        if (!n.replaced.empty() && r.okrun < kAdaptingRunner) return kAdaptingRunner;
-        return r.okrun;
+        return std::max({ r.okrun, n.loader, n.replaced.empty() ? release{ 0, 0, 0 } : kAdaptingRunner });
     }
     return std::nullopt;
+}
+
+// What made the version what it is: the name of the specification, and the
+// loader's where the image asks for one.
+std::string reasons(const needs& n) {
+    return n.by + (n.loader_by.empty() ? "" : (n.by.empty() ? "" : ", ") + n.loader_by);
 }
 
 // The names the images given with `--with' export.
@@ -858,9 +871,9 @@ int main(int argc, char** argv) {
         if (!n.unknown.empty()) {
             std::println(std::cerr, "okld: {}: {} is not in this okld's ledger, so the image states no openkal version; "
                          "note it with a later okld", args[1], n.unknown);
-        } else if (!n.by.empty()) {
+        } else if (!reasons(n).empty()) {
             const auto runner = runner_for(n);
-            std::println("{}: needs openkal {} ({}), {}{}", args[1], text(n.openkal), n.by,
+            std::println("{}: needs openkal {} ({}), {}{}", args[1], text(n.openkal), reasons(n),
                          runner ? "okrun " + text(*runner) + " or later" : std::string("an okrun later than this okld knows"),
                          n.replaced.empty() ? std::string() : std::format("; {} is a replaced name", n.replaced));
         }
@@ -910,12 +923,13 @@ int main(int argc, char** argv) {
                 std::println("openkal       {} ({} is not in this okld's ledger)",
                              stated > n.openkal ? text(stated) + " stated" : std::string("later than this okld knows"), n.unknown);
                 std::println("okrun         later than this okld knows");
-            } else if (n.by.empty()) {
+            } else if (reasons(n).empty()) {
                 std::println("openkal       none");
                 std::println("okrun         any");
             } else {
-                std::println("openkal       {} ({})", text(n.openkal), n.by);
-                std::println("okrun         {}{}", runner ? ">=" + text(*runner) : std::string("later than this okld knows"),
+                std::println("openkal       {}", n.by.empty() ? std::string("none") : std::format("{} ({})", text(n.openkal), n.by));
+                std::println("okrun         {}{}{}", runner ? ">=" + text(*runner) : std::string("later than this okld knows"),
+                             n.loader_by.empty() ? std::string() : std::format(" ({})", n.loader_by),
                              n.replaced.empty() ? std::string() : std::format(" ({} is a replaced name)", n.replaced));
             }
         }

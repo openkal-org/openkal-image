@@ -50,12 +50,15 @@ int okld_read(const void* bytes, okld_size size, struct okld_info* out, struct o
 /* The checks of clause 12.2 over an image's bytes, every one; returns how many
  * did not hold, calling `report' with each. A name the image imports is
  * acceptable when it begins with `kal_' and `known_kal' says it is one (null:
- * any `kal_' name), or when `exported_elsewhere' says another image exports it
- * (null: none does). */
+ * any `kal_' name), when it is one of the loader's own (oki.h), or when
+ * `exported_elsewhere' says another image exports it (null: none does). */
 typedef int  (*okld_name_test)(const char* name, void* ctx);
 typedef void (*okld_report)(const char* sentence, void* ctx);
 int okld_check(const void* bytes, okld_size size, okld_name_test known_kal,
                okld_name_test exported_elsewhere, okld_report report, void* ctx);
+/* The names a loader offers the images of its process (oki.h), `count' of them.
+ * Version 0.10. */
+const char* const* okld_loader_names(okld_size* count);
 
 /* What an image's placement holds (SPEC 12.4, type 3): each stored segment is
  * its file bytes with every relative relocation applied for the base, and no
@@ -270,11 +273,14 @@ struct okld_host {
     int       (*publish)(void* region, okld_size offset, okld_size size, void* ctx); /* kal_exec_publish_part */
     void      (*release)(void* region, okld_size bytes, void* ctx);           /* kal_exec_free */
     okld_size (*granularity)(void* ctx);                                      /* kal_exec_granularity */
-    /* The address a name is bound to, or null. Asked for every name the image
-     * imports, before any other image is searched. */
+    /* The address a name is bound to, or null: the implementation's names, and
+     * the loader's own (oki.h). Asked before any other image is searched, for
+     * every name the image imports but one of a version, which is of the image it
+     * was linked with. */
     void*     (*resolve)(const char* name, void* ctx);
-    /* The bytes of an image another needs (DT_NEEDED); null when there is
-     * none. `release_bytes' is given them back. */
+    /* The bytes of an image another needs (DT_NEEDED), asked where no image of
+     * the process goes by the name; null when there is none. `release_bytes' is
+     * given them back. */
     const void* (*find_needed)(const char* name, okld_size* size, void* ctx);
     void      (*release_bytes)(const void* bytes, okld_size size, void* ctx);
     /* Ordinary memory for the loader's own records (kal_alloc, kal_free). */
@@ -318,6 +324,14 @@ struct okld_host {
      * copy's, not a snapshot's); 0 spends no memory ahead of the program. A
      * runner sets it by the program's resource preference. Version 0.4. */
     int       prefetch;
+    /* What the image `find_needed' has just answered with is called --- the
+     * file's name --- while its bytes are held. Null, or null answered: the name
+     * it was needed by. Version 0.10. */
+    const char* (*needed_name)(const void* bytes, void* ctx);
+    /* Enters a function of an image, as `okld_initialise' is told to: for the
+     * finalisers of an image whose last holder is a load that fails. Version
+     * 0.10. */
+    void      (*call)(void* fn, void* ctx);
 };
 
 /* What `okld_host::map' is asked. Version 0.4. */
@@ -430,7 +444,14 @@ int okld_prepared(const void* prepared, okld_size size, struct okld_prepared_inf
  * Initialisers are not run: `okld_initialise' runs them, so that a caller can
  * do what it must between. The loader keeps no pointer into `bytes', nor into
  * the bytes `find_needed' gives it: each may be released once the call returns
- * (version 0.1.6; a runner releases the file it ran). */
+ * (version 0.1.6; a runner releases the file it ran).
+ *
+ * ONE IMAGE FOR ONE CONTENT (0.10): bytes the process holds already --- the same
+ * link identity, else the same bytes --- are that image, with one more holder.
+ * An image needed is found by its soname among those of the process first. A
+ * name of a version is bound to that version's definition, and an image that
+ * needs a version the one found lacks is refused. A loader whose tasks load at
+ * the same time lets one of them load at a time. */
 int  okld_load(const void* bytes, okld_size size, const char* name,
                const struct okld_host* host, struct okld_module** out, struct okld_why* why);
 /* okld_load, the image's data taken from a prepared copy (type 5) of it: at the
@@ -458,7 +479,12 @@ int okld_bound_imports(struct okld_module* m, int (*each)(void* slot, okld_u64 v
  * first, each once. `call' enters a function of the image in the image's
  * convention (the runner supplies it; see okrun). */
 void okld_initialise(struct okld_module* m, void (*call)(void* fn, void* ctx), void* ctx);
+/* The finalisers of the module, where nothing but the caller holds it, and of
+ * those it needs that nothing else holds. */
 void okld_finalise(struct okld_module* m, void (*call)(void* fn, void* ctx), void* ctx);
+/* The finalisers of every module that was started, the last started first: what
+ * precedes the end of the program. Version 0.10. */
+void okld_finalise_all(void (*call)(void* fn, void* ctx), void* ctx);
 
 void*        okld_symbol(struct okld_module* m, const char* name);  /* an exported name */
 void*        okld_entry(struct okld_module* m);
@@ -466,10 +492,43 @@ void*        okld_base(struct okld_module* m);
 const char*  okld_name(struct okld_module* m);
 void         okld_unload(struct okld_module* m);
 
-/* Every module loaded in this process, for `dl_iterate_phdr': its base, its
+/* --- the images of the process (0.10) ---------------------------------------- */
+
+/* A MODULE HAS HOLDERS: whoever loaded it, each module that needs it, and
+ * whatever took a hold. `okld_release' lets one go; the last ends the module ---
+ * its finalisers through `call' (null: not run, as `okld_unload'), then it leaves
+ * the process, then what it needed loses a holder. `okld_let_go' lets one go that
+ * is not the last, and otherwise answers zero with nothing done: it needs no
+ * exclusion, and what may end a module does, as a load does. */
+void okld_hold(struct okld_module* m);
+int  okld_let_go(struct okld_module* m);
+void okld_release(struct okld_module* m, void (*call)(void* fn, void* ctx), void* ctx);
+
+/* The program: the module a runner entered. Its names, and what it needs, are
+ * offered to every other; `okld_offer' offers another's. */
+void                okld_set_program(struct okld_module* m);
+struct okld_module* okld_program(void);
+void                okld_offer(struct okld_module* m);
+
+/* A module of the process, held once more, or null: by the soname, or the file's
+ * name, another would need it by; and by the content of a file. */
+struct okld_module* okld_hold_named(const char* name);
+struct okld_module* okld_hold_content(const void* bytes, okld_size size);
+
+/* An exported name of a module or of what it needs, nearest first; for null, of
+ * what is offered to every module. And what a module needs, from zero, in the
+ * order it states them; null past the last. */
+void*               okld_find(struct okld_module* m, const char* name);
+struct okld_module* okld_needed(struct okld_module* m, okld_size index);
+
+/* Every module loaded in this process, in the order they came: its base, its
  * program headers and their count, and its name. Stops when `each' returns
- * non-zero, and returns that. */
+ * non-zero, and returns that. A module given stays in memory until the call
+ * returns, whoever lets it go. `okld_each' gives the program first, as oki.h
+ * states it. */
 int okld_iterate(int (*each)(void* base, const void* phdr, okld_u32 phnum, const char* name, void* ctx), void* ctx);
+struct oki_entry;
+int okld_each(int (*each)(const struct oki_entry* entry, void* ctx), void* ctx);
 
 /* The module whose range holds an address, for `dladdr'. */
 struct okld_module* okld_containing(const void* address);

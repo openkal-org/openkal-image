@@ -37,6 +37,7 @@ system that lets no ordinary program use a namespace it makes, an administrator 
 sudo okrun --prepare
 ```
 
-[Design notes](docs/design.md) | [the okb format](docs/okb.md) | [names](docs/names.md) |
-[debugging](docs/debugging.md) | [snapshots](docs/snapshot.md) |
+[Design notes](docs/design.md) | [the okb format](docs/okb.md) | [the images of a process](docs/images.md) |
+[interfaces that outlive a build](docs/abi.md) | [names](docs/names.md) | [debugging](docs/debugging.md) |
+[snapshots](docs/snapshot.md) |
 [the format itself](https://github.com/openkal-org/openkal/blob/main/SPEC.md) (SPEC clause 12). Apache-2.0.

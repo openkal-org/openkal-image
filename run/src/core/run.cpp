@@ -6,6 +6,7 @@
 // interface is the full runner's; what needs a file answers that this runner reads none.
 #include <okrun.h>
 #include <okld.h>
+#include <oki.h>
 #include <openkal.h>
 
 #include "../image_abi.h"
@@ -55,9 +56,11 @@ struct search {
     unsigned long long json_size = 0;
     char arch_dir[64] = {};
     char refusal[256] = {};
-    okld_host host{};
 };
 search g_search;
+// One host for the images of the run and one for those it opens, which may be
+// unloaded; the images are looked for in the same places.
+okld_host g_program_host{}, g_opened_host{};
 
 // A member of the archive: stored, its bytes in place; compressed, expanded into memory the run
 // keeps (the loader keeps no pointer into the bytes, but the run never returns to free them).
@@ -143,12 +146,22 @@ bool admit(const void* bytes, unsigned long long size, const char* name, const o
     return true;
 }
 
-using image_function = void (OKRUN_IMAGE_ABI*)(void);
 using image_main = int (OKRUN_IMAGE_ABI*)(void);
-void call_image(void* fn, void*) {
-    const unsigned long long fp = okrun_fp_enter();
-    reinterpret_cast<image_function>(fn)();
-    okrun_fp_leave(fp);
+
+const okld_host* host_of(search& s, bool permanent) {
+    okld_host& h = permanent ? g_program_host : g_opened_host;
+    h.reserve = &reserve; h.publish = &publish; h.release = &release; h.map = nullptr;
+    h.granularity = &granularity; h.resolve = &resolve;
+    h.alloc = &allocate; h.free = &deallocate;
+    h.find_needed = &find_needed; h.release_bytes = &release_needed;
+    h.reserve_at = (kal_props(KAL_IFACE_EXEC) & KAL_EXEC_PROP_PLACE) ? &reserve_at : nullptr;
+    h.seal = &seal;
+    h.call = &call_image;
+    h.debugger = s.options ? s.options->debugger : 0;
+    h.permanent = permanent ? 1 : 0;
+    h.prefetch = 0;
+    h.ctx = &s;
+    return &h;
 }
 
 // Loads an admitted image with the images it needs, and enters it. Returns only when it could not
@@ -161,26 +174,16 @@ int enter(search& s, const void* bytes, unsigned long long size, const char* nam
     g_state.name = name;
     g_state.carried = s.options && s.options->carried;
     g_state.started = true;
-    okld_host& h = s.host;
-    h.reserve = &reserve; h.publish = &publish; h.release = &release; h.map = nullptr;
-    h.granularity = &granularity; h.resolve = &resolve;
-    h.alloc = &allocate; h.free = &deallocate;
-    h.find_needed = &find_needed; h.release_bytes = &release_needed;
-    h.reserve_at = (kal_props(KAL_IFACE_EXEC) & KAL_EXEC_PROP_PLACE) ? &reserve_at : nullptr;
-    h.seal = &seal;
-    h.debugger = s.options ? s.options->debugger : 0;
-    h.permanent = 1;
-    h.prefetch = 0;
-    h.ctx = &s;
     okld_module* m = nullptr;
     okld_why reason{};
-    if (okld_load(bytes, size, name, &h, &m, &reason) != 0) {
+    if (okld_load(bytes, size, name, host_of(s, true), &m, &reason) != 0) {
         text t(why, cap);
         t << name << ": " << (s.refusal[0] ? s.refusal : reason.text);
         return -1;
     }
     void* entry = okld_entry(m);
     if (!entry) { text(why, cap) << name << ": the image has no entry"; return -1; }
+    okld_set_program(m);
     // As the full runner (0.7, src/waits.cpp; 0.7.1: from here, and its task
     // returns before the program ends): nothing where there are no processes or
     // contexts.
@@ -188,7 +191,7 @@ int enter(search& s, const void* bytes, unsigned long long size, const char* nam
     okrun_fp_enter();
     okld_initialise(m, &call_image, nullptr);
     const int status = reinterpret_cast<image_main>(entry)();
-    okld_finalise(m, &call_image, nullptr);
+    okld_finalise_all(&call_image, nullptr);
     stop_watching();
     kal_exit(status);
 }
@@ -302,20 +305,48 @@ extern "C" int okrun_run_images(const okrun_image* images, unsigned long count, 
     return -1;
 }
 
-// A library of this system's program is a full runner's: the core runner has no file to open one
-// from and no second program to place one beside.
-extern "C" okrun_library* okrun_open_library(const char* path, const okrun_options*, char* why,
+// AN IMAGE IS OPENED FROM MEMORY (oki.h, 0.10): bytes that are given, or an image
+// the program carries. There is no file to open one from.
+okld_module* okrun::open_image(const char* name, const void* bytes, unsigned long long size, const okrun_options* options,
+                               unsigned flags, char* why, unsigned long long cap) {
+    const exclusive only;
+    search& s = g_search;
+    if (options) s.options = options;
+    s.refusal[0] = 0;
+    if (!bytes) {
+        if (okld_module* held = okld_hold_named(name)) return opened(held, flags);
+        okld_size n = 0;
+        if (!(flags & OKI_HELD)) bytes = find_needed(name, &n, &s);
+        size = n;
+    } else if (is_archive(bytes, size)) {
+        text(why, cap) << name << ": this runner opens an image, and not an archive of them";
+        return nullptr;
+    } else if (okld_module* held = okld_hold_content(bytes, size)) {
+        return opened(held, flags);
+    }
+    if (!bytes || (flags & OKI_HELD)) {
+        text(why, cap) << name << ": " << (s.refusal[0] ? s.refusal
+            : (flags & OKI_HELD) ? "the process does not hold it" : "the program carries no image of this name, and this runner reads no file");
+        return nullptr;
+    }
+    if (!admit(bytes, size, name, s.options, why, cap)) return nullptr;
+    okld_module* m = nullptr;
+    okld_why reason{};
+    if (okld_load(bytes, size, name, host_of(s, false), &m, &reason) != 0) {
+        text(why, cap) << name << ": " << (s.refusal[0] ? s.refusal : reason.text);
+        return nullptr;
+    }
+    return opened(m, flags);
+}
+
+extern "C" okrun_library* okrun_open_library(const char* path, const okrun_options* options, char* why,
                                              unsigned long long cap) {
-    text(why, cap) << (path ? path : "a library") << ": this runner opens no library";
-    return nullptr;
+    return reinterpret_cast<okrun_library*>(open_image(path, nullptr, 0, options, 0, why, cap));
 }
-extern "C" okrun_library* okrun_open_library_bytes(const void*, unsigned long long, const char* name,
-                                                   const okrun_options*, char* why, unsigned long long cap) {
-    text(why, cap) << (name ? name : "a library") << ": this runner opens no library";
-    return nullptr;
+extern "C" okrun_library* okrun_open_library_bytes(const void* bytes, unsigned long long size, const char* name,
+                                                   const okrun_options* options, char* why, unsigned long long cap) {
+    return reinterpret_cast<okrun_library*>(open_image(name, bytes, size, options, 0, why, cap));
 }
-extern "C" void* okrun_symbol(okrun_library*, const char*) { return nullptr; }
-extern "C" void okrun_close(okrun_library*) {}
 
 // The core runner keeps nothing for this machine.
 extern "C" unsigned long long okrun_cache_list(void (*)(const char*, unsigned long long, int, void*), void*) {

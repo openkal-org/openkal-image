@@ -1,0 +1,172 @@
+// THE IMAGES OF THE PROCESS, AS IT USES THEM (oki.h, 0.10). The table is the
+// loader's (openkal-ld); what is here is a runner's: that one task at a time
+// opens, starts or ends an image, that an image's functions are entered in its
+// own convention, and the same operations offered to the images by name.
+// Opening one asks where it is to be found, which is each runner's own answer
+// (`open_image', full/run.cpp and core/run.cpp).
+#include <openkal.h>
+#include <okld.h>
+#include <oki.h>
+#include <oki_names.h>
+#include <okrun.h>
+#include "image_abi.h"
+#include "runner.h"
+
+namespace okrun {
+
+namespace {
+
+okld_module* module_of(oki_image* image) { return reinterpret_cast<okld_module*>(image); }
+oki_image* image_of(okld_module* m) { return reinterpret_cast<oki_image*>(m); }
+okld_module* or_program(oki_image* image) { return image ? module_of(image) : okld_program(); }
+
+#if OKRUN_HAS_TASK
+// Zero: no task's; one: a task's; two: a task's, and another waits for it.
+kal_u32     g_taken = 0;
+kal_uintptr g_task = 0;
+unsigned    g_depth = 0;
+#endif
+
+}  // namespace
+
+// AN INITIALISER OPENS WHAT IT NEEDS AND A FINALISER CLOSES WHAT IT OPENED, so
+// the task that has it may take it again.
+exclusive::exclusive() {
+#if OKRUN_HAS_TASK
+    const kal_uintptr me = kal_task_current();
+    if (__atomic_load_n(&g_taken, __ATOMIC_ACQUIRE) != 0 && __atomic_load_n(&g_task, __ATOMIC_ACQUIRE) == me) { ++g_depth; return; }
+    kal_u32 free = 0;
+    if (!__atomic_compare_exchange_n(&g_taken, &free, 1u, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+        while (__atomic_exchange_n(&g_taken, 2u, __ATOMIC_ACQUIRE) != 0) kal_task_wait(&g_taken, 2u, 0);
+    __atomic_store_n(&g_task, me, __ATOMIC_RELEASE);
+    g_depth = 1;
+#endif
+}
+
+exclusive::~exclusive() {
+#if OKRUN_HAS_TASK
+    if (--g_depth != 0) return;
+    __atomic_store_n(&g_task, kal_uintptr{ 0 }, __ATOMIC_RELEASE);
+    kal_uintptr woken = 0;
+    if (__atomic_exchange_n(&g_taken, 0u, __ATOMIC_RELEASE) == 2) kal_task_wake(&g_taken, 1, &woken);
+#endif
+}
+
+// An initialiser or finaliser, in the image's floating-point state and then the
+// caller's again: a library's are called on a task of the program that opens it.
+void call_image(void* fn, void*) {
+    const unsigned long long state = okrun_fp_enter();
+    reinterpret_cast<void (OKRUN_IMAGE_ABI*)()>(fn)();
+    okrun_fp_leave(state);
+}
+
+okld_module* opened(okld_module* m, unsigned flags) {
+    if (flags & OKI_GLOBAL) okld_offer(m);
+    if (!(flags & OKI_STOPPED)) okld_initialise(m, &call_image, nullptr);
+    return m;
+}
+
+namespace {
+
+int open_as(const char* name, const void* bytes, kal_uintptr size, unsigned flags, oki_image** out,
+            char* why, kal_uintptr cap) {
+    constexpr unsigned known = OKI_STOPPED | OKI_GLOBAL | OKI_HELD;
+    if (cap) why[0] = 0;
+    okld_module* m = nullptr;
+    if (!name || (flags & ~known)) say(why, cap, name ? "a flag this loader does not know" : "an image is opened by a name");
+    else m = open_image(name, bytes, size, nullptr, flags, why, cap);
+    if (m) *out = image_of(m);
+    return m ? 0 : -1;
+}
+
+}  // namespace
+}  // namespace okrun
+
+using namespace okrun;
+
+// --- as a program of this system calls them -----------------------------------------
+
+extern "C" int oki_open(const char* name, unsigned flags, oki_image** out, char* why, kal_uintptr cap) {
+    return open_as(name, nullptr, 0, flags, out, why, cap);
+}
+extern "C" int oki_open_bytes(const void* bytes, kal_uintptr size, const char* name, unsigned flags, oki_image** out,
+                              char* why, kal_uintptr cap) {
+    return open_as(name, bytes, size, flags, out, why, cap);
+}
+extern "C" void oki_start(oki_image* image) {
+    const exclusive only;
+    okld_initialise(module_of(image), &call_image, nullptr);
+}
+extern "C" void oki_hold(oki_image* image) { if (image) okld_hold(module_of(image)); }
+extern "C" void oki_close(oki_image* image) {
+    // One holder of several goes without waiting for whoever opens or ends one.
+    if (!image || okld_let_go(module_of(image))) return;
+    const exclusive only;
+    okld_release(module_of(image), &call_image, nullptr);
+}
+extern "C" void oki_end(void) {
+    const exclusive only;
+    okld_finalise_all(&call_image, nullptr);
+}
+extern "C" void* oki_symbol(oki_image* image, const char* name) {
+    okld_module* m = or_program(image);
+    return m && name ? okld_symbol(m, name) : nullptr;
+}
+extern "C" void* oki_find(oki_image* image, const char* name) { return name ? okld_find(module_of(image), name) : nullptr; }
+extern "C" oki_image* oki_needed(oki_image* image, kal_uintptr index) {
+    okld_module* m = or_program(image);
+    return m ? image_of(okld_needed(m, index)) : nullptr;
+}
+extern "C" oki_image* oki_containing(const void* address) { return image_of(okld_containing(address)); }
+extern "C" const char* oki_name(oki_image* image) {
+    okld_module* m = or_program(image);
+    return m ? okld_name(m) : nullptr;
+}
+extern "C" void* oki_base(oki_image* image) {
+    okld_module* m = or_program(image);
+    return m ? okld_base(m) : nullptr;
+}
+extern "C" int oki_each(int (*each)(const oki_entry*, void*), void* ctx) { return okld_each(each, ctx); }
+
+// The names a program of this system called a library's before (okrun.h).
+extern "C" void* okrun_symbol(okrun_library* lib, const char* name) {
+    return lib && name ? okld_symbol(reinterpret_cast<okld_module*>(lib), name) : nullptr;
+}
+extern "C" void okrun_close(okrun_library* lib) { oki_close(reinterpret_cast<oki_image*>(lib)); }
+
+// --- as an image calls them -----------------------------------------------------------
+
+namespace okrun {
+namespace {
+
+// Each in the image's convention; a function the image gives is entered in it too.
+template <auto F> struct offered : in_convention<F> {};
+
+using image_each = int (OKRUN_IMAGE_ABI*)(const oki_entry*, void*);
+struct each_of { image_each each; void* ctx; };
+template <> struct offered<&::oki_each> {
+    OKRUN_IMAGE_ABI static int call(image_each each, void* ctx) {
+        each_of of{ each, ctx };
+        return ::oki_each([](const oki_entry* e, void* c) { auto* of = static_cast<each_of*>(c); return of->each(e, of->ctx); }, &of);
+    }
+};
+
+const binding g_operations[] = {
+#define NAME(n) { #n, reinterpret_cast<void*>(&offered<&::n>::call) },
+    OKI_NAMES(NAME)
+#undef NAME
+};
+
+}  // namespace
+
+const binding* operations(unsigned long& count) {
+    count = sizeof g_operations / sizeof g_operations[0];
+    return g_operations;
+}
+
+void* operation(const char* name) {
+    for (const binding& b : g_operations) if (same(b.name, name)) return b.address;
+    return nullptr;
+}
+
+}  // namespace okrun

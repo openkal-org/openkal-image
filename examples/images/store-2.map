@@ -1,0 +1,2 @@
+STORE_1.0 { global: store_add; store_value; store_meaning; local: *; };
+STORE_1.1 { global: store_twice; store_meaning; } STORE_1.0;

@@ -134,8 +134,10 @@ inline elf::u32 none_type(const view& v) {
 // Opens a view; the sentence says why not.
 bool open(const void* bytes, size n, view& v, char* why, size why_cap);
 
-// The descriptor of an OPENKAL note of a type, writable when the bytes are.
-unsigned char* find_note(const view& v, unsigned char* writable, elf::u32 type, elf::u32* descsz);
+// The descriptor of a note of a type, writable when the bytes are: the format's
+// own, or another owner's.
+unsigned char* find_note(const view& v, unsigned char* writable, elf::u32 type, elf::u32* descsz,
+                         const char* owner = "OPENKAL");
 
 // THE PLACEMENT NOTE (SPEC 12.4, type 3; openkal 0.23): a base, and for each
 // writable loadable segment where its bytes computed for that base lie in the

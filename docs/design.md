@@ -638,6 +638,8 @@ implementation reports names the frames from the image's symbols (`kal_debug_sym
 system and call its exports in the image's convention. `openkal-bind` generates that binding
 from the library's C header and checks the boundary, so that a consumer of the library includes
 its header and calls it, on openkal and on every other system alike ([docs/bind.md](bind.md)).
+Since 0.10.0 they are the names of [the images of a process](images.md) (`oki.h`) under the
+names they had.
 
 ## What CI asserts
 
@@ -682,6 +684,11 @@ its header and calls it, on openkal and on every other system alike ([docs/bind.
   itself confined to a directory that does not hold it (Linux, whose kernel lets a program name a loader). On a
   system as Ubuntu is installed the packaged runner of a release does so once an administrator ran its `--prepare`,
   and not before; macOS and Windows say that it is not offered.
+- One process and its images ([docs/images.md](images.md), `examples/images`) on all four machines: images
+  opened by path, by name, from an okb and from the program's own; one of a content, and a second where a file
+  was replaced; a run-time shared by all; each its own names; the versions of names, two definitions of one, and
+  the refusal of a version that is not there; holds, walks and closings at once from eight tasks; the ends in
+  order; an image of a later loader refused. The previous release refuses the same images before any of them runs.
 - libokld's SHA-256, CRC-32, ZIP reader and writer (with ZIP64) and manifest reader hold
   against their vectors and refusals.
 - An image reads name servers from `/etc/resolv.conf` and a bundle of roots under `/etc/ssl`

@@ -7,6 +7,7 @@
 #include "provided.inc"
 struct okrun_options;   // okrun.h
 struct okld_info;       // okld.h
+struct okld_module;
 
 // ONE INTERFACE, TWO RUNNERS (0.6.3). This header, bindings.cpp and adapters.cpp are both
 // runners'. The full runner (full/) reads images from files, keeps a cache of their placements and
@@ -40,6 +41,35 @@ bool ledger_holds(const char* name);
 // provided (SPEC 12.4, 12.5); else `why' states what it needs (src/admission.cpp).
 bool admit_requirements(const void* bytes, unsigned long long size, const char* name, const okld_info& info,
                         char* why, unsigned long long cap);
+
+// --- the images of the process (0.10, oki.h, src/images.cpp) ---------------
+//
+// While it is held, no other task opens, starts or ends an image.
+struct exclusive {
+    exclusive();
+    exclusive(const exclusive&) = delete;
+    exclusive& operator=(const exclusive&) = delete;
+    ~exclusive();
+};
+// Enters an initialiser or a finaliser of an image (okld_initialise's `call').
+void call_image(void* fn, void*);
+// An image found by its name, or in `bytes' where they are given, held once
+// more or loaded, and what `flags' ask of it done (OKI_*); null, with the reason
+// in `why'. `options': null for those the process runs its images by. Each
+// runner's own (full/, core/).
+okld_module* open_image(const char* name, const void* bytes, unsigned long long size, const okrun_options* options,
+                        unsigned flags, char* why, unsigned long long cap);
+// What `flags' ask of an image that is loaded: offered to the others, started.
+okld_module* opened(okld_module* m, unsigned flags);
+// The loader's operations as an image is given them: all, and one by its name.
+const binding* operations(unsigned long& count);
+void* operation(const char* name);
+
+inline void say(char* why, unsigned long long cap, const char* s) {
+    unsigned long long i = 0;
+    for (; cap && s[i] && i + 1 < cap; ++i) why[i] = s[i];
+    if (cap) why[i] = 0;
+}
 
 // --- a measurement, and the names of addresses (0.2, src/prof.cpp) ---------
 //
@@ -145,6 +175,8 @@ const kal_u32* requests_taken();
 // snapshot with the name it was asked (`seal_refused', src/run.cpp).
 inline constexpr kal_uintptr kSealContext = static_cast<kal_uintptr>(0x5ea1ed0000000001ull);
 [[noreturn]] void seal_refused(const char* what);
+// The image a snapshot is made of: which of the loader's operations it requires.
+void    seal_image(const void* bytes, unsigned long long size);
 void    seal_begin(kal_u64 image_end);
 // The arena's addresses, [lo, hi): all the environment gave it.
 void    seal_arena(kal_u64& lo, kal_u64& hi);

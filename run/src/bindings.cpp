@@ -13,14 +13,6 @@ namespace okrun {
 
 namespace {
 
-// An implementation's function, entered in the image's convention. Where the
-// two conventions are one (every host but x86-64 Windows) this is a tail call.
-template <auto F> struct present;
-template <class R, class... A, R (*F)(A...)>
-struct present<F> {
-    OKRUN_IMAGE_ABI static R call(A... a) { return F(a...); }
-};
-
 // AN OPERATION A PATCH ADDED (build.mcpp's `later', 0.7.7): declared weak, it
 // is the implementation's where the implementation defines it, and refused as
 // the patch admits where an implementation of an earlier patch does not.
@@ -237,18 +229,18 @@ OKRUN_IMAGE_ABI int own_kal_prof_touch_end(void) {
     return impl_prof_touch_end();
 }
 
-#define OKRUN_BIND(n, i)     { #n, reinterpret_cast<void*>(&present<&::n>::call) },
+#define OKRUN_BIND(n, i)     { #n, reinterpret_cast<void*>(&in_convention<&::n>::call) },
 #define OKRUN_OWN(n, i)      { #n, reinterpret_cast<void*>(&own_##n) },
 #define OKRUN_CALLBACK(n, i) { #n, reinterpret_cast<void*>(&callback_##n) },
 #define OKRUN_WAIT(n, i)     { #n, reinterpret_cast<void*>(&waited<&::n, i, false>::call) },
-#define OKRUN_LATER(n, i)    { #n, reinterpret_cast<void*>(&present<&later<&::n>::call>::call) },
-#define OKRUN_LATER_LENGTH(n, i) { #n, reinterpret_cast<void*>(&present<&later_length<&::n>::call>::call) },
+#define OKRUN_LATER(n, i)    { #n, reinterpret_cast<void*>(&in_convention<&later<&::n>::call>::call) },
+#define OKRUN_LATER_LENGTH(n, i) { #n, reinterpret_cast<void*>(&in_convention<&later_length<&::n>::call>::call) },
 // A name of an interface the implementation does not provide: listed, so that
 // every name keeps its position, and bound to nothing.
 #define OKRUN_ABSENT(n, i)   { #n, nullptr },
 // A replaced name, bound to its adapter (superseded.h), presented and, where
 // the call waits, recorded as any other.
-#define OKRUN_ADAPT(n, i)      { #n, reinterpret_cast<void*>(&present<&superseded::n>::call) },
+#define OKRUN_ADAPT(n, i)      { #n, reinterpret_cast<void*>(&in_convention<&superseded::n>::call) },
 #define OKRUN_ADAPT_WAIT(n, i) { #n, reinterpret_cast<void*>(&waited<&superseded::n, i, false>::call) },
 
 // At namespace scope, so that it is made once at start and no guard is asked
@@ -282,7 +274,7 @@ static_assert(sizeof g_table / sizeof g_table[0] <= kProfiledNames, "the call co
 #undef OKRUN_CALLBACK
 #undef OKRUN_WAIT
 #undef OKRUN_LATER
-#define OKRUN_BIND(n, i)     { #n, reinterpret_cast<void*>(&present<&::n>::call) },
+#define OKRUN_BIND(n, i)     { #n, reinterpret_cast<void*>(&in_convention<&::n>::call) },
 #define OKRUN_OWN(n, i)      OKRUN_BIND(n, i)
 #define OKRUN_CALLBACK(n, i) OKRUN_BIND(n, i)
 #define OKRUN_WAIT(n, i)     OKRUN_BIND(n, i)
@@ -329,14 +321,14 @@ kal_uintptr space_props() { return 0; }
 using namespace okrun;
 
 extern "C" const char* const* okrun_names(unsigned long* count) {
-    static const char* names[256];
+    static const char* names[512];
     static unsigned long n = 0;
     if (n == 0) {
         unsigned long k = 0;
         const binding* t = bindings(k);
-        for (unsigned long i = 0; i < k && n < 256; ++i) names[n++] = t[i].name;
+        for (unsigned long i = 0; i < k && n < 512; ++i) names[n++] = t[i].name;
         t = space_bindings(k);
-        for (unsigned long i = 0; t && i < k && n < 256; ++i) names[n++] = t[i].name;
+        for (unsigned long i = 0; t && i < k && n < 512; ++i) names[n++] = t[i].name;
     }
     if (count) *count = n;
     return names;
@@ -377,7 +369,9 @@ bool ledger_holds(const char* name) { return find(name) != nullptr; }
 }
 
 extern "C" void* okrun_resolve(const char* name) {
-    const binding* b = name ? find(name) : nullptr;
+    if (!name) return nullptr;
+    if (name[0] == 'o') return operation(name);   // the loader's own (oki.h, src/images.cpp)
+    const binding* b = name[0] == 'k' ? find(name) : nullptr;
     return b ? b->address : nullptr;
 }
 

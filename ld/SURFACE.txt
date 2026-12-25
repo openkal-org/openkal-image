@@ -1,0 +1,18 @@
+# What a loader offers the images of its process (include/oki.h).
+#
+#   <name>  <group>  <first version>  [<successor>  [<withdrawn>]]
+#
+# A line is not removed, and what it states does not change (docs/abi.md).
+oki_open        images 0.10.0
+oki_open_bytes  images 0.10.0
+oki_start       images 0.10.0
+oki_hold        images 0.10.0
+oki_close       images 0.10.0
+oki_end         images 0.10.0
+oki_symbol      images 0.10.0
+oki_find        images 0.10.0
+oki_needed      images 0.10.0
+oki_containing  images 0.10.0
+oki_name        images 0.10.0
+oki_base        images 0.10.0
+oki_each        images 0.10.0

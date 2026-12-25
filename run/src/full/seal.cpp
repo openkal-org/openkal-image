@@ -12,6 +12,8 @@
 // making it (`seal_refused', src/run.cpp), and the program itself, which runs
 // beside, never meets it.
 #include <openkal.h>
+#include <okld.h>
+#include <oki_names.h>
 #include "../image_abi.h"
 #include "../runner.h"
 #include "../superseded.h"
@@ -218,7 +220,25 @@ constexpr unsigned long kMain = sizeof g_main / sizeof g_main[0];
 const binding g_space[] = {
 #include "surface_space.inc"
 };
-static_assert(kMain + sizeof g_space / sizeof g_space[0] <= sizeof g_names / sizeof g_names[0]);
+constexpr unsigned long kSpace = sizeof g_space / sizeof g_space[0];
+// THE LOADER'S OPERATIONS (oki.h) follow those: what they answer --- which images
+// the process holds, and where --- is the start's own. An image that requires one
+// is given a refusal in its place; one that may do without finds none, as under
+// a loader that has none, and what it does then a start does not see: each import
+// is bound again there.
+enum operation_index : unsigned long {
+#define NAME(n) at_##n,
+    OKI_NAMES(NAME)
+#undef NAME
+    kOperations
+};
+const binding g_operations[] = {
+#define NAME(n) { #n, reinterpret_cast<void*>(&refuse<kMain + kSpace + at_##n>) },
+    OKI_NAMES(NAME)
+#undef NAME
+};
+bool g_required[kOperations] = {};
+static_assert(kMain + kSpace + kOperations <= sizeof g_names / sizeof g_names[0]);
 
 const binding g_allowed[] = {
     { "kal_alloc",              reinterpret_cast<void*>(&seal_kal_alloc) },
@@ -260,14 +280,22 @@ const binding g_allowed[] = {
 void fill_names() {
     if (g_count) return;
     for (const binding& b : g_main) g_names[g_count++] = b;
-    if (OKRUN_HAS_SPACE)
-        for (const binding& b : g_space) g_names[g_count++] = b;
+    // Each at the position its refusal knows it by; one that is not bound has no address.
+    for (const binding& b : g_space) g_names[g_count++] = { b.name, OKRUN_HAS_SPACE ? b.address : nullptr };
+    for (unsigned long i = 0; i < kOperations; ++i)
+        g_names[g_count++] = { g_operations[i].name, g_required[i] ? g_operations[i].address : nullptr };
     for (const binding& a : g_allowed)
         for (unsigned long i = 0; i < g_count; ++i)
             if (same(g_names[i].name, a.name)) g_names[i].address = a.address;
 }
 
 }  // namespace
+
+void seal_image(const void* bytes, unsigned long long size) {
+    okld_required_imports(bytes, size, [](const char* name, void*) {
+        for (unsigned long i = 0; i < kOperations; ++i) if (same(g_operations[i].name, name)) g_required[i] = true;
+    }, nullptr);
+}
 
 void seal_begin(kal_u64 image_end) {
     fill_names();
