@@ -318,7 +318,8 @@ bool seal_is_binding(kal_uintptr word) {
     if (n == 0) {
         fill_names();
         for (unsigned long i = 0; i < g_count; ++i) {
-            kal_uintptr a = reinterpret_cast<kal_uintptr>(g_names[i].address);
+            const kal_uintptr a = reinterpret_cast<kal_uintptr>(g_names[i].address);
+            if (a == 0) continue;       // not bound: a word of zeros is no address of it
             unsigned long j = n++;
             for (; j > 0 && sorted[j - 1] > a; --j) sorted[j] = sorted[j - 1];
             sorted[j] = a;

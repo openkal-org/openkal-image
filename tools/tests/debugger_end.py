@@ -7,7 +7,7 @@ the other, GDB stopped with "Couldn't get registers: No such process" instead
 of reporting the program's end. From 0.7.1 the runner's task returns before the
 runner ends the program. Each image is run `--runs' times under GDB, stopped
 before the program's end, stepped off the stop and continued: examples/hello,
-whose main returns after joining its tasks (the stop: `okld_finalise'), and
+whose main returns after joining its tasks (the stop: `okld_finalise_all'), and
 examples/exits, whose main calls kal_exit (the stop: the runner's
 `own_kal_exit'). Every run ends normally (measured with GDB 15 on Linux x86-64:
 20 of 20 for each image under 0.7.1; 1 of 12 for each under 0.7.0)."""
@@ -24,7 +24,7 @@ parser.add_argument('--runs', type=int, default=20)
 args = parser.parse_args()
 
 stops = [
-    ('hello.oke', 'okld_finalise'),
+    ('hello.oke', 'okld_finalise_all'),
     ('exits.oke', "'okrun::(anonymous namespace)::own_kal_exit(int)'"),
 ]
 
