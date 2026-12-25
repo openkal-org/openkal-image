@@ -7,8 +7,10 @@
 int store_add(int);
 int store_value(void);
 int store_meaning(void);
+int store_asks(void);
 
 EXPORT int whoami(void) { return 1; }
+EXPORT int store_policy(void) { return 2; }     /* its own of one the store defines weakly */
 EXPORT int app_service(int n) { return n + 100; }
 
 static int failures;
@@ -93,6 +95,7 @@ EXPORT int ok_main(void) {
     /* What it needs was started before it, and has the meaning it was linked with. */
     check(store_value() == 40, "the store was started first");
     check(store_meaning() == APP_MEANING, "a name with two definitions is the one the image was linked with");
+    check(store_policy() == 2 && store_asks() == 2, "what the program has its own of, and the store defines weakly, is the program's in the store");
 
     /* Opened and not started: its data is there, none of its code has run. */
     struct oki_image* a = open(at("a/libplug.okso"), OKI_STOPPED);
@@ -107,6 +110,7 @@ EXPORT int ok_main(void) {
     /* One store for all of them; each has its own names and the program's. */
     check(calls(a, "plug_uses_store", 2) == 42 && store_value() == 42, "an image opened uses the store the process has");
     check(asks(a, "plug_calls_own") == 2 && whoami() == 1, "each image calls its own function of a name both have");
+    check(asks(a, "plug_policies") == 22, "and in an image opened");
     check(calls(a, "plug_asks_program", 1) == 101, "an image opened finds a name of the program");
 
     /* An image is what it contains. */

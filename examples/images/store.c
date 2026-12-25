@@ -1,7 +1,7 @@
 /* A library that every other image here uses, as images use a run-time: it has
  * state of its own, versions, and an end one can see.
  *
- *   STORE=1   the first version: store_add, store_value, store_meaning
+ *   STORE=1   the first version: store_add, store_value, store_policy, store_meaning
  *   STORE=2   the next: store_twice is new, and store_meaning means something
  *             else to what is linked with it --- what was linked with the first
  *             keeps the first's meaning */
@@ -10,6 +10,9 @@
 static int value;
 EXPORT int store_add(int n) { return value += n; }
 EXPORT int store_value(void) { return value; }
+/* A program may have its own of this one, and then it is what the store calls. */
+EXPORT __attribute__((weak)) int store_policy(void) { return 1; }
+EXPORT int store_asks(void) { return store_policy(); }
 
 #if STORE == 1
 EXPORT int store_meaning(void) { return 1; }

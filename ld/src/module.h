@@ -95,8 +95,8 @@ elf::sym symbol_of(const okld_module* m, elf::u32 index);
 // What an image itself exports under a name: defined, and not local. With a
 // `version', the number of a node in this image, the definition of that node;
 // with none, the one a new image is linked with, since a definition kept for
-// earlier images alone is marked so.
-void* lookup(const okld_module* m, const char* name, elf::u16 version = 0);
+// earlier images alone is marked so. `weak' is told whether it is a weak one.
+void* lookup(const okld_module* m, const char* name, elf::u16 version = 0, bool* weak = nullptr);
 // The record and all it owns, its place in memory included; not what it needs.
 void discard(okld_module* m);
 // The debugger is told that the image leaves.

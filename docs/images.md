@@ -44,8 +44,13 @@ every image opened in it.
 
 ## Which definition
 
-A name an image defines is its own: no other image takes its place, whatever the order they came in. For a
-name it imports, the first of these that has it:
+A name an image defines is its own: no other image takes its place, whatever the order they came in. A *weak*
+definition says that the program may have one of its own, as it does in a link. Where the program exports the
+name other than weakly, the program's serves every image that refers to it, the one that defines it included.
+A run-time defines its allocation functions so (`malloc`, `operator new`). In a
+[program of the system](native.md) no image is the program, and each has what it defines.
+
+For a name an image imports, the first of these that has it:
 
 1. the image it was linked with, where the name has a version (below);
 2. openkal, or the loader (`oki_`);

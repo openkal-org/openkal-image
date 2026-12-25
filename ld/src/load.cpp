@@ -111,7 +111,7 @@ elf::sym symbol_of(const okld_module* m, elf::u32 index) {
     return elf::sym{ t.name, t.info, t.other, t.shndx, t.value, t.size };
 }
 
-void* lookup(const okld_module* m, const char* name, elf::u16 version) {
+void* lookup(const okld_module* m, const char* name, elf::u16 version, bool* weak) {
     auto defined = [&](elf::u32 index) -> void* {
         const auto s = symbol_of(m, index);
         if (s.shndx == elf::shn_undef || elf::st_bind(s.info) == elf::stb_local || !s.name) return nullptr;
@@ -120,6 +120,7 @@ void* lookup(const okld_module* m, const char* name, elf::u16 version) {
         // definition is kept for earlier images alone.
         const elf::u16 of = m->versym ? m->versym[index] : elf::u16{ 1 };
         if (version ? (of & 0x7fff) != version : (of & 0x8000) != 0) return nullptr;
+        if (weak) *weak = elf::st_bind(s.info) == elf::stb_weak;
         return s.shndx == elf::shn_abs ? reinterpret_cast<void*>(s.value) : m->base + s.value;
     };
     if (m->gnu_hash) {
@@ -247,19 +248,37 @@ bool imports(const okld_module* m, elf::u32 index) {
     return index != 0 && symbol_of(m, index).shndx == elf::shn_undef;
 }
 
+// THE PROGRAM'S OWN OF A NAME AN IMAGE DEFINES WEAKLY, or null. A weak definition
+// says that the program may have one of its own, as it does in a link: the
+// allocation functions of a run-time are defined so. The program's then serves
+// every image that refers to the name, the one that defines it included.
+void* programs_own(const okld_module* program, const okld_module* m, const char* name) {
+    if (!program || program == m) return nullptr;
+    bool weak = false;
+    void* p = lookup(program, name, 0, &weak);
+    return weak ? nullptr : p;
+}
+
 // WHERE A NAME AN IMAGE IMPORTS IS, or null. One that states a version is of the
 // image it was linked with and of no other: what it meant there is what it
 // means. Any other is the implementation's or the loader's (`resolve'), else of
 // an image this one needs, the nearest first, else of those offered to all: the
 // program with what it needs, and the images opened for it. A name the image
-// defines itself is never looked for: no other image takes its place.
-void* import_address(const okld_module* m, elf::u32 index, const char* name) {
-    if (const node_use* u = node_of(m, index)) return lookup(u->from, name, u->there);
-    const okld_host* host = m->host;
-    if (void* p = host->resolve ? host->resolve(name, host->ctx) : nullptr) return p;
-    for (okld_size k = 1; k < m->scope_count; ++k)
-        if (void* p = lookup(m->scope[k], name)) return p;
-    return find_offered(name);
+// defines itself is never looked for, but for a weak definition (above): no other
+// image takes its place.
+void* import_address(const okld_module* m, const okld_module* program, elf::u32 index, const char* name) {
+    bool weak = false;
+    void* found = nullptr;
+    if (const node_use* u = node_of(m, index)) {
+        found = lookup(u->from, name, u->there, &weak);
+    } else {
+        const okld_host* host = m->host;
+        if (void* p = host->resolve ? host->resolve(name, host->ctx) : nullptr) return p;
+        for (okld_size k = 1; k < m->scope_count && !found; ++k) found = lookup(m->scope[k], name, 0, &weak);
+        if (!found) return find_offered(name);
+    }
+    if (weak) if (void* p = programs_own(program, m, name)) return p;
+    return found;
 }
 
 void unbound(const okld_module* m, elf::u32 index, const char* name, okld_why* why) {
@@ -279,7 +298,7 @@ void unbound(const okld_module* m, elf::u32 index, const char* name, okld_why* w
 // snapshot, whose bytes hold what the initialisers made of the rest).
 enum class applying { all, named, imports };
 
-bool relocate(okld_module* m, const view& v, const writable& w, applying what, okld_why* why) {
+bool relocate(okld_module* m, const okld_module* program, const view& v, const writable& w, applying what, okld_why* why) {
     const bool placed = what != applying::all;
     const elf::u64 b = reinterpret_cast<elf::u64>(m->base);
     const elf::u16 machine = v.eh->machine;
@@ -289,9 +308,13 @@ bool relocate(okld_module* m, const view& v, const writable& w, applying what, o
         ok = true;
         if (index == 0) return 0;
         const auto s = symbol_of(m, index);
-        if (s.shndx != elf::shn_undef) return s.shndx == elf::shn_abs ? s.value : b + s.value;
         const char* name = s.name < m->strsz ? m->strtab + s.name : "";
-        if (void* p = import_address(m, index, name)) return reinterpret_cast<elf::u64>(p);
+        if (s.shndx != elf::shn_undef) {
+            if (elf::st_bind(s.info) == elf::stb_weak)
+                if (void* p = programs_own(program, m, name)) return reinterpret_cast<elf::u64>(p);
+            return s.shndx == elf::shn_abs ? s.value : b + s.value;
+        }
+        if (void* p = import_address(m, program, index, name)) return reinterpret_cast<elf::u64>(p);
         if (elf::st_bind(s.info) == elf::stb_weak) return 0;
         ok = false;
         unbound(m, index, name, why);
@@ -578,7 +601,16 @@ const char* last_part(const char* s) {
 }
 
 // The images being loaded, each for the one before it.
-struct loading { const char* name; const loading* before; };
+struct loading { const char* name; const loading* before; const okld_module* image; };
+
+// The program: the process's, or what is being loaded where it has none yet and
+// what is loaded can be entered.
+const okld_module* program_of(const loading& self) {
+    if (const okld_module* p = okld_program()) return p;
+    const loading* l = &self;
+    while (l->before) l = l->before;
+    return l->image->entry ? l->image : nullptr;
+}
 
 int load_image(const void* bytes, okld_size n, const char* name, const okld_host* host, const source* prepared,
                const loading* before, okld_module** out, okld_why* why);
@@ -913,15 +945,17 @@ int load_image(const void* bytes, okld_size n, const char* name, const okld_host
     // is another image beside it.
     if (okld_module* held = hold_content(m->contains)) { *out = held; return 0; }
     const char* soname = v.string(v.dynamic(elf::dt_soname, ~0ull));
-    const loading self{ soname ? soname : m->name, before };
+    const loading self{ soname ? soname : m->name, before, m };
     placing p{ .v = v, .bytes = bytes, .n = n, .host = host, .m = m, .why = why };
-    if (!load_needed(m, v, prepared, self, why) || !reserve_span(p, prepared) || !place_segments(p)
-        || !place_data(p) || !record_headers(p)) return -1;
+    // PLACED BEFORE WHAT IT NEEDS IS LOADED: as that is bound, a program is asked
+    // for the names it has its own of.
+    if (!reserve_span(p, prepared) || !place_segments(p) || !place_data(p) || !record_headers(p)) return -1;
     record_tables(m, v);
+    if (!load_needed(m, v, prepared, self, why)) return -1;
     // The versions of what it needs are compared before a name is bound.
     if (!read_nodes(v, m, why)) return -1;
     const applying what = !p.src ? applying::all : p.src->snapshot ? applying::imports : applying::named;
-    if (!relocate(m, v, p.w, what, why)) return -1;
+    if (!relocate(m, program_of(self), v, p.w, what, why)) return -1;
     seal_relro(p);
     // A SNAPSHOT'S INITIALISERS HAVE RUN: what they made is its data.
     if (p.src && p.src->snapshot) m->initialised = true;
@@ -976,7 +1010,7 @@ extern "C" int okld_bound_imports(okld_module* m, int (*each)(void*, okld_u64, c
             if (!imports(m, index)) continue;
             const auto sym = symbol_of(m, index);
             const char* name = sym.name < m->strsz ? m->strtab + sym.name : "";
-            auto value = reinterpret_cast<elf::u64>(import_address(m, index, name));
+            auto value = reinterpret_cast<elf::u64>(import_address(m, okld_program(), index, name));
             // The addend counts where the relocation adds it: every type but
             // GLOB_DAT and JUMP_SLOT of x86-64 and of i386.
             const elf::u32 type = elf::r_type(r.info);

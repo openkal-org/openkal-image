@@ -43,6 +43,8 @@ has "every image ends before the program does, the last started first" "ending" 
 ! grep -q "GOES ON" "$work/said" || fail "the program went on after its end"
 "$okrun" "$dir/opens.oke" "$plug" plug_calls_own end > /dev/null && r=0 || r=$?
 [ "$r" -eq 4 ] || fail "the program ended with $r"
+says "$dir/opens.oke" "$plug" plug_policies
+has "and what a library defines weakly is its own where the program has none" "answers 11"
 says "$dir/opens.oke" "$plug" plug_calls_own twice
 has "a file opened twice is one image" "the same image" "still answers 2"
 says "$dir/opens.oke" "$plug" plug_calls_own often
