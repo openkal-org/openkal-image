@@ -175,11 +175,23 @@ std::vector<Case> cases() {
     reject("zlib_inflated_size_mismatch",[](Fixture& f){e::u64 v=9;std::memcpy(f.b.data()+904,&v,8);},true);
     out.emplace_back("allocation_failure_no_ownership",[]{exercise(Fixture(true),false,{},1);});
     out.emplace_back("misaligned_host_allocation_rejected_and_released",[]{exercise(Fixture{},false,{},0,0x40000000,~okld_size{0},true);});
-    out.emplace_back("unaligned_source_explicitly_rejected",[]{
+    out.emplace_back("unaligned_source_is_described_as_an_aligned_one",[]{
+        Fixture f;Bytes bytes(f.b.size()+1);std::copy(f.b.begin(),f.b.end(),bytes.begin()+1);const Bytes before=bytes;
+        Heap heap;auto host=heap.host();void *p=nullptr,*q=nullptr;okld_size n=0,m=0;okld_why why{};
+        require(okld::debugger_image(bytes.data()+1,f.b.size(),0x40000000,&host,&p,&n,&why),why.text);
+        require(heap.allocations==2 && heap.releases==1 && heap.live.size()==1,"the aligned copy was not released");
+        require(okld::debugger_image(f.b.data(),f.b.size(),0x40000000,&host,&q,&m,&why),why.text);
+        require(n==m && std::memcmp(p,q,n)==0 && bytes==before,"the object depends on where the source begins");
+        host.free(p,n,host.ctx);host.free(q,m,host.ctx);
+        require(heap.live.empty() && !heap.bad_release,"allocation leak or incorrect free size");
+    });
+    out.emplace_back("unaligned_source_without_aligned_memory",[]{
         Fixture f;Bytes bytes(f.b.size()+1);std::copy(f.b.begin(),f.b.end(),bytes.begin()+1);
-        Heap heap;auto host=heap.host();void* p=reinterpret_cast<void*>(0x1234);okld_size n=123;okld_why why{};
-        require(!okld::debugger_image(bytes.data()+1,f.b.size(),0x40000000,&host,&p,&n,&why),"unaligned source accepted");
-        require(!p && !n && !heap.allocations && heap.live.empty(),"unaligned source acquired ownership");
+        for(unsigned mode=0;mode<2;++mode){
+            Heap heap;heap.skew=mode==0;heap.fail_at=mode==0 ? 0 : 1;auto host=heap.host();void* p=reinterpret_cast<void*>(0x1234);okld_size n=123;okld_why why{};
+            require(!okld::debugger_image(bytes.data()+1,f.b.size(),0x40000000,&host,&p,&n,&why),"accepted without memory for an aligned copy");
+            require(!p && !n && heap.live.empty() && !heap.bad_release,"a failure kept memory");
+        }
     });
     out.emplace_back("missing_input_or_allocator_callbacks",[]{
         for(unsigned mode=0;mode<4;++mode){

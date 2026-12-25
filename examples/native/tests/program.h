@@ -17,10 +17,11 @@ namespace carried {
 inline constexpr unsigned char kRunTime[] = {
 #embed "../images/libruntime.okso"
 };
-inline constexpr unsigned char kSums[] = {
+// An image may begin at any address of the program: this one begins at an odd one.
+alignas(16) inline constexpr unsigned char kSums[] = { 0,
 #embed "../images/libsums.okso"
 };
-inline constexpr okrun_image kImages[] = { { "libruntime.okso", kRunTime, sizeof kRunTime }, { "libsums.okso", kSums, sizeof kSums } };
+inline constexpr okrun_image kImages[] = { { "libruntime.okso", kRunTime, sizeof kRunTime }, { "libsums.okso", kSums + 1, sizeof kSums - 1 } };
 }  // namespace carried
 extern "C" const okrun_carried okrun_program_images = { carried::kImages, 2 };
 extern "C" const int openkal_process_lent = 1;
