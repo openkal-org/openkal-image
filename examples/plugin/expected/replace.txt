@@ -1,0 +1,5 @@
+replaced 1000 times
+threads that went on: 10
+objects of a thread's own that were destroyed: 10
+failures still read: 10
+done

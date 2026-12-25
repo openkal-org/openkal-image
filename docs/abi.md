@@ -118,6 +118,26 @@ those before it is named on standard error and measured as far as the others inc
 
 A type or a macro the ledger lists is measured again from its line, whether or not the command line names it.
 
+## Interfaces of plugins
+
+A package of interfaces keeps its ledger as a directory that holds `interfaces.txt`: the version it was released as,
+and, for each interface a plugin provides, its description (openidl, clause 4), which is read from a plugin that
+provides them without loading it.
+
+```
+okld abi update abi blur.okso --version 1.0.0     the ledger, begun from a plugin that provides the interfaces
+okld abi check abi blur.okso                      what a later plugin provides, held to it
+okld abi update abi blur.okso --version 2.0.0     a change that is no addition, as another major version
+```
+
+Within one major version every interface is still provided and grows at its end alone: a function after the last, which
+has a default, a field after the last of its structure, an enumerator after the last. `check` writes each line that does
+otherwise and ends with 1, and `update` refuses the same; a new major version takes any change. `--since <ledger>`
+compares with the ledger of the release before where the two are of one major version. A directory is read as a ledger
+of interfaces where it holds `interfaces.txt`, or where it does not exist yet and the image provides an interface.
+What an earlier major version was released with is kept in the package's `compat/`
+([plugin.md](plugin.md#an-interface-that-changes)).
+
 ## The nodes
 
 The names of a library are linked under version nodes, `<LIB>_<major>.<minor>` of the version that first had

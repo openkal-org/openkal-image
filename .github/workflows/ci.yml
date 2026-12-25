@@ -314,6 +314,7 @@ jobs:
           for arch in x86_64 aarch64; do
             (cd examples/plugin/host && mcpp build --release --target "$arch-openkal")
             cp "$(ls -t examples/plugin/host/target/$arch-openkal/*/bin/plugin-host.oke | head -1)" "out/plugin/$arch/host.oke"
+            cp "$(ls -t examples/plugin/host/target/$arch-openkal/*/bin/okplug.oke | head -1)" "out/plugin/$arch/okplug.oke"
           done
       - uses: actions/upload-artifact@v4
         with: { name: images, path: out/, include-hidden-files: true }   # .build-id, the images' debug files
@@ -322,7 +323,7 @@ jobs:
     name: run (${{ matrix.host }})
     needs: images
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -784,18 +785,34 @@ jobs:
           (cd examples/native && mcpp test)
           # The other ABI of Windows, whose debugger is GDB.
           [ "$RUNNER_OS" != Windows ] || (cd examples/native && DEBUGGER=gdb mcpp test --target x86_64-windows-gnu --profile gnu-odr)
-      # The same plugins opened by a host built here for this system, and by the host of openkal, with the same results.
+      # The same plugins opened by a host built here for this system, and by the host of openkal, in every place, with
+      # the same results. A plugin that crashes on a Windows of its own is seen here alone: wine cannot show it.
       - name: A host opens plugins (0.10.0, docs/plugin.md)
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: |
           plugins="$PWD/out/plugin/${{ matrix.arch }}"
+          # On Linux `confined' starts a plugin's program only under a runner that is linked statically, as the
+          # released one is (release-binaries.yml).
+          runner=$OKRUN
+          if [ "$RUNNER_OS" = Linux ]; then
+            (cd tools && mcpp build --release --target "${{ matrix.arch }}-linux-musl")
+            runner=$(find "$PWD/target/${{ matrix.arch }}-linux-musl" -path '*bin*' -name okrun -type f | head -1)
+          fi
+          bash examples/plugin/inspect.sh "$OKLD_HOST" "$plugins"
           cd examples/plugin/host
           built() { mcpp build --release >&2 && { ls -t target/*/*/bin/plugin-host{,.exe} 2>/dev/null || true; } | head -1; }
           says() { tr -d '\r' | diff - "../expected/$1.txt" || { echo "::error::what the host says is not expected/$1.txt"; exit 1; }; }
-          host=$(built); "$host" "$plugins" | says host
-          "$OKRUN" "$plugins/host.oke" "$plugins" | says host
+          host=$(built); bash ../test.sh "$plugins" "$PWD/$host"
+          bash ../test.sh "$plugins" "$runner" "$plugins/host.oke"
+          # A host of version 2 of the interface: a plugin of each version.
+          host=$(PLUGIN_VARIANT=two built); bash ../earlier.sh "$plugins" "$PWD/$host"
+          # An adapter that leaves a changed function out does not build, and the compiler names the function.
+          if PLUGIN_VARIANT=two-incomplete mcpp build --release > incomplete.log 2>&1; then
+            echo "::error::a host was built with a function of version 1 unanswered"; exit 1
+          fi
+          grep -q "add" incomplete.log && grep -qi "abstract" incomplete.log || { cat incomplete.log; exit 1; }
           # The same source built against the grown interface, over a plugin of the first form.
-          host=$(PLUGIN_VARIANT=grown built); "$host" "$plugins" | says grown
+          host=$(PLUGIN_VARIANT=grown built); "$PWD/$host" "$plugins" | says grown
       # Of C and of C++, by their headers and by modules; and one held to the tests it has of its own.
       - name: Libraries used by the interfaces made of theirs (0.10.0, docs/interface.md)
         timeout-minutes: 20

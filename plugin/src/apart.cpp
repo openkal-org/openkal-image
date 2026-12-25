@@ -18,6 +18,23 @@ import std;
 #include "wire.h"
 
 namespace openkal::plugin::detail {
+
+std::filesystem::path this_program() {
+    char name[4096];
+    const kal_intptr n = kal_env_image(name, sizeof name);
+    if (n <= 0 || n > static_cast<kal_intptr>(sizeof name))
+        throw std::runtime_error("openkal.plugin: this system does not name the program, beside which okplug lies");
+    return std::filesystem::absolute(std::filesystem::path(std::u8string(name, name + n))).lexically_normal();
+}
+
+std::string value_of(const std::string& name) {
+    const kal_intptr n = kal_env_var(name.data(), name.size(), nullptr, 0);
+    if (n <= 0) return {};
+    std::string value(static_cast<std::size_t>(n), '\0');
+    if (kal_env_var(name.data(), name.size(), value.data(), value.size()) != n) return {};
+    return value;
+}
+
 namespace {
 
 namespace wire = openkal_plugin_wire;
@@ -60,14 +77,6 @@ std::string generic(const std::filesystem::path& path) {
 
 std::filesystem::path whole_name(const std::filesystem::path& path) {
     return std::filesystem::absolute(path).lexically_normal();
-}
-
-std::filesystem::path this_program() {
-    char name[4096];
-    const kal_intptr n = kal_env_image(name, sizeof name);
-    if (n <= 0 || n > static_cast<kal_intptr>(sizeof name))
-        throw std::runtime_error("openkal.plugin: this system does not name the program, beside which okplug lies");
-    return whole_name(std::filesystem::path(std::u8string(name, name + n)));
 }
 
 struct Directory {
@@ -163,14 +172,6 @@ private:
     std::vector<Asked> asked_;
     std::vector<Directory> directories_;
 };
-
-std::string value_of(const std::string& name) {
-    const kal_intptr n = kal_env_var(name.data(), name.size(), nullptr, 0);
-    if (n <= 0) return {};
-    std::string value(static_cast<std::size_t>(n), '\0');
-    if (kal_env_var(name.data(), name.size(), value.data(), value.size()) != n) return {};
-    return value;
-}
 
 // The directories of OKRUN_PATH, where a run-time of images lies (docs/images.md).
 std::vector<std::filesystem::path> run_time_directories() {

@@ -7,7 +7,7 @@ out=$(cd "$1" && pwd)
 shift
 for arch in "$@"; do
   mkdir -p "$out/$arch"
-  for variant in v1 grown parameter order field result; do
+  for variant in v1 grown parameter order field result two; do
     ( cd "$here/plugin" && PLUGIN_VARIANT=$variant "${MCPP:-mcpp}" build --release --target "$arch-openkal" )
     cp "$(ls -t "$here/plugin/target/$arch-openkal"/*/bin/libblur.okso | head -1)" "$out/$arch/$variant.okso"
   done

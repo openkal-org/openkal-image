@@ -153,7 +153,7 @@ void replace() {
 }
 
 void refused() {
-    for (const char* variant : { "parameter", "order", "field", "result" }) {
+    for (const char* variant : { "parameter", "order", "field", "result", "two" }) {
         try {
             open<acme::Filter>(file(variant));
             say("{}: opened", variant);
@@ -240,6 +240,133 @@ void confinement() {
     say("the network: {}", defect->network());
 }
 
+// The kibibytes this process holds, where the system says; else 0.
+std::uint64_t resident() {
+    std::ifstream status("/proc/self/status");
+    for (std::string line; std::getline(status, line);)
+        if (line.starts_with("VmRSS:")) return std::strtoull(line.c_str() + 6, nullptr, 10);
+    return 0;
+}
+
+// What outlives the objects of one version, kept while the file is replaced under it.
+struct Kept {
+    plugin::buffer of_thread = plugin::buffer(2), of_local = plugin::buffer(2);
+    std::exception_ptr failure;
+    std::jthread holder;
+    std::latch made{ 1 }, ends{ 1 };
+
+    explicit Kept(const std::filesystem::path& at) {
+        std::ranges::fill(of_thread.bytes(), std::byte{ 0 });
+        std::ranges::fill(of_local.bytes(), std::byte{ 0 });
+        open<acme::Lasting>(at)->thread(of_thread);
+        holder = std::jthread([this, lasting = open<acme::Lasting>(at)]() mutable {
+            lasting->local(of_local);
+            lasting.reset();
+            made.count_down();
+            ends.wait();
+        });
+        made.wait();
+        try {
+            Console console;
+            open<acme::Filter>(at)->apply({ 1, 1, { 10 } }, 2, console);
+        } catch (...) {
+            failure = std::current_exception();
+        }
+    }
+};
+
+// The plugin of `v1' as another build of it: two files of one build identity are one image to the loader, so a version
+// states its own in the note the linker wrote.
+void another_build(const std::filesystem::path& made, int version) {
+    std::ifstream from(file("v1"), std::ios::binary);
+    std::string bytes{ std::istreambuf_iterator<char>(from), {} };
+    const auto note = bytes.find(std::string_view("\x03\0\0\0GNU\0", 8));   // its type, then its owner
+    if (note == std::string::npos) throw std::runtime_error("the plugin states no build identity");
+    std::memcpy(bytes.data() + note + 8, &version, sizeof version);
+    std::ofstream(made, std::ios::binary | std::ios::trunc) << bytes;
+}
+
+// A file replaced and opened again a thousand times: each version is another image, which goes with what came from it,
+// unless something of it goes on --- a thread, an object of a thread's own, a failure that is kept.
+void replaced() {
+    const auto swapped = directory / "replaced.okso";
+    const auto put = [&](int version) {
+        const auto made = directory / "replaced.new";
+        another_build(made, version);
+        std::error_code held;
+        std::filesystem::rename(made, swapped, held);
+        if (held) {   // a system that lets nothing be put over a file an image is loaded from
+            const auto aside = directory / std::format("replaced.{}", version);
+            std::filesystem::rename(swapped, aside);
+            std::filesystem::rename(made, swapped);
+        }
+        std::error_code still_held;
+        std::filesystem::remove(directory / std::format("replaced.{}", version - 1), still_held);
+    };
+    std::vector<std::unique_ptr<Kept>> kept;
+    std::uint64_t after_two_hundred = 0;
+    for (int version = 1; version <= 1000; ++version) {
+        put(version);
+        const auto filter = open<acme::Filter>(swapped);
+        if (filter->add(version, 0) != version) throw std::runtime_error("a version answers wrongly");
+        if (version % 100 == 0) kept.push_back(std::make_unique<Kept>(swapped));
+        if (version == 200) after_two_hundred = resident();
+    }
+    say("replaced 1000 times");
+    // Eight more versions are held than after two hundred; eight hundred held would be hundreds of megabytes more.
+    const auto now = resident();
+    std::println(stderr, "resident: {} KiB after 200 versions, {} KiB after 1000", after_two_hundred, now);
+    if (after_two_hundred != 0 && now > after_two_hundred + 64 * 1024)
+        say("memory grows: {} KiB after 200 versions, {} KiB after 1000", after_two_hundred, now);
+    int threads = 0, locals = 0, failures = 0;
+    for (const auto& held : kept) {
+        held->of_thread.bytes()[0] = std::byte{ 1 };
+        held->ends.count_down();
+        held->holder.join();
+        const auto from = std::chrono::steady_clock::now();
+        const auto done = [](const plugin::buffer& told) {
+            return std::atomic_ref<std::byte>(told.bytes()[1]).load() == std::byte{ 1 };
+        };
+        while (!done(held->of_thread) && std::chrono::steady_clock::now() - from < std::chrono::seconds(60))
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        threads += done(held->of_thread);
+        locals += done(held->of_local);
+        try {
+            std::rethrow_exception(held->failure);
+        } catch (const std::exception& error) {
+            failures += std::string_view(error.what()) == "a strength above one is too much";
+        }
+    }
+    say("threads that went on: {}", threads);
+    say("objects of a thread's own that were destroyed: {}", locals);
+    say("failures still read: {}", failures);
+}
+
+// A host of version 2 of the interface and a plugin of each version: the earlier one through the interface's compat/.
+void earlier() {
+    for (const char* variant : { "two", "v1" }) {
+        const auto filter = open<acme::Filter>(file(variant));
+        say("{}: {}", variant, filter->name());
+        use(*filter);
+    }
+}
+
+// Where the plugins of an interface are installed: beside the program, and in the environment's directory.
+void installed() {
+    std::vector<std::string> refused;
+    const auto found = plugin::find<acme::Filter>(&refused);
+    for (const auto& one : found) {
+        const auto name = one.file.filename().u8string();
+        say("found: {} ({})", one.name, std::string(name.begin(), name.end()));
+    }
+    for (const auto& why : refused) {
+        const auto line = why.substr(0, why.find('\n'));
+        const auto at = line.find_last_of("/\\", line.find(".okso"));
+        say("refused: {}", at == std::string::npos ? line : line.substr(at + 1));
+    }
+    if (!found.empty()) say("opened: {}", open<acme::Filter>(found.front().file)->name());
+}
+
 // Ends while two plugins are open and one is in a call that does not return: their programs end with this one.
 [[noreturn]] void abandon() {
     where = plugin::apart;
@@ -256,14 +383,27 @@ void confinement() {
 
 int main(int argc, char** argv) {
     const std::string_view place = argc == 3 ? argv[2] : "here";
-    if ((argc != 2 && argc != 3) || (place != "here" && place != "apart" && place != "confined" && place != "abandon")) {
-        std::println(stderr, "usage: plugin-host <directory of the plugins> [here|apart|confined|abandon]");
+    constexpr std::string_view modes[] = { "here", "apart", "confined", "earlier", "replace", "find", "abandon" };
+    if ((argc != 2 && argc != 3) || !std::ranges::contains(modes, place)) {
+        std::println(stderr,
+                     "usage: plugin-host <directory of the plugins> [here|apart|confined|earlier|replace|find|abandon]");
         return 2;
     }
     directory = std::filesystem::absolute(argv[1]);
     where = place == "apart" ? plugin::apart : place == "confined" ? plugin::confined : plugin::here;
     try {
         if (place == "abandon") abandon();
+        if (place == "replace" || place == "find" || place == "earlier") {
+            if (place == "earlier") {
+                earlier();
+                where = plugin::apart;
+                earlier();
+            } else {
+                place == "replace" ? replaced() : installed();
+            }
+            say("done");
+            return 0;
+        }
         if (where == plugin::confined) {
             try {
                 open<acme::Filter>(file("v1"));

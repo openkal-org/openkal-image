@@ -2,6 +2,7 @@
 # test.sh <plugins of one architecture> <command of the host...>: the host of this example in every place, against
 # expected/. <command of the host> is what runs it, a loader before the image included.
 set -euo pipefail
+command -v timeout > /dev/null || timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }   # macOS has none
 here=$(cd "$(dirname "$0")" && pwd)
 plugins=$1
 shift
@@ -36,6 +37,27 @@ for place in here apart confined; do
     grep -E '^(one call|opening|private memory)' "$work/err" || true
     if [ $place = apart ]; then grep -q '^plugin: started v1' "$work/err"; fi   # what the plugin printed
 done
+"$here/replace.sh" "$plugins" "$@"
+# Installed plugins: beside the host's file (the last word of its command) and in an environment's directory.
+bin=$(cd "$(dirname "${@: -1}")" && pwd)
+rm -rf "$work/run" && mkdir -p "$work/run" && cp "$plugins"/*.okso "$work/run/"
+find_mode() {
+    (export XLINGS_SUBOS_LIB=$work/env; timeout 120 "$@" "$work/run" find 2> "$work/err") | tr -d '\r' > "$work/found" || { cat "$work/err"; exit 1; }
+}
+find_mode "$@"
+diff "$work/found" "$here/expected/find-none.txt" || { echo "find of nothing: differs" >&2; exit 1; }
+beside="$bin/plugins/acme.Filter"
+[ ! -e "$beside" ] || { echo "$beside is there already" >&2; exit 1; }
+trap 'rm -rf "$work" "$beside"' EXIT
+environment="$work/env/openkal/plugins/acme.Filter"
+mkdir -p "$beside" "$environment/blur"
+cp "$plugins/grown.okso" "$beside/beside.okso"
+cp "$plugins/v1.okso" "$environment/blur/blur.okso"
+cp "$plugins/v1.okso" "$plugins/parameter.okso" "$environment/"
+find_mode "$@"
+rm -rf "$beside"
+diff "$work/found" "$here/expected/find.txt" || { cat "$work/err"; echo "find: differs" >&2; exit 1; }
+echo "find: as expected"
 # The host ends while a plugin of its is in a call: the pipe it wrote to closes only when no program it started is left.
 rm -rf "$work/run" && mkdir -p "$work/run" && cp "$plugins"/*.okso "$work/run/"
 timeout 120 "$@" "$work/run" abandon 2>&1 | cat > "$work/abandon.txt"

@@ -102,3 +102,25 @@ private:
     }
 #endif
 };
+
+// The byte of memory both sides see, written and read by two threads.
+inline std::atomic_ref<std::byte> told_byte(const openidl::Buffer& told, std::size_t at) {
+    return std::atomic_ref<std::byte>(told.bytes()[at]);
+}
+
+struct Stays final : acme::Lasting {
+    void thread(openidl::Buffer told) override {
+        std::thread([told] {
+            while (told_byte(told, 0).load() == std::byte{ 0 }) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            told_byte(told, 1).store(std::byte{ 1 });
+        }).detach();
+    }
+    void local(openidl::Buffer told) override {
+        struct Last {
+            openidl::Buffer told;
+            ~Last() { if (told.size() > 1) told_byte(told, 1).store(std::byte{ 1 }); }
+        };
+        thread_local Last last;
+        last.told = std::move(told);
+    }
+};

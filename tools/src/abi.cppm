@@ -43,6 +43,13 @@ export namespace okld_abi {
 // the status okld ends with.
 int run(const std::vector<std::string>& args);
 
+// An interface a plugin's image states it provides (openkal.plugin's openkal_plugin.h), and its description
+// (openidl, clause 4); read from the file without loading it.
+struct provided {
+    std::string name, description;
+};
+std::vector<provided> provided_by(const std::vector<unsigned char>& image);
+
 }  // namespace okld_abi
 
 module :private;
@@ -1246,10 +1253,224 @@ int list(const command& c) {
     return 0;
 }
 
+// The bytes of an image at an address it states, where the file holds them: a PT_LOAD segment's. The image is a
+// stranger's, so every number is held to the file.
+const unsigned char* at_address(const std::vector<unsigned char>& image, okld_u64 address, okld_u64 length) {
+    const auto read = [&](okld_u64 offset, int bytes) {
+        okld_u64 value = 0;
+        if (offset + static_cast<okld_u64>(bytes) <= image.size())
+            for (int i = 0; i < bytes; ++i) value |= okld_u64{ image[offset + i] } << (8 * i);
+        return value;
+    };
+    const okld_u64 headers = read(32, 8), size = read(54, 2), count = read(56, 2);   // e_phoff, e_phentsize, e_phnum
+    for (okld_u64 i = 0; i < count; ++i) {
+        const okld_u64 header = headers + i * size;
+        if (read(header, 4) != 1) continue;   // PT_LOAD
+        const okld_u64 offset = read(header + 8, 8), vaddr = read(header + 16, 8), filesz = read(header + 32, 8);
+        if (address < vaddr || address - vaddr > filesz || length > filesz - (address - vaddr)) continue;
+        if (offset > image.size() || filesz > image.size() - offset) return nullptr;
+        return image.data() + offset + (address - vaddr);
+    }
+    return nullptr;
+}
+
+// THE INTERFACES A PLUGIN PROVIDES (openkal.plugin's openkal_plugin.h), read from the file without loading it: the
+// object the image exports and the statements it points to, whose pointers are what its relocations make them.
+}  // namespace
+
+std::vector<provided> provided_by(const std::vector<unsigned char>& image) {
+    struct Symbols {
+        std::map<std::string_view, okld_u64> values;
+        okld_u64 plugin = 0;
+    } symbols;
+    okld_why why{};
+    if (okld_dynamic_symbols(image.data(), image.size(), [](const okld_symbol_entry* s, void* c) {
+            auto& found = *static_cast<Symbols*>(c);
+            if (!s->defined) return;
+            found.values.emplace(s->name, s->value);
+            if (std::string_view(s->name) == "openkal_plugin") found.plugin = s->value;
+        }, &symbols, &why) < 0 || symbols.plugin == 0)
+        return {};
+    struct Pointers {
+        const Symbols* symbols;
+        std::map<okld_u64, okld_u64> targets;
+    } pointers{ &symbols, {} };
+    if (okld_relocations(image.data(), image.size(), [](const okld_relocation_entry* r, void* c) {
+            auto& found = *static_cast<Pointers*>(c);
+            okld_u64 target = r->addend;
+            if (r->symbol && *r->symbol) {
+                const auto value = found.symbols->values.find(r->symbol);
+                if (value == found.symbols->values.end()) return;
+                target += value->second;
+            }
+            found.targets[r->address] = target;
+        }, &pointers, &why) < 0)
+        return {};
+    const auto word = [&](okld_u64 address) -> okld_u32 {
+        const unsigned char* at = at_address(image, address, 4);
+        return at ? static_cast<okld_u32>(at[0] | at[1] << 8 | at[2] << 16 | static_cast<okld_u32>(at[3]) << 24) : 0;
+    };
+    // struct openkal_plugin { uint32 size, format; first; end; runtime }; format 1.
+    if (word(symbols.plugin) < 32 || word(symbols.plugin + 4) != 1) return {};
+    const okld_u64 first = pointers.targets[symbols.plugin + 8], end = pointers.targets[symbols.plugin + 16];
+    const auto text = [&](okld_u64 address) {
+        std::string out;
+        for (okld_u64 i = 0; i < (1u << 20); ++i) {
+            const unsigned char* c = at_address(image, address + i, 1);
+            if (!c || *c == 0) break;
+            out.push_back(*c == '\n' || (*c >= 0x20 && *c != 0x7f) ? static_cast<char>(*c) : '?');
+        }
+        return out;
+    };
+    std::vector<provided> out;
+    // A statement: its size, the layout's count, then name, description, layout, make, call.
+    for (okld_u64 at = first; at < end && out.size() < 4096;) {
+        const okld_u32 size = word(at);
+        if (size < 48 || size > end - at) break;
+        provided one{ text(pointers.targets[at + 8]), text(pointers.targets[at + 16]) };
+        std::ranges::replace(one.name, '\n', '?');
+        if (!one.name.empty()) out.push_back(std::move(one));
+        at += size;
+    }
+    return out;
+}
+
+namespace {
+
+
+// --- the interfaces of plugins ---------------------------------------------
+//
+// An interface package keeps the descriptions it released in `interfaces.txt', and the major version it released
+// them as. Within one major version a description only grows at its end (openidl, clause 7).
+
+struct released {
+    version at;
+    std::map<std::string, std::string> descriptions;   // by interface
+};
+
+std::optional<released> released_in(const fs::path& file) {
+    if (!fs::exists(file)) return std::nullopt;
+    released out;
+    std::string name;
+    for (const auto& line : lines_of(file)) {
+        if (line.starts_with("#")) continue;
+        if (line.starts_with("version ")) {
+            if (const auto at = version_of(line.substr(8))) out.at = *at;
+        } else if (line.starts_with("provides ")) {
+            name = line.substr(9);
+        } else if (!name.empty() && !line.empty()) {
+            out.descriptions[name] += line + "\n";
+        }
+    }
+    return out;
+}
+
+// The blocks of a description, by their first lines.
+std::map<std::string, std::vector<std::string>> blocks_of(const std::string& description) {
+    std::map<std::string, std::vector<std::string>> out;
+    std::string head;
+    for (const auto& line : split_lines(description))
+        if (line.starts_with("  ")) out[head].push_back(line);
+        else out[head = line];
+    return out;
+}
+
+// What `now' changes of `was' beyond adding at the end, a function with a default.
+void no_addition(const std::string& name, const std::string& was, const std::string& now, std::vector<std::string>& out) {
+    const auto bare = [](std::string line) {
+        if (line.ends_with(" {}")) line.resize(line.size() - 3);
+        return line;
+    };
+    const auto after = blocks_of(now);
+    for (const auto& [head, lines] : blocks_of(was)) {
+        const auto found = after.find(head);
+        if (found == after.end()) {
+            out.push_back(std::format("{}: `{}' is no more", name, head));
+            continue;
+        }
+        const auto& is = found->second;
+        const auto differs = std::ranges::mismatch(lines, is, {}, bare, bare);
+        if (differs.in1 != lines.end()) {
+            out.push_back(std::format("{}: {}: `{}' is now {}", name, head, differs.in1->substr(2),
+                                      differs.in2 == is.end() ? std::string("gone")
+                                                              : std::format("`{}'", differs.in2->substr(2))));
+        } else if (head.starts_with("interface ")) {
+            for (auto added = differs.in2; added != is.end(); ++added)
+                if (!added->ends_with(" {}"))
+                    out.push_back(std::format("{}: {}: `{}' is added without a default", name, head, added->substr(2)));
+        }
+    }
+}
+
+void interfaces_against(const std::map<std::string, std::string>& was,
+                        const std::map<std::string, std::string>& now, std::vector<std::string>& out) {
+    for (const auto& [name, description] : was) {
+        const auto found = now.find(name);
+        if (found == now.end()) out.push_back(std::format("{}: provided before, and not now", name));
+        else no_addition(name, description, found->second, out);
+    }
+}
+
+std::map<std::string, std::string> descriptions_of(const std::string& image) {
+    const auto bytes = bytes_of(image);
+    if (!bytes) throw cannot{ std::format("{} cannot be read", image) };
+    std::map<std::string, std::string> out;
+    for (auto& one : provided_by(*bytes)) out.emplace(std::move(one.name), std::move(one.description));
+    return out;
+}
+
+// A ledger of interfaces is a directory that keeps `interfaces.txt' and no names, or is to keep it for the image.
+bool of_interfaces(const fs::path& ledger, const std::string& image) {
+    if (fs::exists(ledger / "names.txt")) return false;
+    if (fs::exists(ledger / "interfaces.txt")) return true;
+    return !image.empty() && !fs::exists(ledger) && ledger.extension() != ".txt" && !descriptions_of(image).empty();
+}
+
+constexpr std::string_view kAnotherMajor =
+    "an interface grows at its end; any other change is another major version of its package, with a ledger of its own";
+
+int check_interfaces(const command& c) {
+    const auto was = released_in(fs::path(c.paths[0]) / "interfaces.txt");
+    std::vector<std::string> out;
+    if (was && c.paths.size() == 2) interfaces_against(was->descriptions, descriptions_of(c.paths[1]), out);
+    if (const auto earlier = c.value("--since"); was && !earlier.empty())
+        if (const auto before = released_in(fs::path(earlier) / "interfaces.txt"); before && before->at.major == was->at.major)
+            interfaces_against(before->descriptions, was->descriptions, out);
+    if (!out.empty()) out.emplace_back(kAnotherMajor);
+    return said(out);
+}
+
+int update_interfaces(const command& c) {
+    const auto at = version_of(c.value("--version"));
+    if (c.paths.size() != 2 || !at) throw cannot{ std::string(kUsage) };
+    const fs::path file = fs::path(c.paths[0]) / "interfaces.txt";
+    const auto now = descriptions_of(c.paths[1]);
+    if (const auto was = released_in(file); was && at->major <= was->at.major) {
+        std::vector<std::string> out;
+        interfaces_against(was->descriptions, now, out);
+        if (!out.empty()) {
+            out.emplace_back(kAnotherMajor);
+            return said(out);
+        }
+    }
+    std::vector<std::string> lines{
+        "# The interfaces of this package as they were released (openkal-image, docs/abi.md).",
+        std::format("version {}.{}.{}", at->major, at->minor, at->patch) };
+    for (const auto& [name, description] : now) {
+        lines.push_back("provides " + name);
+        for (auto& line : split_lines(description)) lines.push_back(std::move(line));
+    }
+    std::error_code ec;
+    fs::create_directories(c.paths[0], ec);
+    put_lines(file, lines);
+    return 0;
+}
+
 // --- check -----------------------------------------------------------------------
 
 int check_ledger(const command& c) {
     if (c.paths.empty() || c.paths.size() > 2) throw cannot{ std::string(kUsage) };
+    if (of_interfaces(c.paths[0], c.paths.size() == 2 ? c.paths[1] : std::string())) return check_interfaces(c);
     std::optional<image_facts> image;
     if (c.paths.size() == 2) image = image_at(c.paths[1]);
     const auto l = ledger_at(c.paths[0], image ? image->arch : "", false, false);
@@ -1320,6 +1541,7 @@ void update_offered(update_of& u, entry& e) {
 int update(const command& c) {
     const auto at = version_of(c.value("--version"));
     if (c.paths.size() != 2 || !at) throw cannot{ std::string(kUsage) };
+    if (of_interfaces(c.paths[0], c.paths[1])) return update_interfaces(c);
     const auto image = image_at(c.paths[1]);
     const auto l = ledger_at(c.paths[0], image.arch, c.flags.contains("--per-arch"), true);
     auto n = names_of(l, true);

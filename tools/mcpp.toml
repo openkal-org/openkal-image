@@ -20,7 +20,7 @@ openkal     = { version = "0.27.5", override = true }
 openkal-linux = { version = "0.28.9", override = true }
 
 [target.'cfg(os = "macos")'.dependencies]
-openkal-macos = { version = "0.25.5", override = true }
+openkal-macos = { version = "0.25.7", override = true }
 
 [target.'cfg(os = "windows")'.dependencies]
 openkal-windows = { version = "0.24.8", override = true }

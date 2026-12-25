@@ -42,7 +42,7 @@ auto image  = filter->apply(input, 0.5, log);
 |---|---|
 | `open<I>(file, options)` | a new object of the plugin's, `std::shared_ptr<I>`; it keeps the plugin, or its program, for as long as it lives |
 | `open<I>(file, place)` | the same with the place alone |
-| `find<I>()` | the plugins of the interface that are installed: beside the program, in `plugins/<interface>/`, then in the environment's `lib/openkal/plugins/<interface>/`; each with its file and its name |
+| `find<I>()` | the plugins of the interface that are installed ([below](#the-plugins-that-are-installed)), each with its file and its name |
 | `mismatch` | thrown by `open`: the file provides another form of the interface, or none |
 | `openidl::Failed` | an exception of the plugin's of a type that is not a standard one |
 | `openidl::Ended` | the plugin's program ended |
@@ -60,6 +60,20 @@ blur.okso was built for another form of this interface
 
 What may differ is what [openidl, clause 7](https://github.com/openlifa/openidl/blob/main/SPEC.md#7-two-versions-of-an-interface)
 allows: functions and fields added at the end.
+
+## The plugins that are installed
+
+`find<I>()` lists the `.okso` and `.okb` files of two directories, in this order, `<interface>` being the interface's
+name with `.` for `::` (`plugins/acme.Filter`):
+
+| Directory | For |
+|---|---|
+| `plugins/<interface>/` beside the program | what a program brings, or a user puts there |
+| `$XLINGS_SUBOS_LIB/openkal/plugins/<interface>/` | what is installed into the environment |
+
+A file lies there directly, and its name is the file's without the extension, or in a directory of the package that
+installed it, and its name is the package's. A directory that is not there holds nothing. None of the files' code runs.
+A file that provides no `I` of this program's forms is left out; `find<I>(&refused)` says why, a line for each.
 
 ## Where a plugin runs
 
@@ -135,16 +149,30 @@ parameters are numbers, `bool`, `char`, text or enumerations, given as words, an
 
 ## A plugin that is replaced
 
-A file is the image it contains. Opened again while it is unchanged, it is the same image; changed, it is another beside
-the first, and the objects of the first keep it. The state of an object does not pass to the new version: an interface
+A file is the image it contains, told by the identity its link gave it ([images.md](images.md#which-image)). Opened
+again while that is the same, it is the same image; rebuilt and put in its place, it is another beside the first, and
+the objects of the first keep it. The state of an object does not pass to the new version: an interface
 that needs it has functions to save and restore it. Windows lets no file be put over one that an image is loaded from:
 there the old file is renamed aside first, as with a library of the system.
 
 ## An interface that changes
 
 Functions and fields are added at the end, a function with a default. A change that is none of these makes another
-interface: the package gets a new major version, whose `compat/` offers the plugins of the earlier one through the
-current interface, and the hosts built with it open both. `okld abi check` holds a package to that (`abi.md`).
+interface: the package gets a new major version, and `okld abi check` holds it to that
+([abi.md](abi.md#interfaces-of-plugins)). The package then answers for the plugins of the earlier version through the
+current interface ([openidl, clause 7.1](https://github.com/openlifa/openidl/blob/main/SPEC.md#71-earlier-forms)):
+
+| In the package | What it is |
+|---|---|
+| the current declarations, `acme.filter.current` | generated as any interface |
+| the declarations of version 1 as they were released, `acme.filter.v1`, in `namespace acme::v1` | generated with `.declared_in = "acme::v1", .stated_as = "acme"` |
+| `compat/` | a class derived from `openidl::Interface<acme::Filter>::From<acme::v1::Filter>` that writes what changed, and `openidl::Earlier<acme::Filter>`, which names it |
+| the module `acme.filter` | exports the current declarations and imports `compat/` |
+
+A host built with version 2 opens the plugins of both, `find` lists both, and a plugin's author sees the current
+interface alone. What did not change is forwarded by the generated adapter; a function it cannot forward is left pure,
+so a host does not build until it is written. [`examples/plugin/interface`](../examples/plugin/interface) is such a
+package.
 
 ## What an image states
 

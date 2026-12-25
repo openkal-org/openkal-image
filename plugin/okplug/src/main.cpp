@@ -381,5 +381,7 @@ int main(int argc, char** argv) {
     } catch (const std::exception& error) {
         return fail(error.what());
     }
-    return fail("okplug describe <file>\n       okplug call <file> <function> [argument...]", 2);
+    const std::string usage = "usage: okplug describe <file>\n       okplug call <file> <function> [argument...]\n";
+    kal_stream_write(kal_stderr(), usage.data(), usage.size());
+    return 2;
 }

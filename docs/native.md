@@ -77,4 +77,9 @@ An image has a C library of its own. As between two libraries of Windows that ea
   the flushes;
 - an exception does not cross. A binding catches it on one side and throws it again on the other.
 
+On Windows the loader registers no unwind data with the system for the frames of an image, and the system's unwinder
+cannot walk them: a `__try' around a call into an image is not reached by a fault of the image, and a debugger or a
+crash dump of the system does not walk through its frames (`okgdb.py' and `oklldb.py' do). A fault ends the program
+with its exception's status.
+
 [`examples/native`](../examples/native) is such a program: its tests are these statements, run on every system.

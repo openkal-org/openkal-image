@@ -60,6 +60,12 @@ public:
 /// Memory both sides see.
 using buffer = openidl::Buffer;
 
+/// A plugin that is installed (`find').
+struct installed {
+    std::filesystem::path file;
+    std::string name;   ///< the package that installed it, else the file's name without its extension
+};
+
 }  // namespace openkal::plugin
 
 namespace openkal::plugin::detail {
@@ -92,6 +98,10 @@ struct Found {
 
 Found find(const std::filesystem::path& file, const options& how, const Wanted& wanted);
 Found find_apart(const std::filesystem::path& file, const options& how, const Wanted& wanted);
+std::vector<installed> list_installed(std::span<const Wanted> forms, std::vector<std::string>* refused);
+// The program's own file, and a named value of its environment (src/apart.cpp).
+std::filesystem::path this_program();
+std::string value_of(const std::string& name);
 
 // The names a host of this kind finds `okplug' by beside itself (src/image, src/native).
 std::span<const std::string_view> programs() noexcept;
@@ -144,6 +154,16 @@ private:
     std::string gone_;
 };
 
+// What a host of `I' asks of a file: its own form of the interface, then the earlier ones the interface's package
+// states (openidl::Earlier).
+template <class I> Wanted wanted_of() {
+    using Stated = openidl::Interface<I>;
+    return { Stated::name, Stated::description, Stated::layout };
+}
+template <class I, class... F> std::array<Wanted, sizeof...(F) + 1> forms_of(std::type_identity<std::tuple<F...>>) {
+    return { wanted_of<I>(), wanted_of<typename F::earlier>()... };
+}
+
 // The host's side of the message form, connected to a new side of the plugin's; it holds the image.
 std::shared_ptr<openidl::Side> connect(const Found& found);
 
@@ -183,6 +203,45 @@ template <class I, class T>
 
 }  // namespace openkal::plugin::detail
 
+namespace openkal::plugin {
+
+namespace detail {
+
+// A new object of the plugin's in `file', which provides `I' as this form of it states it.
+template <class I> std::shared_ptr<I> open_form(const std::filesystem::path& file, const options& how) {
+    using Stated = openidl::Interface<I>;
+    const Wanted wanted = wanted_of<I>();
+    Found found = how.where == here ? find(file, how, wanted) : find_apart(file, how, wanted);
+    if (found.direct) {
+        I* object = static_cast<I*>(found.statement->make());
+        return std::shared_ptr<I>(object, [image = std::move(found.image)](I* made) { delete made; });
+    }
+    const std::shared_ptr<openidl::Side> side = found.apart ? found.apart : connect(found);
+    if (!found.agreement.mine.empty()) side->agree(found.agreement.mine, Stated::blocks);
+    return side->template make<I>();
+}
+
+// The first of the earlier forms of `I' that the file provides, behind its adapter; nothing where it provides none.
+template <class I, class... F>
+std::shared_ptr<I> open_earlier(const std::filesystem::path& file, const options& how, std::type_identity<std::tuple<F...>>) {
+    std::shared_ptr<I> out;
+    const auto with = [&]<class Form>(std::type_identity<Form>) {
+        try {
+            // Not `std::make_shared': this is instantiated in every unit that calls `open' (openidl, `Side::make').
+            out = std::shared_ptr<I>(new Form(open_form<typename Form::earlier>(file, how)));
+            return true;
+        } catch (const mismatch&) {
+            return false;
+        }
+    };
+    (void)(with(std::type_identity<F>{}) || ...);
+    return out;
+}
+
+}  // namespace detail
+
+}  // namespace openkal::plugin
+
 export namespace openkal::plugin {
 
 /// An image states that it provides `I', implemented by `T'. Declared once for each in a plugin:
@@ -201,22 +260,28 @@ template <class I, class T> struct provides {
 /// process holds under it, else one the program carries, else a file beside the program. It keeps the plugin for as
 /// long as it lives. Throws `mismatch' where the file provides another form of the interface or none, and
 /// `std::runtime_error' where it cannot be opened.
+/// A file of an earlier form that the interface's package answers for is opened in that form.
 template <class I>
 [[nodiscard]] std::shared_ptr<I> open(const std::filesystem::path& file, const options& how = {}) {
-    using Stated = openidl::Interface<I>;
-    const detail::Wanted wanted{ Stated::name, Stated::description, Stated::layout };
-    detail::Found found = how.where == here ? detail::find(file, how, wanted) : detail::find_apart(file, how, wanted);
-    if (found.direct) {
-        I* object = static_cast<I*>(found.statement->make());
-        return std::shared_ptr<I>(object, [image = std::move(found.image)](I* made) { delete made; });
+    try {
+        return detail::open_form<I>(file, how);
+    } catch (const mismatch&) {
+        if (auto earlier = detail::open_earlier<I>(file, how, std::type_identity<typename openidl::Earlier<I>::forms>{}))
+            return earlier;
+        throw;
     }
-    const std::shared_ptr<openidl::Side> side = found.apart ? found.apart : detail::connect(found);
-    if (!found.agreement.mine.empty()) side->agree(found.agreement.mine, Stated::blocks);
-    return side->template make<I>();
 }
 
 template <class I> [[nodiscard]] std::shared_ptr<I> open(const std::filesystem::path& file, place where) {
     return open<I>(file, options{ .where = where });
+}
+
+/// The plugins of `I' that are installed: the `.okso' and `.okb' files beside the program in `plugins/<interface>/',
+/// then in the environment's `$XLINGS_SUBOS_LIB/openkal/plugins/<interface>/', each directly or in a directory of the
+/// package that installed it; <interface> is the interface's name with `.' for `::'. None of their code runs. A file
+/// that provides no `I' of this program's forms is left out, and `refused', where given, is told why in a line of each.
+template <class I> [[nodiscard]] std::vector<installed> find(std::vector<std::string>* refused = nullptr) {
+    return detail::list_installed(detail::forms_of<I>(std::type_identity<typename openidl::Earlier<I>::forms>{}), refused);
 }
 
 }  // namespace openkal::plugin

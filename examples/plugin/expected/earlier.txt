@@ -1,0 +1,33 @@
+plugin: started two
+two: blur #1
+  log: applying (on the calling thread; asked back: 4)
+  log: applying, said by a thread of the plugin's (on another thread; asked back: 4)
+applied: 4x1 10 15 25 35
+add: 5
+invalid_argument: a strength is not negative
+Failed: acme::Busy@acme.filter.current: a strength above one is too much
+plugin: ended two
+plugin: started v1
+v1: blur #1
+  log: applying (on the calling thread; asked back: 4)
+  log: applying, said by a thread of the plugin's (on another thread; asked back: 4)
+applied: 4x1 10 15 25 35
+add: 5
+invalid_argument: a strength is not negative
+Failed: acme::Busy@acme.filter: a strength above one is too much
+plugin: ended v1
+two: blur #1
+  log: applying (on the calling thread; asked back: 4)
+  log: applying, said by a thread of the plugin's (on another thread; asked back: 4)
+applied: 4x1 10 15 25 35
+add: 5
+invalid_argument: a strength is not negative
+Failed: acme::Busy@acme.filter.current: a strength above one is too much
+v1: blur #1
+  log: applying (on the calling thread; asked back: 4)
+  log: applying, said by a thread of the plugin's (on another thread; asked back: 4)
+applied: 4x1 10 15 25 35
+add: 5
+invalid_argument: a strength is not negative
+Failed: acme::Busy@acme.filter: a strength above one is too much
+done

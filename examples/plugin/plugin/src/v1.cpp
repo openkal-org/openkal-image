@@ -14,3 +14,4 @@ static const Announce announce{ "v1" };
 constinit openkal::plugin::provides<acme::Filter, Blur<double, int>> blur;
 constinit openkal::plugin::provides<acme::Store, Memory> memory;
 constinit openkal::plugin::provides<acme::Defect, Broken> defect;
+constinit openkal::plugin::provides<acme::Lasting, Stays> lasting;

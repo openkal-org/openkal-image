@@ -86,11 +86,10 @@ openidl::Agreement agreed(const std::string& file, const Wanted& wanted, const c
                                difference.theirs.empty() ? "has none" : difference.theirs));
 }
 
-Found find(const std::filesystem::path& file, const options& how, const Wanted& wanted) {
-    if (!how.read.empty() || !how.write.empty() || how.memory != 0 || how.processor.count() != 0 || how.call.count() != 0)
-        throw std::invalid_argument("openkal.plugin: a plugin `here' has what the host has: `read', `write', `memory', "
-                                    "`processor' and `call' hold a plugin that runs apart");
-    const std::string name = shown(file);
+namespace {
+
+// A file placed and not started, and its statement of `wanted', compared.
+Found examined(const std::string& name, const Wanted& wanted) {
     Found found;
     found.image = placed(name);
     const auto* stated = static_cast<const struct openkal_plugin*>(oki_symbol(found.image.get(), "openkal_plugin"));
@@ -100,7 +99,65 @@ Found find(const std::filesystem::path& file, const options& how, const Wanted& 
     found.statement = statement_of(*stated, name, wanted.name);
     found.agreement = agreed(name, wanted, found.statement->description);
     found.direct = direct_form(*stated, *found.statement, wanted, found.agreement);
+    return found;
+}
+
+// What a directory holds, by name; nothing where it is not there.
+std::vector<std::filesystem::path> entries(const std::filesystem::path& directory, std::vector<std::string>* refused) {
+    std::error_code error;
+    std::vector<std::filesystem::path> out;
+    for (std::filesystem::directory_iterator at(directory, error), end; !error && at != end; at.increment(error))
+        out.push_back(at->path());
+    if (error && error != std::errc::no_such_file_or_directory && refused)
+        refused->push_back(std::format("{} cannot be read: {}", shown(directory), error.message()));
+    std::ranges::sort(out);
+    return out;
+}
+
+}  // namespace
+
+Found find(const std::filesystem::path& file, const options& how, const Wanted& wanted) {
+    if (!how.read.empty() || !how.write.empty() || how.memory != 0 || how.processor.count() != 0 || how.call.count() != 0)
+        throw std::invalid_argument("openkal.plugin: a plugin `here' has what the host has: `read', `write', `memory', "
+                                    "`processor' and `call' hold a plugin that runs apart");
+    Found found = examined(shown(file), wanted);
     oki_start(found.image.get());
+    return found;
+}
+
+std::vector<installed> list_installed(std::span<const Wanted> forms, std::vector<std::string>* refused) {
+    std::string interface(forms.front().name);
+    for (auto at = interface.find("::"); at != std::string::npos; at = interface.find("::", at)) interface.replace(at, 2, ".");
+    std::vector<std::filesystem::path> places{ this_program().parent_path() / "plugins" / interface };
+    // Made whole: on Windows the loader finds no file by a rooted name without its drive.
+    if (const std::string lib = value_of("XLINGS_SUBOS_LIB"); !lib.empty())
+        places.push_back(std::filesystem::absolute(std::filesystem::path(std::u8string(lib.begin(), lib.end())))
+                         / "openkal" / "plugins" / interface);
+
+    std::vector<installed> found;
+    const auto look = [&](const std::filesystem::path& file, const std::filesystem::path& name) {
+        if (file.extension() != ".okso" && file.extension() != ".okb") return;
+        std::string why;
+        for (const Wanted& wanted : forms) {
+            try {
+                examined(shown(file), wanted);
+                found.push_back({ file, shown(name) });
+                return;
+            } catch (const std::exception& error) {
+                if (why.empty()) why = error.what();   // of the program's own form
+            }
+        }
+        if (refused) refused->push_back(std::move(why));
+    };
+    const auto look_in = [&](const std::filesystem::path& package) {
+        for (const auto& file : entries(package, refused)) look(file, package.filename());
+    };
+    for (const auto& place : places)
+        for (const auto& entry : entries(place, refused)) {
+            std::error_code error;
+            if (std::filesystem::is_directory(entry, error)) look_in(entry);
+            else look(entry, entry.stem());
+        }
     return found;
 }
 

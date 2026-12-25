@@ -1,0 +1,8 @@
+found: beside (beside.okso)
+found: blur (blur.okso)
+found: v1 (v1.okso)
+refused: parameter.okso was built for another form of this interface
+plugin: started grown
+opened: blur #1
+plugin: ended grown
+done

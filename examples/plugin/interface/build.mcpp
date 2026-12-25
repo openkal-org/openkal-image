@@ -5,7 +5,17 @@ import mcpp.openlifa.openidl_gen;
 int main() {
     mcpp::rerun_if_env_changed("PLUGIN_VARIANT");
     const std::string variant = mcpp::env_or("PLUGIN_VARIANT");
-    if (const int failed = mcpp::openlifa::openidl_gen::generate("idl/defect.cppm")) return failed;
-    return mcpp::openlifa::openidl_gen::generate(
+    namespace gen = mcpp::openlifa::openidl_gen;
+    if (const int failed = gen::generate("idl/defect.cppm")) return failed;
+    if (variant == "two" || variant == "two-incomplete") {
+        // Version 2: its declarations, those version 1 was released with, and what answers for a plugin of them.
+        if (const int failed = gen::generate("idl/two.cppm")) return failed;
+        if (const int failed = gen::generate({ .source = "compat/v1.cppm", .declared_in = "acme::v1", .stated_as = "acme" }))
+            return failed;
+        mcpp::source(variant == "two" ? "compat/filter.cppm" : "compat/incomplete.cppm");
+        mcpp::source("compat/module.cppm");
+        return 0;
+    }
+    return gen::generate(
         variant.empty() || variant == "v1" ? std::string("idl/filter.cppm") : "idl/" + variant + ".cppm");
 }

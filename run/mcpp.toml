@@ -38,7 +38,7 @@ opened      = { implies = ["native"], description = "for such a program that car
 
 [defaults."mcpp:kernel-abi=openkal"]
 linux   = "openkal-linux@^0.28.9"
-macos   = "openkal-macos@^0.25.5"
+macos   = "openkal-macos@^0.25.7"
 windows = "openkal-windows@^0.24.8"
 'cfg(os = "freebsd")' = "openkal-freebsd@^0.3.1"
 

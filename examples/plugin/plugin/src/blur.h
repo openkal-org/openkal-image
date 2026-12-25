@@ -12,8 +12,8 @@ struct Announce {
     }
 };
 
-// The types of a parameter and of a result are what two of the variants change.
-template <class Strength, class Sum> struct Blur : acme::Filter {
+// The types of a parameter and of a result are what two of the variants change, and version 2 those of `add'.
+template <class Strength, class Sum, class Term = int> struct Blur : acme::Filter {
     static inline int made = 0;
     const int number = ++made;
 
@@ -30,7 +30,7 @@ template <class Strength, class Sum> struct Blur : acme::Filter {
         return out;
     }
 
-    Sum add(int first, int second) const override { return first + second; }
+    Sum add(Term first, Term second) const override { return first + second; }
 };
 
 struct Memory : acme::Store {

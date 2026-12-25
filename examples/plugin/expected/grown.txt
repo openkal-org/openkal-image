@@ -53,6 +53,10 @@ result.okso was built for another form of this interface
   acme::Filter
     this program   3 std::int32_t add(std::int32_t, std::int32_t) const
     the plugin     3 std::int64_t add(std::int32_t, std::int32_t) const
+two.okso was built for another form of this interface
+  acme::Filter
+    this program   3 std::int32_t add(std::int32_t, std::int32_t) const
+    the plugin     3 std::int64_t add(std::int64_t, std::int64_t) const
 plugin: started v1
 plugin: ended v1
 done
