@@ -273,7 +273,7 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             sudo apt-get update -qq > /dev/null
             sudo apt-get install -y -qq dbus-daemon gnome-keyring > /dev/null
-            git clone --quiet --depth 1 --branch 0.28.9 https://github.com/openkal-org/openkal-linux.git "$RUNNER_TEMP/okl"
+            git clone --quiet --depth 1 --branch 0.28.10 https://github.com/openkal-org/openkal-linux.git "$RUNNER_TEMP/okl"
             eval "$(bash "$RUNNER_TEMP/okl/tools/scratch-secret-service.sh" start "$RUNNER_TEMP/secret-service")"
           fi
           out=$(OKRUN_SECRET_WRITES=1 "$PACKAGED_OKRUN_BIN" out-secret/secret.oke | tr -d '\r')

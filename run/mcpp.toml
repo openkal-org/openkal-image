@@ -37,7 +37,7 @@ carried     = { implies = ["native"], description = "for such a program that mcp
 opened      = { implies = ["native"], description = "for such a program that carries no image: its images are those it opens" }
 
 [defaults."mcpp:kernel-abi=openkal"]
-linux   = "openkal-linux@^0.28.9"
+linux   = "openkal-linux@^0.28.10"
 macos   = "openkal-macos@^0.25.7"
 windows = "openkal-windows@^0.24.8"
 'cfg(os = "freebsd")' = "openkal-freebsd@^0.3.1"

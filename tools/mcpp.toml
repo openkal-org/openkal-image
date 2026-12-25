@@ -17,7 +17,7 @@ openkal-ld  = { path = "../ld", features = ["ledger"] }
 openkal     = { version = "0.27.5", override = true }
 
 [target.'cfg(os = "linux")'.dependencies]
-openkal-linux = { version = "0.28.9", override = true }
+openkal-linux = { version = "0.28.10", override = true }
 
 [target.'cfg(os = "macos")'.dependencies]
 openkal-macos = { version = "0.25.7", override = true }

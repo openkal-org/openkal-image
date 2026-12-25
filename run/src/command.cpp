@@ -139,7 +139,8 @@ extern "C" int okrun_main(int argc, char** argv) {
     if (argc >= 2 && same(argv[1], "--version")
         && (argc == 2 || (argc == 4 && same(argv[2], "--format") && same(argv[3], "json"))))
         return version(argc == 4);
-    if (argc == 2 && same(argv[1], "--prepare")) return okrun::prepare_system(options.loader);
+    if (argc == 2 && same(argv[1], "--prepare")) return okrun::prepare_system(options.loader, false);
+    if (argc == 2 && same(argv[1], "--unprepare")) return okrun::prepare_system(options.loader, true);
     const char* argv0 = nullptr;
     int i = 1;
     for (; i < argc && argv[i][0] == '-' && argv[i][1] == '-'; ++i) {
@@ -167,7 +168,7 @@ extern "C" int okrun_main(int argc, char** argv) {
     if (i >= argc) {
         say("usage: okrun [--require-signature] [--trust <hex>]... [--debugger] [--prof=<what>[:dir]] [--argv0=<name>] image|okb [arguments...]\n"
             "       okrun cache [list | gc [--all]]\n"
-            "       okrun --prepare\n"
+            "       okrun --prepare | --unprepare\n"
             "       okrun --version [--format json]\n");
         return 2;
     }

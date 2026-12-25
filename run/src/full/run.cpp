@@ -2210,20 +2210,20 @@ int start_program(const kal_spawn* how, const char* path, kal_uintptr path_len,
 
 namespace { void say(const char* s) { kal_stream_write(kal_stderr(), s, length(s)); } }
 
-// `okrun --prepare' (0.9.1). On a system whose implementation has a role for it (mcpp.toml says
+// `okrun --prepare' (0.9.1), and `--unprepare', which takes back what that installed (0.9.3). On a system whose implementation has a role for it (mcpp.toml says
 // which), this program is started in that role, under the role's name, with this one's
 // streams; what it says and its status are the answer.
-int prepare_system(const char* self) {
+int prepare_system(const char* self, bool back) {
 #if defined(OKRUN_HELPER_ROLE)
     kal_dir dir{};
     const char* rest = nullptr;
     if (!self || !locate(self, dir, rest)) { say("okrun: this program does not find its own file\n"); return 1; }
-    static constexpr const char* argv[] = { "openkal-start", "prepare" };
-    static constexpr kal_uintptr lens[] = { 13, 7 };
+    const char* argv[] = { "openkal-start", back ? "unprepare" : "prepare" };
+    const kal_uintptr lens[] = { 13, back ? 9u : 7u };
     const kal_spawn how{ dir, dir, nullptr, nullptr, 0, 0 };
     kal_process p{};
     int status = 1, terminated = 0;
-    if (kal_process_spawn(&how, rest, length(rest), const_cast<const char**>(argv), lens, 2, nullptr, nullptr, 0, nullptr, &p) != kal_ok) {
+    if (kal_process_spawn(&how, rest, length(rest), argv, lens, 2, nullptr, nullptr, 0, nullptr, &p) != kal_ok) {
         say("okrun: this program does not start again\n");
         return 1;
     }
@@ -2232,7 +2232,7 @@ int prepare_system(const char* self) {
     return terminated ? 1 : status;
 #else
     (void)self;
-    say("okrun: this system needs no preparation\n");
+    say(back ? "okrun: nothing was prepared here\n" : "okrun: this system needs no preparation\n");
     return 0;
 #endif
 }

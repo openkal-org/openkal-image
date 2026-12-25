@@ -459,7 +459,7 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             sudo apt-get update -qq > /dev/null
             sudo apt-get install -y -qq dbus-daemon gnome-keyring > /dev/null
-            git clone --quiet --depth 1 --branch 0.28.9 https://github.com/openkal-org/openkal-linux.git "$RUNNER_TEMP/okl"
+            git clone --quiet --depth 1 --branch 0.28.10 https://github.com/openkal-org/openkal-linux.git "$RUNNER_TEMP/okl"
             none=$(DBUS_SESSION_BUS_ADDRESS="unix:path=$RUNNER_TEMP/no-bus" "$OKRUN" "out/$a/secret.oke" | tr -d '\r')
             echo "$none"
             test "$none" = 'secret: no store (9)' || { echo "::error::without a session bus: $none"; exit 1; }
@@ -911,7 +911,7 @@ jobs:
           CPATH="${spec%/openkal/secret.h}" bash examples/build-image.sh i686 out/i686/secret.oke examples/secret/app.c
           sudo apt-get update -qq > /dev/null
           sudo apt-get install -y -qq dbus-daemon gnome-keyring > /dev/null
-          git clone --quiet --depth 1 --branch 0.28.9 https://github.com/openkal-org/openkal-linux.git "$RUNNER_TEMP/okl"
+          git clone --quiet --depth 1 --branch 0.28.10 https://github.com/openkal-org/openkal-linux.git "$RUNNER_TEMP/okl"
           none=$(DBUS_SESSION_BUS_ADDRESS="unix:path=$RUNNER_TEMP/no-bus" "$OKRUN32" out/i686/secret.oke | tr -d '\r')
           echo "$none"
           test "$none" = 'secret: no store (9)' || { echo "::error::without a session bus: $none"; exit 1; }

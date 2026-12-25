@@ -32,7 +32,8 @@ okld note app.oke && okld place app.oke && okld check app.oke
 ## Images inside an environment
 
 A program started with `KAL_SPAWN_STARTS_IMAGES` starts images as it starts programs, a shell among them. On a
-system that lets no ordinary program use a namespace it makes, an administrator allows it once:
+system that lets no ordinary program use a namespace it makes, an administrator allows it once
+(`--unprepare` takes it back):
 
 ```bash
 sudo okrun --prepare
