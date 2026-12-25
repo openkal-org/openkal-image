@@ -9,7 +9,13 @@ module;
 #include <oki.h>
 #include <openkal_plugin.h>
 
-// The statements of an image lie one after the other in a section of their own, whose ends the linker names.
+// The statements of an image lie one after the other in a section of their own, whose ends the linker names. A
+// program of macOS makes none, and its format writes the name of a section with its segment.
+#if defined(__APPLE__)
+#define OPENKAL_PROVIDED "__DATA,openkal_provided"
+#else
+#define OPENKAL_PROVIDED "openkal_provided"
+#endif
 extern "C" {
 [[gnu::visibility("hidden")]] extern const openkal_plugin_provided __start_openkal_provided[];
 [[gnu::visibility("hidden")]] extern const openkal_plugin_provided __stop_openkal_provided[];
@@ -111,7 +117,7 @@ int OPENIDL_CALL plugin_call(void* self, std::uint32_t object, std::uint32_t fun
 // `retain': nothing refers to the section but the names of its ends, which do not keep it in a link that drops what
 // is not reached.
 template <class I, class T>
-[[gnu::used, gnu::retain, gnu::section("openkal_provided")]] inline const openkal_plugin_provided statement = {
+[[gnu::used, gnu::retain, gnu::section(OPENKAL_PROVIDED)]] inline const openkal_plugin_provided statement = {
     sizeof(openkal_plugin_provided),
     static_cast<std::uint32_t>(std::size(openidl::Interface<I>::layout)),
     openidl::Interface<I>::name,

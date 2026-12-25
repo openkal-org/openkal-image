@@ -790,7 +790,7 @@ jobs:
         run: |
           plugins="$PWD/out/plugin/${{ matrix.arch }}"
           cd examples/plugin/host
-          built() { mcpp build --release >&2 && ls -t target/*/*/bin/plugin-host target/*/*/bin/plugin-host.exe 2>/dev/null | head -1; }
+          built() { mcpp build --release >&2 && { ls -t target/*/*/bin/plugin-host{,.exe} 2>/dev/null || true; } | head -1; }
           says() { tr -d '\r' | diff - "../expected/$1.txt" || { echo "::error::what the host says is not expected/$1.txt"; exit 1; }; }
           host=$(built); "$host" "$plugins" | says host
           "$OKRUN" "$plugins/host.oke" "$plugins" | says host
