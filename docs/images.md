@@ -64,7 +64,7 @@ A weak name found nowhere is zero, and any other refuses the image.
 that needs a node the library it finds does not have is refused before any of it runs:
 
 ```
-okrun: app.oke: it needs LIBOKRT_1.4 of libokrt-1.okso, and the one found provides up to LIBOKRT_1.2 (/opt/lib/libokrt-1.okso)
+okrun: app.oke: it needs LIBOKRT_1.4 of libokrt.okso, and the one found provides up to LIBOKRT_1.2 (/opt/lib/libokrt.okso)
 ```
 
 A name with two definitions is bound to the one of the image's node, so what was linked with the earlier

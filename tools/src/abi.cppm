@@ -1013,7 +1013,7 @@ void list_since(const fs::path& earlier, const fs::path& now, std::vector<std::s
         for (const auto& s : statements(lines_of(now))) after.emplace(key_of(list, s.text), s.text);
     if (list.starts_with("requires")) {
         for (const auto& [key, line] : after)
-            if (!before.contains(key)) out.push_back(std::format("{}: added to {}, where nothing is added within a major version", key, list));
+            if (!before.contains(key)) out.push_back(std::format("{}: added to {}, to which nothing is added", key, list));
         return;
     }
     for (const auto& [key, line] : before) {
@@ -1326,12 +1326,6 @@ int update(const command& c) {
     const auto before = n.lines;
     if (const auto wrong = names_alone(n); !wrong.empty()) return said(wrong);
     update_of u{ image, sorted_of(image), *at, c.value("--group"), n.entries.empty(), {}, {} };
-    for (const auto& e : n.entries)
-        if (version_of(e.first)->major != at->major) {
-            u.refused.push_back(std::format("{}: the ledger is of major version {}, and --version states {}: a new major "
-                                            "version begins a ledger of its own", e.name, version_of(e.first)->major, at->major));
-            return said(u.refused);
-        }
 
     std::set<std::string> offered_names;
     std::set<std::pair<std::string, std::string>> withdrawn;
@@ -1390,7 +1384,7 @@ int update(const command& c) {
     const bool requires_new = !requires_file.empty() && !fs::exists(requires_file);
     if (!requires_new)
         for (auto& s : requires_against(l, image))
-            u.refused.push_back(s + ": within a major version nothing is added to it");
+            u.refused.push_back(s + ": nothing is added to it");
     if (!u.refused.empty()) return said(u.refused);
 
     std::error_code ec;

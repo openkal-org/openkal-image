@@ -28,16 +28,20 @@ One line for each name that was ever offered:
 | `successor` | of a name no longer offered: what replaced it, or `-` |
 | `withdrawn` | the version that no longer offers it |
 
-Lines that begin with `#` and empty lines are nothing. The order of the lines is not a statement. A ledger is
-of one major version: a new major version begins a ledger of its own.
+Lines that begin with `#` and empty lines are nothing. The order of the lines is not a statement.
 
 1. A line is not removed, and what it states is not changed. A withdrawal adds the last two fields.
 2. A withdrawn name is not in the headers, a new link does not find it, and an image that imports it is
    bound as before. What answers it is in the provider's `compat/` and calls what is current.
-3. What can be answered that way does not raise the major version. A function whose meaning changes has two
-   definitions, each of its own node.
-4. A layout, a virtual table, a constant or a convention of the compiler cannot be answered that way: the
-   major version is raised, and with it the name of the file. The earlier file is kept and offered beside it.
+3. A function whose meaning changes has two definitions, each of its own node.
+4. A layout, a virtual table, a constant or a convention of the compiler is not changed. What is built from now on
+   may be given another beside it: the C functions that use it have two definitions by rule 3, and C++ takes another
+   inline namespace, whose names are others. A change that cannot be made in this way is not made.
+5. The file of a library holds all of this, and its name states no version: one file serves every image of a
+   process, whatever release each was built with. Which release a file is, is in the file (`okld inspect`).
+
+An interface of plugins that has to break with a fact is another interface, with a ledger of its own, and its
+package answers the former one from `compat/`.
 
 ## A name that is no longer offered
 
@@ -68,13 +72,11 @@ such a header keeps a list of each kind beside its names, one fact a line, sorte
 | `constants.txt` | `<macro> <value>` |
 
 A fourth list, `requires.txt`, states what the library's own image imports other than weakly, one name a
-line: what a runner, or an image below the library, has to provide. Within a major version nothing is added
-to it.
+line: what a runner, or an image below the library, has to provide. Nothing is added to it.
 
 Where a list differs between architectures it is one per architecture (`layouts-aarch64.txt`,
 `requires-aarch64.txt`); where one of that name is in the directory, it is the list of an image of that
-architecture. Within a major version no fact of the first three is changed or removed; one that is new is
-added.
+architecture. No fact of the first three is changed or removed; one that is new is added.
 
 ### Virtual tables
 

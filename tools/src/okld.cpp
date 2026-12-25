@@ -158,9 +158,9 @@ std::optional<release> runner_for(const needs& n) {
     return std::nullopt;
 }
 
-// The version nodes an image needs of others (docs/abi.md, "The nodes"), each
-// library's in the order of its versions.
-std::string nodes_of(const std::vector<unsigned char>& image) {
+// The version nodes an image offers, or those it needs of others (docs/abi.md, "The
+// nodes"), each library's in the order of its versions.
+std::string nodes_of(const std::vector<unsigned char>& image, bool offered) {
     struct order {
         static std::tuple<std::string_view, unsigned long, unsigned long> of(std::string_view node) {
             const auto at = node.rfind('_');
@@ -175,13 +175,14 @@ std::string nodes_of(const std::vector<unsigned char>& image) {
             return std::tuple(of(a), a) < std::tuple(of(b), b);
         }
     };
-    std::set<std::string, order> nodes;
+    struct { std::set<std::string, order> nodes; bool offered; } of{ {}, offered };
     okld_why why{};
     okld_dynamic_symbols(image.data(), image.size(), [](const okld_symbol_entry* s, void* c) {
-        if (!s->defined && s->version) static_cast<std::set<std::string, order>*>(c)->insert(s->version);
-    }, &nodes, &why);
+        auto& o = *static_cast<decltype(of)*>(c);
+        if (s->version && (s->defined != 0) == o.offered) o.nodes.insert(s->version);
+    }, &of, &why);
     std::string out;
-    for (const auto& node : nodes) out += (out.empty() ? "" : " ") + node;
+    for (const auto& node : of.nodes) out += (out.empty() ? "" : " ") + node;
     return out;
 }
 
@@ -969,6 +970,12 @@ int main(int argc, char** argv) {
         okld_why why{};
         if (okld_read(image->data(), image->size(), &info, &why) != 0) { std::println(std::cerr, "okld: {}", why.text); return 1; }
         const char* arch = okld_okb_arch_of(info.machine);
+        okld_u32 length = 0;
+        if (const char* stated = okld_package(image->data(), image->size(), &length)) {
+            json_value package;
+            json_reader r{ std::string_view(stated, length) };
+            if (r.value(package)) std::println("package       {} {}", package.str("name"), package.str("version"));
+        }
         std::println("architecture  {}", arch ? arch : "other");
         std::println("format        {}", info.has_requirements ? std::format("{}.{}", info.format_major, info.format_minor) : std::string("no requirements note"));
         std::println("requires      {}", interfaces(info.interfaces));
@@ -990,7 +997,8 @@ int main(int argc, char** argv) {
                              n.replaced.empty() ? std::string() : std::format(" ({} is a replaced name)", n.replaced));
             }
         }
-        if (const auto nodes = nodes_of(*image); !nodes.empty()) std::println("nodes         {}", nodes);
+        if (const auto nodes = nodes_of(*image, true); !nodes.empty()) std::println("offers        {}", nodes);
+        if (const auto nodes = nodes_of(*image, false); !nodes.empty()) std::println("nodes         {}", nodes);
         unsigned char key[32];
         const int v = okld_verify(image->data(), image->size(), key);
         std::println("signature     {}", v == 1 ? "valid, by " + hex(key, 32) : v == 0 ? std::string("none") : std::string("PRESENT AND WRONG"));

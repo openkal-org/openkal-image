@@ -184,6 +184,21 @@ extern "C" int okld_read(const void* bytes, okld_size n, okld_info* out, okld_wh
     return 0;
 }
 
+extern "C" int okld_build_id(const void* bytes, okld_size length_, const unsigned char** id, okld_u32* id_size,
+                             okld_why* why) {
+    view v;
+    if (!open(bytes, length_, v, why ? why->text : nullptr, why ? sizeof why->text : 0)) return -1;
+    elf::u32 n = 0;
+    const auto* found = find_note(v, nullptr, 3 /* NT_GNU_BUILD_ID */, &n, "GNU");
+    if (!found || n == 0) {
+        if (why) sentence(why->text, sizeof why->text) << "it has no build-id (link with --build-id)";
+        return -1;
+    }
+    *id = found;
+    *id_size = n;
+    return 0;
+}
+
 namespace {
 void each_import(const void* bytes, okld_size n, bool weak_too, void (*each)(const char*, void*), void* ctx) {
     view v;

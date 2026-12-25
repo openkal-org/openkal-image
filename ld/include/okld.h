@@ -139,12 +139,18 @@ int okld_relocations(const void* bytes, okld_size size,
 const unsigned char* okld_bytes_at(const void* bytes, okld_size size, okld_u64 address, okld_size* left);
 
 /* The GNU build-id of an image, which its debug file is named by: zero with
- * `*id' pointing into `bytes', or negative with `why'. Of the feature `ledger',
- * as the next. */
+ * `*id' pointing into `bytes', or negative with `why'. */
 int okld_build_id(const void* bytes, okld_size size, const unsigned char** id, okld_u32* id_size,
                   struct okld_why* why);
+/* The release an image is of, where its link recorded it: the JSON object of the ELF package
+ * metadata note (`ld.lld --package-metadata'), `*json_size' bytes of it; null for none. Of the
+ * feature `ledger'. Version 0.10. */
+const char* okld_package(const void* bytes, okld_size size, okld_u32* json_size);
+/* Whether an image holds no symbol table of its own: `okld debug-split' has kept it
+ * apart, or it was stripped. Version 0.10. */
+int okld_is_split(const void* bytes, okld_size size);
 
-/* The image without what a debugger alone reads, of either class: its program
+/* The image without what a debugger alone reads, of either class (of the feature `ledger'): its program
  * headers and segments, and a section table of the sections within them, which
  * is what a linker reads a shared library by. The answer is the number of bytes
  * that takes, written to `out' where `cap' holds them; or zero with `why', where
@@ -361,7 +367,9 @@ struct okld_host {
                      int how, void* ctx);
     /* Non-zero: each image is announced to a debugger through the GDB JIT
      * interface (`__jit_debug_register_code'), with its addresses where it was
-     * placed, so that gdb and lldb show its symbols and its source. */
+     * placed, so that gdb and lldb show its symbols and its source. 1: an image
+     * that cannot be described to a debugger is not loaded; 2 (0.10): it is
+     * loaded without. */
     int       debugger;
     void* ctx;
     /* Reserves the region at `at' (kal_exec_alloc_at, openkal 0.23): `at', or
@@ -394,6 +402,12 @@ struct okld_host {
      * finalisers of an image whose last holder is a load that fails. Version
      * 0.10. */
     void      (*call)(void* fn, void* ctx);
+    /* The bytes of the file `okld debug-split' wrote for an image, by the image's
+     * name, as it was opened, and its build-id: asked for one that is announced to a
+     * debugger and does not hold what a debugger alone reads. `release_bytes' is
+     * given them back. Null, or null answered: the image is announced as it is.
+     * Version 0.10. */
+    const void* (*debug_file)(const char* name, const unsigned char* id, okld_u32 id_size, okld_size* size, void* ctx);
 };
 
 /* What `okld_host::map' is asked. Version 0.4. */

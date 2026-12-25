@@ -26,6 +26,8 @@ export using ::okld_relocation_entry;
 export using ::okld_dynamic_symbols;
 export using ::okld_bytes_at;
 export using ::okld_build_id;
+export using ::okld_package;
+export using ::okld_is_split;
 export using ::okld_strip_sections;
 export using ::okld_relocations;
 export using ::okld_symbols;

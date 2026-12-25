@@ -8,7 +8,7 @@ is examples/ledger/abi. The cases:
     `update' of it changes nothing;
   - a ledger begun from nothing, taken through both releases, is the committed
     one, its version script links the same library again, and `check' passes;
-  - each change a major version may not make is named, one at a time: a name, an
+  - each change a release may not make is named, one at a time: a name, an
     import, a field, a constant, the order of a virtual table's entries; a
     class's own definition of an entry it had is no change;
   - an entry whose function the linker folded with another is named by its class;
@@ -19,6 +19,7 @@ is examples/ledger/abi. The cases:
   - a new link does not find a withdrawn name, and with --okrun a program built
     against 1.0 runs with 1.1;
   - a ledger without an image is checked alone, and against an earlier one;
+  - `inspect' states the release a library is of and the nodes it offers;
   - a library split for the debugger is linked against as before: the
     program's references carry its nodes and name it by its soname. Linked
     against it without its section table they carry neither, and `check
@@ -197,7 +198,7 @@ with tempfile.TemporaryDirectory() as scratch:
     holds('the ledger begun here states what the committed one states', stated(begun) == stated(committed),
           f'{stated(begun)}\n{stated(committed)}')
 
-    # Each change a major version may not make, and what names it.
+    # Each change a release may not make, and what names it.
     changes = [
         ('a name removed', 'CHANGE_NAME', ['shapes_perimeter: offered since 1.1.0, and the image does not have it']),
         ('a name of the runner required anew', 'CHANGE_NEEDS',
@@ -285,6 +286,13 @@ with tempfile.TemporaryDirectory() as scratch:
         ran = run([args.okrun.resolve(), late], cwd=work)
         holds('one linked against 1.1 all the same is not run', ran.returncode != 0 and 'shapes_scale' in ran.stderr,
               ran.stdout + ran.stderr)
+
+    stating = library(work / 'stating', '1.1', [], script(committed, 'stating.ver'),
+                      ['--package-metadata={%22type%22:%22mcpp%22%2C%22name%22:%22libshapes%22%2C%22version%22:%221.1.0%22}'])
+    done = run([okld, 'inspect', stating])
+    holds('a library says which release it is of',
+          'package       libshapes 1.1.0\n' in done.stdout and 'offers        LIBSHAPES_1.0 LIBSHAPES_1.1\n' in done.stdout,
+          done.stdout + done.stderr)
 
     # Headers of which one does not compile: the error is in what it includes.
     mixed = work / 'mixed'

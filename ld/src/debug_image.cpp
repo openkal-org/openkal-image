@@ -137,6 +137,19 @@ template <class C> bool relocations(const typename C::shdr& s) {
 }
 
 template <class C>
+bool holds_symbols(const unsigned char* bytes, okld_size n) {
+    if (n < sizeof(typename C::ehdr)) return false;
+    typename C::ehdr header{};
+    copy(&header, bytes, sizeof header);
+    using shdr = typename C::shdr;
+    if (header.shentsize != sizeof(shdr) || header.shoff % alignof(shdr)
+        || !range(header.shoff, elf::u64(header.shnum) * sizeof(shdr), n)) return false;
+    const auto* sections = reinterpret_cast<const shdr*>(bytes + header.shoff);
+    for (unsigned i = 0; i < header.shnum; ++i) if (sections[i].type == elf::sht_symtab) return true;
+    return false;
+}
+
+template <class C>
 bool build(const unsigned char* bytes, okld_size n, okld_u64 base,
            const okld_host* host, void** out, okld_size* out_size, okld_why* why) {
     using shdr = typename C::shdr;
@@ -308,3 +321,11 @@ bool debugger_image(const void* input, okld_size n, okld_u64 base,
     return build<class64>(bytes, n, base, host, out, out_size, why);
 }
 } // namespace okld
+
+using namespace okld;
+
+extern "C" int okld_is_split(const void* input, okld_size n) {
+    const auto* bytes = static_cast<const unsigned char*>(input);
+    if (!bytes || n < 16 || reinterpret_cast<okld_u64>(input) % alignof(elf::shdr)) return 0;
+    return bytes[4] == class32::ident ? !holds_symbols<class32>(bytes, n) : !holds_symbols<class64>(bytes, n);
+}

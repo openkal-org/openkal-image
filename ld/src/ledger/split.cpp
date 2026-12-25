@@ -5,19 +5,15 @@
 
 using namespace okld;
 
-extern "C" int okld_build_id(const void* bytes, okld_size length_, const unsigned char** id, okld_u32* id_size,
-                             okld_why* why) {
+extern "C" const char* okld_package(const void* bytes, okld_size length_, okld_u32* json_size) {
     view v;
-    if (!open(bytes, length_, v, why ? why->text : nullptr, why ? sizeof why->text : 0)) return -1;
     elf::u32 n = 0;
-    const auto* found = find_note(v, nullptr, 3 /* NT_GNU_BUILD_ID */, &n, "GNU");
-    if (!found || n == 0) {
-        if (why) sentence(why->text, sizeof why->text) << "it has no build-id (link with --build-id)";
-        return -1;
-    }
-    *id = found;
-    *id_size = n;
-    return 0;
+    if (!open(bytes, length_, v, nullptr, 0)) return nullptr;
+    const auto* found = reinterpret_cast<const char*>(find_note(v, nullptr, 0xcafe1a7e /* NT_FDO_PACKAGING_METADATA */, &n, "FDO"));
+    if (!found) return nullptr;
+    while (n && !found[n - 1]) --n;             // it ends in a zero, and is filled up with them
+    *json_size = n;
+    return found;
 }
 
 namespace {
