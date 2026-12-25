@@ -326,6 +326,9 @@ struct search {
     // it was run from was released (`carried').
     okb        program{};
     file_bytes program_file{};
+    // The bytes whoever opened an image gave, and may release once it is open.
+    const unsigned char* given = nullptr;
+    unsigned long long   given_size = 0;
     // THE FILES THIS SEARCH HOLDS, released once the loader is done with them
     // (it keeps no pointer into an image's bytes): the file run, and each file
     // read for an image another needs until the loader gives it back.
@@ -335,11 +338,9 @@ struct search {
     // while the loader maps its blocks.
     file_bytes prepared{};
     // Where each was read from, for a measurement and openkal.debug (0.2):
-    // the file run (empty for bytes a program carries), and each needed file's
-    // path and the name it was needed by.
+    // the file run (empty for bytes a program carries), and each needed file.
     char ran_path[1024] = {};
     char needed_path[16][1024] = {};
-    char needed_name[16][256] = {};
     // A member of the archive expanded into a file of the cache (0.4): its
     // name in the archive, beside the file it is held in.
     char needed_member[16][256] = {};
@@ -347,17 +348,28 @@ struct search {
     file_bytes debug{};
 };
 
+extern search g_search;
+
 // The file a run's image or okb was read from, given back once the image is
 // loaded: its pages are no longer resident beside the image's own.
+//
+// WHAT A PROGRAM CARRIES IS WHAT ITS FILE HELD WHEN IT WAS STARTED, whatever lies
+// under the name since, so the program's okb stays open for the images it opens
+// later (`open_program_archive'); one that could not be mapped stays in memory.
 void release_ran(search& s) {
     if (s.prepared.data) release_file(s.prepared);
-    if (s.program_file.data) { release_file(s.program_file); s.program = okb{}; }
+    if (s.program_file.data) { release_bytes(s.program_file.data, s.program_file.size, 0); s.program_file = {}; s.program = okb{}; }
     // A member expanded for the entry, held until the image was loaded.
     for (unsigned k = 0; k < 16; ++k)
         if (s.needed[k].data && s.needed_member[k][0]) { release_file(s.needed[k]); s.needed_member[k][0] = 0; }
     if (!s.ran.data) return;
-    if (s.archive.bytes == s.ran.data) { s.archive.bytes = nullptr; s.archive.size = 0; s.archive.json = nullptr; s.archive.json_size = 0; }
-    release_file(s.ran);
+    if (s.archive.bytes != s.ran.data) { release_file(s.ran); return; }
+    const bool program = &s == &g_search;
+    if (program && s.ran.cap != 0) return;
+    s.archive.bytes = nullptr; s.archive.size = 0; s.archive.json = nullptr; s.archive.json_size = 0;
+    if (!program) { release_file(s.ran); return; }
+    release_bytes(s.ran.data, s.ran.size, 0);
+    s.ran.data = nullptr;
 }
 
 bool join(char* out, unsigned long cap, const char* a, const char* b, const char* c = nullptr) {
@@ -608,7 +620,6 @@ struct found_image {
     const void*        bytes = nullptr;
     unsigned long long size = 0;
     file_bytes         file{};           // the file it is, which whoever found it releases
-    const okb*         in = nullptr;     // the archive it is a member of
     char               path[2048] = {};  // the file's name
 };
 
@@ -660,14 +671,13 @@ bool find_in_memory(search& s, const okrun_image* images, unsigned long count, o
     const okrun_image* found = nullptr;
     for (unsigned long i = 0; i < count && !found; ++i) if (same(images[i].name, name)) found = &images[i];
     if (found) { f.bytes = found->bytes; f.size = found->size; return true; }
-    if (a.bytes && (f.bytes = archive_image(s, a, name, f.size))) f.in = &a;
+    if (a.bytes) f.bytes = archive_image(s, a, name, f.size);
     return f.bytes != nullptr;
 }
 
 // The archive the program was run from, for an image opened by it (below).
 void open_program_archive(search& s);
 void program_directory(char* out, unsigned long cap);
-extern search g_search;
 
 // WHAT THE PROGRAM CARRIES, THEN BESIDE IT, THEN OKRUN_PATH: where an image is
 // looked for by its name alone.
@@ -708,8 +718,7 @@ const void* find_needed(const char* name, okld_size* size, void* ctx) {
         if (f.file.data) release_file(f.file);
         return nullptr;
     }
-    bool expanded = false;
-    for (const auto& h : s.needed) expanded = expanded || h.data == f.bytes;
+    // A member that was expanded is held in its slot already.
     if (f.file.data) {
         // Held until the loader gives the bytes back (`release_needed').
         file_bytes* slot = nullptr;
@@ -718,14 +727,6 @@ const void* find_needed(const char* name, okld_size* size, void* ctx) {
         if (!slot) { release_file(f.file); copy_text(s.refusal, sizeof s.refusal, "more than sixteen files are needed at once"); return nullptr; }
         *slot = f.file;
         copy_text(s.needed_path[k], sizeof s.needed_path[k], f.path);
-        copy_text(s.needed_name[k], sizeof s.needed_name[k], name);
-    } else if (expanded) {
-        // Held in its slot, and named there, until the loader gives it back.
-    } else if (f.in) {
-        profile_loaded(name, f.bytes, f.size, f.in->path[0] ? f.in->path : nullptr,
-                       static_cast<kal_u64>(static_cast<const unsigned char*>(f.bytes) - f.in->bytes));
-    } else {
-        profile_loaded(name, f.bytes, f.size, nullptr, 0);
     }
     *size = f.size;
     return f.bytes;
@@ -777,10 +778,6 @@ void release_needed(const void* bytes, okld_size, void* ctx) {
     for (unsigned k = 0; k < 16; ++k) {
         auto& h = s.needed[k];
         if (!h.data || h.data != bytes) continue;
-        // The image is loaded by now: a measurement reads its symbols while its
-        // bytes are at hand, and openkal.debug knows where to read them again.
-        profile_loaded(s.needed_name[k], h.data, h.size, s.needed_path[k], 0);
-        profile_settle();
         release_file(h);
         s.needed_member[k][0] = 0;
         return;
@@ -873,6 +870,23 @@ int prefetching() {
     }
 }
 
+// AN IMAGE HAS COME: where its bytes can be read again, for the names of its
+// addresses. In the file they were read from or expanded into, or in the okb that has
+// them as a member; those a program carries stay, and those that were given may not.
+void came(okld_module* m, const void* bytes, okld_size size, void* ctx) {
+    const auto& s = *static_cast<const search*>(ctx);
+    const auto* b = static_cast<const unsigned char*>(bytes);
+    const auto within = [b](const unsigned char* from, unsigned long long n) { return from && b >= from && b < from + n; };
+    const auto read_from = [&](const char* file, const unsigned char* start) {
+        profile_came(m, bytes, size, file, static_cast<kal_u64>(b - start), false);
+    };
+    for (unsigned k = 0; k < 16; ++k)
+        if (s.needed[k].data == b) return read_from(s.needed_path[k], b);
+    if (within(s.ran.data, s.ran.size)) return read_from(s.ran_path, s.ran.data);
+    if (within(s.program_file.data, s.program_file.size)) return read_from(s.program.path, s.program_file.data);
+    profile_came(m, bytes, size, nullptr, 0, !within(s.given, s.given_size));
+}
+
 // THE LOADER'S HOSTS: of the program and what it needs, which are never
 // unloaded, and of the images opened after it, which may be. A module keeps the
 // one it was loaded with, so each is the process's and `ctx' the search of the
@@ -888,6 +902,8 @@ void prepare_host(okld_host& host, search& s, bool permanent) {
     host.reserve_at = placing() ? &reserve_at : nullptr;
     host.debugger = announcing(s.options);
     host.debug_file = &debug_file;
+    host.came = &came;
+    host.leaves = [](okld_module* m, void*) { profile_left(m); };
     host.ctx = &s;
     host.seal = &seal;
     host.permanent = permanent ? 1 : 0;
@@ -1038,7 +1054,6 @@ const void* expanded_member(search& s, okb& a, const okld_zip_member& m, const c
         else t << name;
     }
     copy_text(s.needed_path[k], sizeof s.needed_path[k], where);
-    copy_text(s.needed_name[k], sizeof s.needed_name[k], member);
     copy_text(s.needed_member[k], sizeof s.needed_member[k], member);
     size = m.original;
     return s.needed[k].data;
@@ -1745,19 +1760,7 @@ int enter(search& s, const void* bytes, unsigned long long size, const char* nam
     // longer be refused, and one writes the call each task of the image waits
     // in (0.7, src/waits.cpp; 0.7.1: not before the image is loaded).
     watch_requests();
-    // Where the entry image's bytes can be read again (0.2): the file run, at
-    // the image's offset in it, or nowhere for bytes a program carries, which
-    // stay where they are.
-    {
-        const auto* b = static_cast<const unsigned char*>(bytes);
-        const bool fromRan = s.ran.data && b >= s.ran.data && b < s.ran.data + s.ran.size;
-        const char* expanded = nullptr;
-        for (unsigned k = 0; k < 16; ++k) if (s.needed[k].data == b && s.needed_member[k][0]) expanded = s.needed_path[k];
-        profile_loaded(name, bytes, size, expanded ? expanded : fromRan && s.ran_path[0] ? s.ran_path : nullptr,
-                       fromRan ? static_cast<kal_u64>(b - s.ran.data) : 0);
-    }
     profile_phase("loaded");
-    profile_settle();
     release_ran(s);
     // An image whose C library takes part, at this boot's base and without a
     // snapshot, has one made for the starts after this one.
@@ -1879,20 +1882,21 @@ int run_archive(search& s, const char* entry, const char* name, int argc, const 
 // where it lies, is where the images it opens are looked for (find_by_name).
 search g_search;
 
-// The archive the program was run from: the bytes it carries, or its file,
-// which was released once the program was loaded.
+// The archive the program was run from: the bytes it carries, or its file again,
+// which stayed open (`release_ran').
 void open_program_archive(search& s) {
     if (s.program.bytes) return;
     const okb& a = g_search.archive;
     if (a.bytes) { s.program = a; return; }
     char why[8], entry[128];
-    if (!a.path[0] || !read_all(a.path, s.program_file, why, sizeof why)) return;
+    if (!a.path[0] || !g_search.ran.open || !map_all(g_search.ran.file, s.program_file)) return;
     s.program.bytes = s.program_file.data;
     s.program.size = s.program_file.size;
     copy_text(s.program.path, sizeof s.program.path, a.path);
     if (!is_archive(s.program.bytes, s.program.size)
         || !open_archive(s.program, a.path, g_search.options, entry, why, sizeof why)) {
-        release_file(s.program_file);
+        release_bytes(s.program_file.data, s.program_file.size, 0);
+        s.program_file = {};
         s.program = okb{};
     }
 }
@@ -2460,6 +2464,8 @@ okld_module* open_image(const char* name, const void* bytes, unsigned long long 
     found_image f;
     f.bytes = bytes;
     f.size = size;
+    s.given = static_cast<const unsigned char*>(bytes);
+    s.given_size = size;
     if (!bytes && !find_opened(s, name, f, why, cap)) return nullptr;
     // What it needs is looked for beside it.
     if (f.path[0]) directory_of(f.path, s.directory, sizeof s.directory);
@@ -2473,7 +2479,6 @@ okld_module* open_image(const char* name, const void* bytes, unsigned long long 
         char entry[128];
         if (!open_archive(s.archive, name, s.options, entry, why, cap)
             || !(f.bytes = archive_entry(s, s.archive, entry, name, f.size, why, cap))) return nullptr;
-        f.in = &s.archive;
     }
     if (okld_module* held = okld_hold_content(f.bytes, f.size)) return opened(held, flags);
     if (flags & OKI_HELD) { text(why, cap) << "the process does not hold " << name; return nullptr; }
@@ -2488,11 +2493,6 @@ okld_module* open_image(const char* name, const void* bytes, unsigned long long 
         text(why, cap) << name << ": " << (s.refusal[0] ? s.refusal : reason.text);
         return nullptr;
     }
-    // Where its bytes can be read again, for the names of its addresses.
-    const auto* start = f.in ? f.in->bytes : static_cast<const unsigned char*>(f.bytes);
-    profile_loaded(called, f.bytes, f.size, f.path[0] ? f.path : nullptr,
-                   static_cast<kal_u64>(static_cast<const unsigned char*>(f.bytes) - start));
-    profile_settle();
     return opened(m, flags);
 }
 

@@ -314,7 +314,15 @@ okld_module* okrun::open_image(const char* name, const void* bytes, unsigned lon
     const exclusive only;
     if constexpr (kNative) if (!native_ready(why, cap)) return nullptr;
     search& s = g_search;
-    if (options) s.options = options;
+    // The options are this opening's; without any, those the process runs its images by.
+    struct stated {
+        search& s;
+        const okrun_options* before;
+        stated(search& s, const okrun_options* now) : s(s), before(s.options) { if (now) s.options = now; }
+        stated(const stated&) = delete;
+        stated& operator=(const stated&) = delete;
+        ~stated() { s.options = before; }
+    } const its(s, options);
     s.refusal[0] = 0;
     if (!bytes) {
         if (okld_module* held = okld_hold_named(name)) return opened(held, flags);

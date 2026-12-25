@@ -144,9 +144,12 @@ EXPORT int ok_main(void) {
     struct oki_image* offers = open(at("liboffers.okso"), OKI_GLOBAL);
     struct oki_image* asks_then = open(at("libasks.okso"), 0);
     check(offers && asks_then && asks(asks_then, "asks") == 7, "an image opened for all offers its names to those after it");
-    check(oki_find(0, "offered") != 0, "and to who asks for any");
-    oki_close(asks_then);
+    void* const its = oki_find(0, "offered");
+    check(its != 0, "and to who asks for any");
     oki_close(offers);
+    check(oki_containing(its) == offers && asks(asks_then, "asks") == 7, "closed, it stays for the one that was bound to its name");
+    oki_close(asks_then);
+    check(oki_containing(its) == 0, "and leaves with that one");
 
     /* Held: it stays for whoever else holds it, and ends with the last. */
     line("closing b");

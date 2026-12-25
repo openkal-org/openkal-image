@@ -56,6 +56,10 @@ struct okld_module {
     // first, each once.
     okld_module**     scope;
     okld_size         scope_count, scope_room, needed_count;
+    // THE IMAGES IT TOOK A NAME FROM WITHOUT NEEDING THEM, of those offered to
+    // all: held once each and started before it, as what it needs is.
+    okld_module**     bound;
+    okld_size         bound_count, bound_room;
 
     int               references;       // who holds it (table.cpp)
     bool              later;            // one of them goes when the next image is opened or closed
@@ -111,8 +115,9 @@ void enter_table(okld_module* m);
 // once more; or null.
 okld_module* hold_named(const char* name);
 okld_module* hold_content(const content& c);
-// What the program and the images offered to all export under a name.
-void* find_offered(const char* name);
+// What the program and the images offered to all export under a name. `of' is told
+// which of those images has it, held once more; nothing holds the program's.
+void* find_offered(const char* name, okld_module** of = nullptr);
 
 // --- nodes.cpp ------------------------------------------------------------------
 

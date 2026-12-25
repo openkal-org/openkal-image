@@ -156,23 +156,22 @@ context_phases* context_of(kal_uintptr me) {
 
 // --- images, and the names of their addresses ------------------------------------------
 struct symbol { kal_u64 value, size; kal_u32 name; };
+// An image, from when it came to when it left.
 struct image_record {
-    char name[256];
+    image_record* next;
+    okld_module* image;
     const void* bytes;          // bytes that stay where they are, or null
     kal_u64 size;
-    char source[512];           // a file to read them again from, or empty
+    char* file;                 // the file to read them again from, or null
+    kal_uintptr file_size;
     kal_u64 offset;
-    const void* at_hand;        // bytes valid until the runner releases them
-    bool mapped;                // its lines are in the perf map
     symbol* symbols;            // made at the first question, sorted by value
-    kal_u64 symbol_count;
+    kal_u64 symbol_count, symbol_room;
     char* names;
     kal_u64 names_size;
     bool tried;
 };
-constexpr unsigned kImages = 64;
-image_record g_images[kImages];
-unsigned g_image_count = 0;
+image_record* g_images = nullptr;
 
 struct gather { symbol* symbols; kal_u64 count, cap; char* names; kal_u64 used, names_cap; };
 
@@ -227,6 +226,7 @@ void index_symbols(image_record& r, const void* bytes, kal_u64 size) {
     sort_symbols(g.symbols, g.count);
     r.symbols = g.symbols;
     r.symbol_count = g.count;
+    r.symbol_room = g.cap;
     r.names = g.names;
     r.names_size = g.names_cap;
 }
@@ -234,21 +234,21 @@ void index_symbols(image_record& r, const void* bytes, kal_u64 size) {
 // The names of an image, or, where it keeps none of its own, of the file `okld debug-split' wrote.
 void name_image(image_record& r, const void* bytes, kal_u64 size) {
     if (okld_is_split(bytes, size))
-        with_debug_file(bytes, size, r.source[0] ? r.source : r.name, [](const void* apart, kal_u64 length, void* of) {
+        with_debug_file(bytes, size, r.file ? r.file : okld_name(r.image), [](const void* apart, kal_u64 length, void* of) {
             index_symbols(*static_cast<image_record*>(of), apart, length);
         }, &r);
     if (!r.symbols) index_symbols(r, bytes, size);
 }
 
-// The bytes of an image again: those that stayed, or its file's region.
-bool reread(image_record& r, void*& region, kal_uintptr& region_len, const void*& bytes) {
+// The bytes of an image again: those that stayed, or its file's region --- where the
+// file is still the one it was read from, and not another build in its place.
+bool reread(const image_record& r, void*& region, kal_uintptr& region_len, const void*& bytes) {
     region = nullptr;
     region_len = 0;
     if (r.bytes) { bytes = r.bytes; return true; }
-    if (!r.source[0]) return false;
     kal_dir dir{};
     const char* rest = nullptr;
-    if (!locate_path(r.source, dir, rest)) return false;
+    if (!r.file || !locate_path(r.file, dir, rest)) return false;
     kal_file f{};
     if (kal_fs_open(dir, rest, length(rest), KAL_OPEN_READ, &f) != kal_ok) return false;
     const kal_u64 aligned = r.offset & ~(KAL_MAP_ALIGNMENT - 1);
@@ -257,21 +257,16 @@ bool reread(image_record& r, void*& region, kal_uintptr& region_len, const void*
     kal_close(kal_handle{KAL_KIND_FILE, (f).h});
     if (e != kal_ok) { region = nullptr; return false; }
     bytes = static_cast<const unsigned char*>(region) + (r.offset - aligned);
-    return true;
+    if (okld_is(r.image, bytes, r.size)) return true;
+    kal_map_release(region, region_len);
+    region = nullptr;
+    return false;
 }
 
-image_record* record_of(const char* name) {
-    for (unsigned i = 0; i < g_image_count; ++i)
-        if (same_text(name, length(name), g_images[i].name)) return &g_images[i];
-    return nullptr;
-}
-
-struct find_base { const char* name; void* base; };
-int base_of(void* base, const void*, okld_u32, const char* name, void* ctx) {
-    auto* f = static_cast<find_base*>(ctx);
-    if (!same_text(f->name, length(f->name), name)) return 0;
-    f->base = base;
-    return 1;
+image_record** record_of(const okld_module* m) {
+    image_record** at = &g_images;
+    while (*at && (*at)->image != m) at = &(*at)->next;
+    return at;
 }
 
 // --- writing ---------------------------------------------------------------------------
@@ -338,15 +333,12 @@ bool on_linux() {
     return n == 5 && same_text(system, 5, "linux");
 }
 
-void write_perf_map(image_record& r, const void* bytes, kal_u64 size) {
-    find_base fb{ r.name, nullptr };
-    okld_iterate(&base_of, &fb);
-    if (!fb.base) return;
-    name_image(r, bytes, size);
+void write_perf_map(image_record& r, const void* bytes) {
+    name_image(r, bytes, r.size);
     if (!r.symbols) return;
     out_buffer b;
     for (kal_u64 i = 0; i < r.symbol_count; ++i) {
-        b.number(reinterpret_cast<kal_u64>(fb.base) + r.symbols[i].value, 16);
+        b.number(reinterpret_cast<kal_u64>(okld_base(r.image)) + r.symbols[i].value, 16);
         b.put(" ");
         b.number(r.symbols[i].size ? r.symbols[i].size : 1, 16);
         b.put(" ");
@@ -555,47 +547,45 @@ void profile_mark(const char* name, kal_uintptr len, int begin) {
     unlock();
 }
 
-void profile_loaded(const char* name, const void* bytes, kal_u64 size, const char* source, kal_u64 offset) {
-    lock();
-    image_record* r = record_of(name);
-    if (!r && g_image_count < kImages) r = &g_images[g_image_count++];
-    if (r) {
-        *r = image_record{};
-        copy_text(r->name, sizeof r->name, name, length(name));
-        r->bytes = source ? nullptr : bytes;
-        r->at_hand = bytes;
-        r->size = size;
-        if (source) copy_text(r->source, sizeof r->source, source, length(source));
-        r->offset = offset;
+void profile_came(okld_module* m, const void* bytes, kal_u64 size, const char* file, kal_u64 offset, bool stay) {
+    auto* r = static_cast<image_record*>(kal_alloc(sizeof(image_record), 16));
+    if (!r) return;
+    *r = image_record{};
+    r->image = m;
+    r->bytes = stay ? bytes : nullptr;
+    r->size = size;
+    r->offset = offset;
+    if (file) {
+        r->file_size = length(file) + 1;
+        r->file = static_cast<char*>(kal_alloc(r->file_size, 1));
+        if (r->file) copy_text(r->file, r->file_size, file, r->file_size);
     }
+    lock();
+    r->next = g_images;
+    g_images = r;
+    if ((mode() & asked_perfmap) && on_linux()) write_perf_map(*r, bytes);
     unlock();
 }
 
-// The images loaded so far, while their bytes are at hand: a perf map's lines
-// are written for each (their places are known once they are loaded).
-void profile_settle() {
-    const bool map = (mode() & asked_perfmap) && on_linux();
-    for (unsigned i = 0; i < g_image_count; ++i) {
-        image_record& r = g_images[i];
-        if (!r.at_hand) continue;
-        if (map && !r.mapped) {
-            find_base fb{ r.name, nullptr };
-            okld_iterate(&base_of, &fb);
-            if (!fb.base) continue;   // not loaded yet; asked again later
-            write_perf_map(r, r.at_hand, r.size);
-            r.mapped = true;
-        }
-        r.at_hand = r.bytes;
-    }
+void profile_left(okld_module* m) {
+    lock();
+    image_record** const at = record_of(m);
+    image_record* const r = *at;
+    if (r) *at = r->next;
+    unlock();
+    if (!r) return;
+    if (r->symbols) kal_free(r->symbols, r->symbol_room * sizeof(symbol), 16);
+    if (r->names) kal_free(r->names, r->names_size, 16);
+    if (r->file) kal_free(r->file, r->file_size, 1);
+    kal_free(r, sizeof *r, 16);
 }
 
 kal_intptr symbolize(kal_uintptr address, char* out, kal_uintptr cap, kal_uintptr* start) {
     okld_module* m = okld_containing(reinterpret_cast<const void*>(address));
     if (!m) return -kal_err_not_found;
-    const char* name = okld_name(m);
     const kal_u64 base = reinterpret_cast<kal_u64>(okld_base(m));
     lock();
-    image_record* r = name ? record_of(name) : nullptr;
+    image_record* const r = *record_of(m);
     if (r && !r->tried) {
         r->tried = true;
         void* region = nullptr; kal_uintptr region_len = 0; const void* bytes = nullptr;
@@ -631,7 +621,7 @@ void profile_finish() {
     unlock();
     out_buffer b;
     b.put("{\n  \"format\": \"okprof-1\",\n  \"image\": ");
-    b.quoted(g_image_count ? g_images[0].name : "");
+    b.quoted(okld_program() ? okld_name(okld_program()) : "");
     b.put(",\n  \"id\": ");
     const kal_u64 id = own_id();
     b.number(id);

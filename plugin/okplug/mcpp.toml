@@ -6,8 +6,8 @@ description = "okplug: the program a plugin runs in apart from its host, which s
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
 repo        = "https://github.com/openkal-org/openkal-image"
-# openidl's and openkal-run's floor.
-mcpp        = ">=2026.12.13.1"
+# `linkage' of a program is read from this release on.
+mcpp        = ">=2026.12.26.1"
 
 # A program of openkal where the host is one, a program of the system with the loader where the host is one.
 [targets.okplug]

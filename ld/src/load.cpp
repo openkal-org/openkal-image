@@ -213,6 +213,7 @@ void discard(okld_module* m) {
     give(m->defines, m->defines_room * sizeof(node));
     give(m->uses, m->uses_room * sizeof(node_use));
     give(m->scope, m->scope_room * sizeof(okld_module*));
+    give(m->bound, m->bound_room * sizeof(okld_module*));
     give(m->name, m->name_size);
     if (m->arena) host->release(m->arena, m->arena_size, host->ctx);
     if (m->base) host->release(m->base, m->span, host->ctx);
@@ -293,10 +294,11 @@ void* programs_own(const okld_module* program, const okld_module* m, const char*
 // image it was linked with and of no other: what it meant there is what it
 // means. Any other is the implementation's or the loader's (`resolve'), else of
 // an image this one needs, the nearest first, else of those offered to all: the
-// program with what it needs, and the images opened for it. A name the image
-// defines itself is never looked for, but for a weak definition (above): no other
-// image takes its place.
-void* import_address(const okld_module* m, const okld_module* program, elf::u32 index, const char* name) {
+// program with what it needs, and the images opened for it, of which `of' is told
+// the one that has it (`find_offered'). A name the image defines itself is never
+// looked for, but for a weak definition (above): no other image takes its place.
+void* import_address(const okld_module* m, const okld_module* program, elf::u32 index, const char* name,
+                     okld_module** of = nullptr) {
     bool weak = false;
     void* found = nullptr;
     if (const node_use* u = node_of(m, index)) {
@@ -305,7 +307,7 @@ void* import_address(const okld_module* m, const okld_module* program, elf::u32 
         const okld_host* host = m->host;
         if (void* p = host->resolve ? host->resolve(name, host->ctx) : nullptr) return p;
         for (okld_size k = 1; k < m->scope_count && !found; ++k) found = lookup(m->scope[k], name, 0, &weak);
-        if (!found) return find_offered(name);
+        if (!found) return find_offered(name, of);
     }
     if (weak) if (void* p = programs_own(program, m, name)) return p;
     return found;
@@ -317,6 +319,33 @@ void unbound(const okld_module* m, elf::u32 index, const char* name, okld_why* w
     s << "the image imports '" << name << "', which ";
     if (const node_use* u = node_of(m, index)) s << u->from->name << " does not have";
     else s << "neither the implementation nor an image it needs provides";
+}
+
+template <class T>
+T* obtained(const okld_host* host, okld_size count) {
+    return static_cast<T*>(host->alloc(count * sizeof(T), host->ctx));
+}
+
+bool within(okld_module* const* list, okld_size count, const okld_module* m) {
+    for (okld_size k = 0; k < count; ++k) if (list[k] == m) return true;
+    return false;
+}
+
+// `of', which the caller holds and `m' took a name from, is held for `m' from here
+// on: once, whatever else it takes.
+bool bind_to(okld_module* m, okld_module* of) {
+    if (within(m->bound, m->bound_count, of)) return okld_let_go(of) != 0;
+    if (m->bound_count == m->bound_room) {
+        const okld_size room = m->bound_room ? 2 * m->bound_room : 4;
+        auto** wide = obtained<okld_module*>(m->host, room);
+        if (!wide) { okld_release(of, m->host->call, nullptr); return false; }
+        copy(wide, m->bound, m->bound_count * sizeof *wide);
+        if (m->bound) m->host->free(m->bound, m->bound_room * sizeof *wide, m->host->ctx);
+        m->bound = wide;
+        m->bound_room = room;
+    }
+    m->bound[m->bound_count++] = of;
+    return true;
 }
 
 // EACH RELOCATION WRITES A WRITABLE SEGMENT, or the image is refused: a
@@ -344,7 +373,13 @@ bool relocate(okld_module* m, const okld_module* program, const view& v, const w
                 if (void* p = programs_own(program, m, name)) return reinterpret_cast<elf::u64>(p);
             return s.shndx == elf::shn_abs ? s.value : b + s.value;
         }
-        if (void* p = import_address(m, program, index, name)) return reinterpret_cast<elf::u64>(p);
+        okld_module* of = nullptr;
+        if (void* p = import_address(m, program, index, name, &of)) {
+            if (!of || bind_to(m, of)) return reinterpret_cast<elf::u64>(p);
+            ok = false;
+            say(why, "no memory for the loader's record");
+            return 0;
+        }
         if (elf::st_bind(s.info) == elf::stb_weak) return 0;
         ok = false;
         unbound(m, index, name, why);
@@ -611,7 +646,7 @@ bool placement_source(const view& v, const placement& p, const void* bytes, sour
 // --- one load ----------------------------------------------------------------------
 
 // An image being loaded, until it is one of the process's: where a step fails
-// it is given up whole, with its hold on what it needs.
+// it is given up whole, with its hold on what it needs and on what it was bound to.
 struct attempt {
     okld_module* m = nullptr;
     attempt() = default;
@@ -619,6 +654,7 @@ struct attempt {
     attempt& operator=(const attempt&) = delete;
     ~attempt() {
         if (!m) return;
+        for (okld_size k = m->bound_count; k > 0; --k) okld_release(m->bound[k - 1], m->host->call, nullptr);
         for (okld_size k = m->needed_count; k > 0; --k) okld_release(m->scope[k], m->host->call, nullptr);
         discard(m);
     }
@@ -644,11 +680,6 @@ const okld_module* program_of(const loading& self) {
 
 int load_image(const void* bytes, okld_size n, const char* name, const okld_host* host, const source* prepared,
                const loading* before, okld_module** out, okld_why* why);
-
-template <class T>
-T* obtained(const okld_host* host, okld_size count) {
-    return static_cast<T*>(host->alloc(count * sizeof(T), host->ctx));
-}
 
 bool make_record(attempt& a, const view& v, const char* name, const okld_host* host, okld_why* why) {
     auto* m = obtained<okld_module>(host, 1);
@@ -688,11 +719,6 @@ okld_module* needed_image(const okld_host* host, const char* need, const loading
     return m;
 }
 
-bool within(okld_module* const* list, okld_size count, const okld_module* m) {
-    for (okld_size k = 0; k < count; ++k) if (list[k] == m) return true;
-    return false;
-}
-
 // The scope of an image whose needs are loaded: those, then what they need,
 // nearest first.
 bool widen_scope(okld_module* m, okld_why* why) {
@@ -724,7 +750,7 @@ bool load_needed(okld_module* m, const view& v, const source* prepared, const lo
     if (!m->scope) { say(why, "no memory for the loader's record"); return false; }
     m->scope_room = count + 1;
     m->scope[m->scope_count++] = m;
-    for (size k = 0; count != 0 && dyn[k].tag != elf::dt_null && k < entries; ++k) {
+    for (size k = 0; dyn && k < entries && dyn[k].tag != elf::dt_null; ++k) {
         if (dyn[k].tag != elf::dt_needed) continue;
         const char* need = v.string(dyn[k].val);
         if (!need) { say(why, "the name of an image it needs lies beyond the file"); return false; }
@@ -993,6 +1019,7 @@ int load_image(const void* bytes, okld_size n, const char* name, const okld_host
     enter_table(m);
     a.m = nullptr;
     *out = m;
+    if (host->came) host->came(m, bytes, n, host->ctx);
     return 0;
 }
 

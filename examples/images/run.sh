@@ -2,7 +2,8 @@
 # run.sh <okrun> <okld> <directory>: the images build.sh made, run by a runner of
 # this system, and what each says compared with what holds.
 set -euo pipefail
-okrun="$1"; okld="$2"; dir="$(cd "$3" && pwd)"
+whole() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
+okrun="$(whole "$1")"; okld="$(whole "$2")"; dir="$(cd "$3" && pwd)"
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 fail() { echo "::error::$1"; uniq -c "$work/said" | head -40; exit 1; }
 says() { "$okrun" "$@" 2>&1 | tr -d '\r' > "$work/said" || true; }
@@ -84,3 +85,25 @@ has "and found along OKRUN_PATH" "answers 2"
 rm "$work/alone/libplug.okso"
 says "$work/alone/opens.oke" libplug.okso plug_calls_own
 has "a name found nowhere says where it was looked for" "libplug.okso is not beside the program"
+
+# A file is replaced while the program runs, which has what was there: what its own
+# file carried when it was started, and the names of the addresses of each image.
+mkdir "$work/files"; cd "$work/files"
+cp "$work/program.okb" program.okb; cp "$work/store.okb" next.okb
+says program.okb libplug.okso plug_calls_own after program.okb next.okb
+has "a program carries what its file held when it was started" "answers 2" "store: ended"
+mkdir there
+for how in named renamed; do
+  cp "$dir/called-first.okso" there/called.okso; cp "$dir/called-second.okso" there/next.okso
+  says "$dir/opens.oke" there/called.okso first $how there/next.okso second
+  case $how in
+    named) has "each of two images of one file name has its own names" "the first: first" "the second: second" "the first, replaced: first" ;;
+    *)     # Its file is not under the name any more: none, or its own where the system still knows the file it is mapped from.
+           has "and not the other's, where nobody asked before its file was replaced" "the second: second" "the first, replaced: "
+           ! grep -q "the first, replaced: second" "$work/said" || fail "an address was named from the file of another image" ;;
+  esac
+  rm there/*
+done
+cp "$dir/called-first.okso" there/called.okso
+says "$dir/opens.oke" there/called.okso first given
+has "bytes that were given are not read after they were given back" "the image given: has no name" "answers 7"

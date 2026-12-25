@@ -30,6 +30,7 @@ bool answers_to(const okld_module* m, const char* name) {
 }
 
 void take_down(okld_module* m) {
+    if (m->host->leaves) m->host->leaves(m, m->host->ctx);
     withdraw(m);
     discard(m);
 }
@@ -70,6 +71,7 @@ void run_init(okld_module* m, enter call, void* ctx) {
     // Once, whoever asks: the program's own run while its tasks open images.
     if (__atomic_exchange_n(&m->initialised, true, __ATOMIC_ACQ_REL)) return;
     for (okld_size k = 1; k <= m->needed_count; ++k) run_init(m->scope[k], call, ctx);
+    for (okld_size k = 0; k < m->bound_count; ++k) run_init(m->bound[k], call, ctx);
     m->order = __atomic_add_fetch(&g_order, 1, __ATOMIC_ACQ_REL);
     if (m->init) call(m->base + m->init, ctx);
     const auto* arr = reinterpret_cast<void* const*>(m->base + m->init_array);
@@ -79,8 +81,7 @@ void run_init(okld_module* m, enter call, void* ctx) {
 
 // The finalisers of one image; those of what it needs are theirs.
 void run_fini(okld_module* m, enter call, void* ctx) {
-    if (m->finalised || !m->initialised) return;
-    m->finalised = true;
+    if (!m->initialised || __atomic_exchange_n(&m->finalised, true, __ATOMIC_ACQ_REL)) return;
     const auto* arr = reinterpret_cast<void* const*>(m->base + m->fini_array);
     for (elf::u64 k = m->fini_array ? m->fini_arraysz / sizeof(void*) : 0; k > 0; --k)
         if (arr[k - 1] && arr[k - 1] != reinterpret_cast<void*>(~0ull)) call(arr[k - 1], ctx);
@@ -93,12 +94,14 @@ void* find_in(const okld_module* m, const char* name) {
     return nullptr;
 }
 
+// One that is ending, or has, is no longer there to be held (under the lock).
+bool there(const okld_module* m) { return !m->ending && !m->finalised; }
+
 template <class F>
 okld_module* hold_first(F&& is) {
     lock();
     okld_module* m = g_first;
-    // One that is ending, or has, is no longer there to be held.
-    while (m && (m->ending || m->finalised || !is(m))) m = m->next;
+    while (m && (!there(m) || !is(m))) m = m->next;
     if (m) __atomic_add_fetch(&m->references, 1, __ATOMIC_ACQ_REL);
     unlock();
     return m;
@@ -127,11 +130,18 @@ okld_module* hold_content(const content& c) {
     return hold_first([&](const okld_module* m) { return m->contains == c; });
 }
 
-void* find_offered(const char* name) {
+void* find_offered(const char* name, okld_module** of) {
     if (g_program) if (void* p = find_in(g_program, name)) return p;
     const walk w;
-    for (okld_module* m = first(); m; m = after(m))
-        if (m->global) if (void* p = find_in(m, name)) return p;
+    for (okld_module* m = first(); m; m = after(m)) {
+        void* const p = m->global ? find_in(m, name) : nullptr;
+        if (!p) continue;
+        lock();
+        const bool offers = there(m);
+        if (offers && of) { __atomic_add_fetch(&m->references, 1, __ATOMIC_ACQ_REL); *of = m; }
+        unlock();
+        if (offers) return p;
+    }
     return nullptr;
 }
 
@@ -147,12 +157,18 @@ extern "C" okld_module* okld_hold_content(const void* bytes, okld_size n) {
     char why[8];
     return open(bytes, n, v, why, sizeof why) ? hold_content(content_of(v)) : nullptr;
 }
+extern "C" int okld_is(const okld_module* m, const void* bytes, okld_size n) {
+    view v;
+    char why[8];
+    return open(bytes, n, v, why, sizeof why) && (!m->contains.known() || m->contains == content_of(v));
+}
 
 extern "C" void okld_initialise(okld_module* m, enter call, void* ctx) { run_init(m, call, ctx); }
 
 extern "C" void okld_finalise(okld_module* m, enter call, void* ctx) {
     if (__atomic_load_n(&m->references, __ATOMIC_ACQUIRE) > 1 || m->finalised || !m->initialised) return;
     run_fini(m, call, ctx);
+    for (okld_size k = m->bound_count; k > 0; --k) okld_finalise(m->bound[k - 1], call, ctx);
     for (okld_size k = m->needed_count; k > 0; --k) okld_finalise(m->scope[k], call, ctx);
 }
 
@@ -180,19 +196,33 @@ extern "C" int okld_let_go(okld_module* m) {
     return 0;
 }
 
-extern "C" void okld_release(okld_module* m, enter call, void* ctx) {
-    if (!m || __atomic_sub_fetch(&m->references, 1, __ATOMIC_ACQ_REL) > 0) return;
-    // What a finaliser of this image takes and lets go again is not its end a
-    // second time: whoever is ending it goes on.
-    if (m->ending) return;
+// THE LAST HOLDER GOES AND THE IMAGE IS ENDING IN ONE STEP, as another task may
+// be looking for an image to hold. What a finaliser of an image takes and lets go
+// again is not its end a second time: whoever is ending it goes on.
+static bool begins_to_end(okld_module* m) {
     lock();
-    m->ending = true;
+    const bool last = __atomic_sub_fetch(&m->references, 1, __ATOMIC_ACQ_REL) == 0 && !m->ending;
+    if (last) m->ending = true;
     unlock();
+    return last;
+}
+
+// SOMETHING ITS FINALISERS LEFT RUNNING STILL HOLDS IT --- a task they started, an
+// exception they kept: its code stays, and it leaves with that.
+static bool is_kept(okld_module* m) {
+    lock();
+    const bool kept = __atomic_load_n(&m->references, __ATOMIC_ACQUIRE) > 0;
+    if (kept) m->ending = false;
+    unlock();
+    return kept;
+}
+
+extern "C" void okld_release(okld_module* m, enter call, void* ctx) {
+    if (!m || !begins_to_end(m)) return;
     if (call) run_fini(m, call, ctx);
-    // SOMETHING ITS FINALISERS LEFT RUNNING STILL HOLDS IT --- a task they
-    // started, an exception they kept: its code stays, and it leaves with that.
-    if (__atomic_load_n(&m->references, __ATOMIC_ACQUIRE) > 0) { m->ending = false; return; }
+    if (is_kept(m)) return;
     leave_table(m);
+    for (okld_size k = m->bound_count; k > 0; --k) okld_release(m->bound[k - 1], call, ctx);
     for (okld_size k = m->needed_count; k > 0; --k) okld_release(m->scope[k], call, ctx);
     leave_memory(m);
 }

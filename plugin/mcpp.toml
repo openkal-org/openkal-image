@@ -6,8 +6,8 @@ description = "openkal.plugin: plugins of C and C++ programs. A plugin is an ima
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
 repo        = "https://github.com/openkal-org/openkal-image"
-# openidl's and openkal-run's floor.
-mcpp        = ">=2026.12.13.1"
+# okplug's, the program it brings along.
+mcpp        = ">=2026.12.26.1"
 
 [targets.openkal-plugin]
 kind = "lib"

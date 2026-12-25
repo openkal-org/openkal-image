@@ -72,11 +72,14 @@ std::optional<std::vector<unsigned char>> bytes_of(const std::string& path) {
 }
 
 // The lines of a text, as std::getline gives them.
+// The lines of a text, as a checkout of either convention ends them.
 std::vector<std::string> split_lines(std::string_view text) {
     std::vector<std::string> out;
     for (std::size_t at = 0; at < text.size();) {
         const auto end = std::min(text.find('\n', at), text.size());
-        out.emplace_back(text.substr(at, end - at));
+        auto line = text.substr(at, end - at);
+        if (line.ends_with('\r')) line.remove_suffix(1);
+        out.emplace_back(line);
         at = end + 1;
     }
     return out;
@@ -1258,7 +1261,7 @@ int list(const command& c) {
 const unsigned char* at_address(const std::vector<unsigned char>& image, okld_u64 address, okld_u64 length) {
     const auto read = [&](okld_u64 offset, int bytes) {
         okld_u64 value = 0;
-        if (offset + static_cast<okld_u64>(bytes) <= image.size())
+        if (offset <= image.size() && static_cast<okld_u64>(bytes) <= image.size() - offset)
             for (int i = 0; i < bytes; ++i) value |= okld_u64{ image[offset + i] } << (8 * i);
         return value;
     };
@@ -1337,7 +1340,6 @@ std::vector<provided> provided_by(const std::vector<unsigned char>& image) {
 
 namespace {
 
-
 // --- the interfaces of plugins ---------------------------------------------
 //
 // An interface package keeps the descriptions it released in `interfaces.txt', and the major version it released
@@ -1350,18 +1352,22 @@ struct released {
 
 std::optional<released> released_in(const fs::path& file) {
     if (!fs::exists(file)) return std::nullopt;
+    std::optional<version> at;
     released out;
     std::string name;
     for (const auto& line : lines_of(file)) {
         if (line.starts_with("#")) continue;
         if (line.starts_with("version ")) {
-            if (const auto at = version_of(line.substr(8))) out.at = *at;
+            at = version_of(line.substr(8));
         } else if (line.starts_with("provides ")) {
             name = line.substr(9);
         } else if (!name.empty() && !line.empty()) {
             out.descriptions[name] += line + "\n";
         }
     }
+    // Which version it is of decides what may change: one that does not say is held to nothing.
+    if (!at) throw cannot{ std::format("{}: it has no line `version <major>.<minor>.<patch>'", file.string()) };
+    out.at = *at;
     return out;
 }
 

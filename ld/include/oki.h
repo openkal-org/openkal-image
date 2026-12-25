@@ -64,8 +64,8 @@ void oki_start(struct oki_image* image);
 /* --- holding ----------------------------------------------------------------- */
 
 /* AN IMAGE STAYS WHILE ANYTHING HOLDS IT: whoever opened it, an image that needs
- * it, and whatever else said that it will still use its code or its data --- a
- * task it started, an exception it threw, an object it made. */
+ * it or was bound to a name of it, and whatever else said that it will still use its
+ * code or its data --- a task it started, an exception it threw, an object it made. */
 void oki_hold(struct oki_image* image);
 /* One holder fewer. The last one ends the image: its finalisers run, it leaves
  * the process, and what it needed loses a holder. An image that closes the image

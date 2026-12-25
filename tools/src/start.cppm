@@ -173,8 +173,9 @@ captured run_captured(const std::vector<std::string>& command, std::string_view 
                                     envp.data(), envl.data(), envp.size(), &streams, &child);
     if (e != kal_ok) return refused(std::format("it could not be started (openkal {})", e));
     int status = 0, terminated = 0;
-    kal_process_wait(child, &status, &terminated);
+    const int ended = kal_process_wait(child, &status, &terminated);
     kal_close(kal_handle{ KAL_KIND_PROCESS, child.h });
+    if (ended != kal_ok) return refused(std::format("its end could not be waited for (openkal {})", ended));
     done.ran = true;
     done.ok = !terminated && status == 0;
     done.out = contents_of(own.at / "out").value_or("");

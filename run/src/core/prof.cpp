@@ -17,8 +17,6 @@ void record_call(unsigned long, kal_u64) {}
 int profile_counter(const char*, kal_uintptr, const volatile kal_u64*) { return kal_err_not_supported; }
 void profile_mark(const char*, kal_uintptr, int) {}
 void profile_finish() {}
-void profile_loaded(const char*, const void*, kal_u64, const char*, kal_u64) {}
-void profile_settle() {}
 kal_intptr symbolize(kal_uintptr, char*, kal_uintptr, kal_uintptr*) { return -kal_err_not_found; }
 
 }  // namespace okrun

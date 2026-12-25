@@ -72,10 +72,10 @@ meaning keeps it. [The ledger](abi.md) states how the nodes of a library are mad
 
 ## How long an image stays
 
-Everything that will still use an image holds it: whoever opened it, each image that needs it, a task
-(`kal_task_start`) until it has returned from the function of the image it was started with, and whatever
-else said so with `oki_hold` --- a run-time for an exception the image threw, a library of plugins for an
-object it made. The last to let go ends it: its finalisers run, it leaves the
+Everything that will still use an image holds it: whoever opened it, each image that needs it or was bound to a
+name it offers, a task (`kal_task_start`) until it has returned from the function of the image it was started
+with, and whatever else said so with `oki_hold` --- a run-time for an exception the image threw, a library of
+plugins for an object it made. The last to let go ends it: its finalisers run, it leaves the
 process, and what it needed loses a holder. An image that is still held does not end because another that
 needs it did.
 

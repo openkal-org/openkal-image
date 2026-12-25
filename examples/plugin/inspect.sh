@@ -19,6 +19,13 @@ for change in parameter two; do
 done
 grep -q 'acme::Image apply(const acme::Image&, float, acme::Log&)' "$work/parameter.txt"
 grep -q 'std::int64_t add(std::int64_t, std::int64_t) const' "$work/two.txt"
+# A checkout may end the ledger's lines as Windows does; one that does not say its version is no ledger.
+awk '{ printf "%s\r\n", $0 }' "$work/abi/interfaces.txt" > "$work/crlf.txt" && mv "$work/crlf.txt" "$work/abi/interfaces.txt"
+"$1" abi check "$work/abi" "$2/grown.okso"
+mkdir "$work/unsaid" && grep -v '^version ' "$work/abi/interfaces.txt" > "$work/unsaid/interfaces.txt"
+if "$1" abi check "$work/unsaid" "$2/v1.okso" > /dev/null 2>&1; then
+  echo "abi check took a ledger that states no version" >&2; exit 1
+fi
 if "$1" abi update "$work/abi" "$2/two.okso" --version 1.1.0 > "$work/minor.txt" 2>&1; then
   echo "abi update took an incompatible change within a major version" >&2; exit 1
 fi

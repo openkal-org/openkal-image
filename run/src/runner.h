@@ -133,13 +133,11 @@ void record_call(unsigned long index, kal_u64 ns);
 int  profile_counter(const char* name, kal_uintptr len, const volatile kal_u64* cell);
 void profile_mark(const char* name, kal_uintptr len, int begin);
 void profile_finish();
-// An image's bytes, while they are at hand, for the symbols a measurement and
-// openkal.debug name (`source' and `offset' say where they can be read again:
-// a file the image is read from, at an offset; null for bytes that stay where
-// they are --- an image a program carries).
-void profile_loaded(const char* name, const void* bytes, kal_u64 size,
-                    const char* source, kal_u64 offset);
-void profile_settle();
+// AN IMAGE HAS COME, AND LEFT (okld_host), for the names of its addresses, which a
+// measurement and openkal.debug ask for. Its bytes are at hand while the first is
+// called; they are read again from `file', at `offset', or `stay' where they are.
+void profile_came(okld_module* m, const void* bytes, kal_u64 size, const char* file, kal_u64 offset, bool stay);
+void profile_left(okld_module* m);
 kal_intptr symbolize(kal_uintptr address, char* out, kal_uintptr cap, kal_uintptr* start);
 // WHAT `okld debug-split' KEPT APART FROM AN IMAGE (docs/debugging.md, src/full/run.cpp): the file named
 // by the image's build-id, given to `use' where one is found --- beside the image (`name' is that of

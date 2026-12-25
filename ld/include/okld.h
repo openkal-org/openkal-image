@@ -408,6 +408,13 @@ struct okld_host {
      * given them back. Null, or null answered: the image is announced as it is.
      * Version 0.10. */
     const void* (*debug_file)(const char* name, const unsigned char* id, okld_u32 id_size, okld_size* size, void* ctx);
+    /* An image has come, made of these bytes, and none of its code has run; and it has
+     * left the process and is about to leave memory. Of each that is loaded, those
+     * another needs included: what a host keeps of an image it keeps between the two.
+     * `ctx' of the second is the host's at that time. Either may be null. Version
+     * 0.10. */
+    void      (*came)(struct okld_module* m, const void* bytes, okld_size size, void* ctx);
+    void      (*leaves)(struct okld_module* m, void* ctx);
 };
 
 /* What `okld_host::map' is asked. Version 0.4. */
@@ -570,8 +577,8 @@ void         okld_unload(struct okld_module* m);
 
 /* --- the images of the process (0.10) ---------------------------------------- */
 
-/* A MODULE HAS HOLDERS: whoever loaded it, each module that needs it, and
- * whatever took a hold. `okld_release' lets one go; the last ends the module ---
+/* A MODULE HAS HOLDERS: whoever loaded it, each module that needs it or took a
+ * name from it, and whatever took a hold. `okld_release' lets one go; the last ends the module ---
  * its finalisers through `call' (null: not run, as `okld_unload'), then it leaves
  * the process, then what it needed loses a holder. `okld_let_go' lets one go that
  * is not the last, and otherwise answers zero with nothing done: it needs no
@@ -603,6 +610,9 @@ void                okld_offer(struct okld_module* m);
  * name, another would need it by; and by the content of a file. */
 struct okld_module* okld_hold_named(const char* name);
 struct okld_module* okld_hold_content(const void* bytes, okld_size size);
+/* Whether these are the bytes of a module's file: by its build-id, or by all of them
+ * where it has none. A program whose link gave it none is any file's. */
+int                 okld_is(const struct okld_module* m, const void* bytes, okld_size size);
 
 /* An exported name of a module or of what it needs, nearest first; for null, of
  * what is offered to every module. And what a module needs, from zero, in the

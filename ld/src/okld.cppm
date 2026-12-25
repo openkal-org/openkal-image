@@ -52,6 +52,7 @@ export using ::okld_program;
 export using ::okld_offer;
 export using ::okld_hold_named;
 export using ::okld_hold_content;
+export using ::okld_is;
 export using ::okld_find;
 export using ::okld_needed;
 export using ::okld_each;

@@ -42,7 +42,7 @@
 //
 //   okld abi list|check|update|exports
 //                                  the ledger of an interface that outlives a build
-//                                  (docs/abi.md; abi.inc)
+//                                  (docs/abi.md; abi.cppm)
 //
 // It does not link: an image is linked by an ordinary linker (`ld.lld -shared').
 #include <zlib.h>
