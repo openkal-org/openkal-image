@@ -59,6 +59,9 @@ void call_image(void* fn, void*);
 // task uses the images no more, or the program ends.
 enum class ended { task, program };
 void tell_ends(ended what);
+// A task the runner started for an image has returned from its entry: the run-times of other images, which
+// cannot see that, are told. `own' is the image the entry is of.
+void task_ends(oki_image* own);
 // One holder of an image fewer, where the image may not end: the last goes with the
 // next image that is opened or closed.
 void let_go_here(oki_image* image);

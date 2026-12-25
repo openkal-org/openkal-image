@@ -21,6 +21,7 @@ for b in a b; do
 done
 cp "$out/a/libplug.okso" "$out/copy/other-name.okso"
 image "$out/liboffers.okso" "$(defined offers OFFERS=1)"
+image "$out/libown.okso" "$here/own.c"
 image "$out/libasks.okso" "$(defined offers ASKS=1)"
 # The program, linked with the first store and with the next.
 image "$out/images.oke" "$(defined app APP_MEANING=1)" -- "$out/old/libstore-1.okso"

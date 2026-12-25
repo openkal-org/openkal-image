@@ -86,12 +86,16 @@ struct box { image_entry fn; void* arg; oki_image* of; };
 // leaves with it. Where nothing else holds it, it ends with the next image that is
 // opened or closed, and not here: a run-time waits there for the contexts it started,
 // and no context waits for itself.
+//
+// Before that, the run-time of another image the context called is told that it ends
+// (oki.h, `oki_at_end'): it keeps what it made for the context until then.
 void enter_image(void* p) {
     const box b = *static_cast<box*>(p);
     kal_free(p, sizeof(box), alignof(box));
     task_line* line = task_begin();
     okrun_fp_enter();
     b.fn(b.arg);
+    task_ends(b.of);
     task_end(line);
     let_go_here(b.of);
 }

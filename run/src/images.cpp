@@ -27,6 +27,19 @@ kal_uintptr g_task = 0;
 unsigned    g_depth = 0;
 #endif
 
+// WHICH IMAGES ASKED TO BE TOLD OF A TASK'S END (`oki_at_end'): zero, none of them; else the one that did;
+// one, more than one. A run-time ends what it keeps for the tasks it started itself, so a task only an
+// image other than its own can have asked about is told of.
+kal_uintptr g_asked = 0;
+constexpr kal_uintptr kSeveral = 1;
+
+void asked_of_tasks(okld_module* m) {
+    const auto me = reinterpret_cast<kal_uintptr>(m);
+    kal_uintptr none = 0;
+    if (!__atomic_compare_exchange_n(&g_asked, &none, me, false, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE) && none != me)
+        __atomic_store_n(&g_asked, kSeveral, __ATOMIC_RELEASE);
+}
+
 }  // namespace
 
 // AN INITIALISER OPENS WHAT IT NEEDS AND A FINALISER CLOSES WHAT IT OPENED, so
@@ -78,6 +91,11 @@ void tell_ends(ended what) {
             call_image(reinterpret_cast<void*>(fn), nullptr);
         oki_close(image_of(m));
     }
+}
+
+void task_ends(oki_image* own) {
+    const kal_uintptr asked = __atomic_load_n(&g_asked, __ATOMIC_ACQUIRE);
+    if (asked && asked != reinterpret_cast<kal_uintptr>(own)) tell_ends(ended::task);
 }
 
 void let_go_here(oki_image* image) {
@@ -147,7 +165,10 @@ extern "C" void oki_close(oki_image* image) {
     okld_release_later(&call_image, nullptr);
 }
 extern "C" void oki_at_end(const oki_ends* ends) {
-    if (okld_module* m = okld_containing(ends)) okld_at_end(m, ends);
+    okld_module* m = okld_containing(ends);
+    if (!m) return;
+    okld_at_end(m, ends);
+    if (ends && ends->task) asked_of_tasks(m);
 }
 extern "C" void oki_exit(int status) {
     // A program of this system ends itself, and its images with it (native.cpp).

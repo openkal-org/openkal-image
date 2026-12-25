@@ -104,7 +104,8 @@ with two functions, as it starts; either may be null:
 Those who asked are told in the order the finalisers run in, the last started first. What a run-time keeps of its own,
 text that was written and not yet handed on, it lets go in its own finaliser: the images that need it end before it does.
 A run-time ends the state of the tasks it starts itself. The others are the threads of a
-[program of the system](native.md), and `openkal-run` tells of them.
+[program of the system](native.md) and the tasks of another image, and whoever holds the process tells of them
+as they end.
 
 ## Tasks
 

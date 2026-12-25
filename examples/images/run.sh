@@ -54,6 +54,9 @@ has "an image that closes the one it runs in is returned to, and is gone with th
   "plug a: returned to" "answers 3" "plug a: ended, the store is there" "and is gone"
 says "$dir/opens.oke" "$dir/both/libfirst.okso" first
 has "images that need each other are refused" "needs itself, through what it needs"
+says "$dir/opens.oke" "$dir/libown.okso" own_use task
+has "a run-time of an image is told that a task of another has ended" \
+  "own: what it kept for the task ended" "answers 5" "own: ended" "and is gone"
 says "$dir/later.oke"
 has "an image of a later loader is refused, and how it is had said" "needs a later okrun than this one" "xlings install okrun"
 ! grep -q RAN "$work/said" || fail "it ran before it was refused"
