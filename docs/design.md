@@ -610,6 +610,7 @@ shell, a build tool or any other program of the system starts one:
 **`okrun --prepare`** does what an administrator does once on a system that lets no ordinary program show another
 one its own names: it starts `okrun` in the role its openkal implementation has for that (openkal-linux: the
 helper `/usr/local/libexec/openkal-start` and the rule that allows it). On a system that asks for nothing it says so.
+`okrun --unprepare` (0.9.3) removes both again, by the same role.
 The role is taken by a program for which the implementation is the whole environment, as a release's `okrun` is; one
 built over the system's C library refuses it.
 

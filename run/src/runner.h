@@ -93,7 +93,7 @@ int start_program(const kal_spawn* how, const char* path, kal_uintptr path_len,
 // the reason written. The core runner reads no file, and no name has a record.
 int start_by_name(int argc, char** argv, const ::okrun_options& options);
 // `okrun --prepare' (0.9.1): the status it ends with. `self' is this program's own name.
-int prepare_system(const char* self);
+int prepare_system(const char* self, bool back);
 // openkal.space's names, each with a null address where the implementation
 // does not provide the interface (src/bindings.cpp).
 const binding* space_bindings(unsigned long& count);
