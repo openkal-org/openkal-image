@@ -64,10 +64,12 @@ jobs:
         run: |
           mcpp toolchain install llvm 23.1.3
           mcpp toolchain default "$LLVM"
-          # What a build uses lies in the xlings mcpp installs with: its own, or the machine's.
-          store="$(mcpp self env | tr -d '\r' | sed -n 's/^ *xlings home *= *//p')/data/xpkgs"
+          # What a build uses lies in the xlings mcpp installs with (its own, or the machine's), and the
+          # packages of mcpp's own index beneath mcpp's home.
+          said() { mcpp self env | tr -d '\r' | sed -n "s/^ *$1 *= *//p"; }
+          store="$(said 'xlings home')/data/xpkgs"
           test -d "$store"
-          { echo "STORE=$store"; echo "LLVM_BIN=$store/xim-x-llvm/23.1.3/bin"; } >> "$GITHUB_ENV"
+          { echo "STORE=$store"; echo "LLVM_BIN=$store/xim-x-llvm/23.1.3/bin"; echo "MCPP_AT=$(said MCPP_HOME)"; } >> "$GITHUB_ENV"
       - &unreleased
         name: What the branches of this name hold and the index does not list yet
         if: github.event_name == 'pull_request'
@@ -118,8 +120,8 @@ jobs:
             # The declarations are compiled from the public specification the
             # tools resolved: any patch of its minor version (openkal clause 8),
             # 0.26 since 0.7.0.
-            spec=$(find "$STORE" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}process.h"   # openkal 0.27's headers (conn.h is 0.27's)
-            test -n "$spec"
+            spec=$(find "$STORE" "$MCPP_AT" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}process.h"   # openkal 0.27's headers (conn.h is 0.27's)
+            test -f "$spec"
             CPATH="${spec%/openkal/process.h}" bash examples/build-image.sh "$arch" "out/$arch/process-unit.oke" examples/process-unit/app.c
             bash examples/build-image.sh "$arch" "out/$arch/liboktwice.okso" examples/needed/lib.c
             bash examples/build-image.sh "$arch" "out/$arch/needed.oke" examples/needed/app.c -- "out/$arch/liboktwice.okso"
@@ -866,8 +868,8 @@ jobs:
         run: |
           bin="$LLVM_BIN"
           export CLANG="$bin/clang" LLD="$bin/ld.lld"
-          spec=$(find "$STORE" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}process.h"   # openkal 0.27's headers (conn.h is 0.27's)
-          test -n "$spec"
+          spec=$(find "$STORE" "$MCPP_AT" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}process.h"   # openkal 0.27's headers (conn.h is 0.27's)
+          test -f "$spec"
           mkdir -p out/i686
           bash examples/build-image.sh i686 out/i686/exits.oke examples/exits/app.c
           CPATH="${spec%/openkal/process.h}" bash examples/build-image.sh i686 out/i686/starts.oke examples/starts/app.c
@@ -880,7 +882,7 @@ jobs:
         run: |
           bin="$LLVM_BIN"
           export CLANG="$bin/clang" LLD="$bin/ld.lld"
-          spec=$(find "$STORE" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1)   # openkal 0.27's headers
+          spec=$(find "$STORE" "$MCPP_AT" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1)   # openkal 0.27's headers
           CPATH="${spec%/openkal/conn.h}" bash examples/images/build.sh i686 out/i686/images
           bash examples/images/run.sh "$OKRUN32" "$OKLD" out/i686/images
       # A CHANNEL THROUGH THE i386 RUNNER (0.7.6): its names bound in i386's
@@ -904,8 +906,8 @@ jobs:
           set -euo pipefail
           bin="$LLVM_BIN"
           export CLANG="$bin/clang" LLD="$bin/ld.lld"
-          spec=$(find "$STORE" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}secret.h"   # openkal 0.27's headers (conn.h is 0.27's)
-          test -n "$spec"
+          spec=$(find "$STORE" "$MCPP_AT" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}secret.h"   # openkal 0.27's headers (conn.h is 0.27's)
+          test -f "$spec"
           CPATH="${spec%/openkal/secret.h}" bash examples/build-image.sh i686 out/i686/secret.oke examples/secret/app.c
           sudo apt-get update -qq > /dev/null
           sudo apt-get install -y -qq dbus-daemon gnome-keyring > /dev/null
