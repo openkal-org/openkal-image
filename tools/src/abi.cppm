@@ -847,29 +847,65 @@ std::string entry_of(const std::string& name) {
     return out;
 }
 
+// Whether the function `name' is a member of the class whose encoding is `of': `_ZNK6shapes5shape4areaEv' and
+// a thunk to it are, of `N6shapes5shapeE'.
+bool member(std::string_view name, std::string_view of) {
+    if (of.starts_with('N') && of.ends_with('E')) of = of.substr(1, of.size() - 2);
+    auto before = name.substr(0, name.find(of));
+    if (before.size() == name.size()) return false;
+    while (!before.empty() && std::string_view("rVK").contains(before.back())) before.remove_suffix(1);
+    return before == "_ZN" || (before.starts_with("_ZT") && before.ends_with('N'));
+}
+
 // Each virtual table the image offers: `<table> <entry>...'. An entry whose
 // function has no name in the image is `?', which holds nothing.
 // The names are those of the file's symbol table, where it has one, those it
 // offers, and, for an image `okld debug-split' wrote, those of its debug file
 // below `debug'.
-std::map<std::string, std::string> tables_of(const std::string& path, const std::string& debug) {
+//
+// A FUNCTION OF SEVERAL NAMES is what the linker leaves of functions whose bodies are the same (`--icf'), so
+// the names say nothing of each other. The entry is the one the ledger states (`stated'), where the function has
+// that name; else that of a member of the table's class, or of the nearest class it derives from.
+std::map<std::string, std::string> tables_of(const std::string& path, const std::string& debug,
+                                             const std::map<std::string, std::string>& stated = {}) {
     const auto bytes = bytes_of(path);
     if (!bytes) throw cannot{ std::format("{} cannot be read", path) };
     struct table { std::string name; std::uint64_t value, size; const unsigned char* data; };
     struct moved { std::optional<std::string> name; std::uint64_t addend; };   // no name: an address in the image
+    struct extent { std::uint64_t begin, size; };
     struct read {
         std::vector<table> tables;
-        std::map<std::uint64_t, std::string> at;       // the name of each address
-        std::map<std::uint64_t, moved> words;          // the words a relocation fills
-        void called(std::uint64_t value, const char* name) {
-            auto [it, anew] = at.try_emplace(value, name);
-            if (!anew && std::string_view(name) < it->second) it->second = name;
+        std::map<std::uint64_t, std::set<std::string>> at;      // the names of each address
+        std::map<std::uint64_t, moved> words;                   // the words a relocation fills
+        std::map<std::string, extent> types;                    // a class -> its run-time type information
+        void called(std::uint64_t value, std::uint64_t size, const std::string& name) {
+            at[value].insert(name);
+            if (name.starts_with("_ZTI")) types.try_emplace(name.substr(4), extent{ value, size });
+        }
+        std::set<std::string> names_at(const moved& m) const {
+            if (m.name) return { *m.name };
+            const auto it = at.find(m.addend);
+            return it == at.end() ? std::set<std::string>{} : it->second;
+        }
+        // A class and those it derives from, the nearer first: the type information of a class names that of
+        // each of its bases after its own kind and its name, two words.
+        std::vector<std::string> line_of(const std::string& of, std::uint64_t word) const {
+            std::vector<std::string> out{ of };
+            for (std::size_t i = 0; i < out.size(); ++i) {
+                const auto type = types.find(out[i]);
+                if (type == types.end()) continue;
+                const auto [begin, size] = type->second;
+                for (auto w = words.lower_bound(begin + 2 * word); w != words.end() && w->first < begin + size; ++w)
+                    for (const auto& name : names_at(w->second))
+                        if (name.starts_with("_ZTI") && std::ranges::find(out, name.substr(4)) == out.end()) out.push_back(name.substr(4));
+            }
+            return out;
         }
     } r;
     okld_why why{};
     const auto names = [&r](const auto& of) {
-        okld_symbols(of.data(), of.size(), [](okld_u64 value, okld_u64, const char* name, void* c) {
-            static_cast<read*>(c)->called(value, name);
+        okld_symbols(of.data(), of.size(), [](okld_u64 value, okld_u64 size, const char* name, void* c) {
+            static_cast<read*>(c)->called(value, size, name);
         }, &r);
     };
     names(*bytes);
@@ -889,7 +925,7 @@ std::map<std::string, std::string> tables_of(const std::string& path, const std:
     int status = okld_dynamic_symbols(bytes->data(), bytes->size(), [](const okld_symbol_entry* s, void* c) {
         auto& into = *static_cast<read*>(c);
         if (!s->defined) return;
-        into.called(s->value, s->name);
+        into.called(s->value, s->size, s->name);
         if (!s->hidden && s->kind == okld::symbol_object && std::string_view(s->name).starts_with("_ZTV"))
             into.tables.push_back({ s->name, s->value, s->size, s->data });
     }, &r, &why);
@@ -901,9 +937,21 @@ std::map<std::string, std::string> tables_of(const std::string& path, const std:
     okld_info info{};
     okld_read(bytes->data(), bytes->size(), &info, &why);
     const std::uint64_t word = info.machine == 3 ? 4 : 8;
+    const auto entry_at = [&](std::uint64_t address, const std::vector<std::string>& classes, const std::string& said) -> std::string {
+        const auto named = r.at.find(address);
+        if (named == r.at.end()) return "?";
+        if (std::ranges::any_of(named->second, [&](const auto& name) { return entry_of(name) == said; })) return said;
+        const auto distance = [&](const std::string& name) {
+            return std::ranges::find_if(classes, [&](const auto& of) { return member(name, of); }) - classes.begin();
+        };
+        return entry_of(*std::ranges::min_element(named->second, {}, distance));
+    };
     std::map<std::string, std::string> out;
     for (const auto& t : r.tables) {
         std::string line = t.name;
+        const auto classes = r.line_of(t.name.substr(4), word);
+        const auto known = stated.find(t.name);
+        const auto said = known == stated.end() ? std::vector<std::string>{} : words(known->second);
         for (std::uint64_t k = 0; k < t.size / word; ++k) {
             line += ' ';
             const auto it = r.words.find(t.value + k * word);
@@ -914,8 +962,7 @@ std::map<std::string, std::string> tables_of(const std::string& path, const std:
                 line += std::format("{}", word == 4 ? static_cast<std::int64_t>(static_cast<std::int32_t>(number))
                                                     : static_cast<std::int64_t>(number));
             } else if (const auto& m = it->second; !m.name) {           // an address in the image
-                const auto named = r.at.find(m.addend);
-                line += named == r.at.end() ? "?" : entry_of(named->second);
+                line += entry_at(m.addend, classes, k + 1 < said.size() ? said[k + 1] : "");
             } else if (!m.name->empty()) {                              // a name's address
                 line += entry_of(*m.name);
                 if (m.addend) line += std::format("+{}", m.addend);
@@ -1129,6 +1176,14 @@ std::string unnamed_slot(const std::string& table, const std::string& line) {
                        "debug-split' wrote has these names in its debug file: --debug <directory>)", table, line);
 }
 
+// The lines of a list of the ledger, by what each is of.
+std::map<std::string, std::string> stated_in(const ledger& l, const std::string& list) {
+    std::map<std::string, std::string> out;
+    if (const auto file = l.file_of(list); !file.empty() && fs::exists(file))
+        for (const auto& s : statements(lines_of(file))) out.emplace(key_of(list, s.text), s.text);
+    return out;
+}
+
 std::vector<std::string> facts_against(const ledger& l, const std::string& list,
                                        const std::map<std::string, std::string>& now) {
     std::vector<std::string> out;
@@ -1205,7 +1260,7 @@ int check_ledger(const command& c) {
         std::ranges::move(names_against(n, *image), std::back_inserter(out));
         std::ranges::move(requires_against(l, *image), std::back_inserter(out));
         if (const auto file = l.file_of("tables"); !file.empty() && fs::exists(file))
-            std::ranges::move(facts_against(l, "tables", tables_of(c.paths[1], c.value("--debug"))), std::back_inserter(out));
+            std::ranges::move(facts_against(l, "tables", tables_of(c.paths[1], c.value("--debug"), stated_in(l, "tables"))), std::back_inserter(out));
         if (const auto facts = measure(c, image->arch, &l)) {
             std::ranges::move(facts_against(l, "layouts", facts->layouts), std::back_inserter(out));
             std::ranges::move(facts_against(l, "constants", facts->constants), std::back_inserter(out));
@@ -1316,7 +1371,7 @@ int update(const command& c) {
     need_measured(c, l);
     std::map<std::string, std::map<std::string, std::string>> lists;
     if (l.directory) {
-        lists.emplace("tables", tables_of(c.paths[1], c.value("--debug")));
+        lists.emplace("tables", tables_of(c.paths[1], c.value("--debug"), stated_in(l, "tables")));
         for (const auto& [name, line] : lists["tables"])
             if (unnamed(line))
                 u.refused.push_back(unnamed_slot(name, line));

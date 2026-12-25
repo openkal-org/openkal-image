@@ -84,7 +84,9 @@ zero where there is no run-time type information). A function is written by its 
 its class (`area()const`), so a class that overrides what its base declares fills the slot with the same
 entry, and a changed order, an inserted or a removed function changes the line. A destructor is `~`, the one
 that also releases `~deleting`, a pure function `pure`, a deleted one `deleted`, the type information
-`typeinfo`, and a thunk `thunk:` and its function. A function the image holds no name for is `?`, and
+`typeinfo`, and a thunk `thunk:` and its function. A function that the linker made of several of the same body
+(`--icf`) has the names of all: the entry is the one the ledger states, where the function has that name, else that of
+the table's class or of the nearest class it derives from. A function the image holds no name for is `?`, and
 `check` and `update` say so where a table is to be held, rather than pass. An image that `okld debug-split`
 wrote names only what it offers; the names of its hidden functions are in the debug file, and `--debug
 <directory>`, the directory `debug-split` was given, reads them from `<directory>/.build-id/xx/rest.debug`.

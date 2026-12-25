@@ -11,6 +11,7 @@ is examples/ledger/abi. The cases:
   - each change a major version may not make is named, one at a time: a name, an
     import, a field, a constant, the order of a virtual table's entries; a
     class's own definition of an entry it had is no change;
+  - an entry whose function the linker folded with another is named by its class;
   - a table whose entries the image holds no name for is not passed; those of a
     split image are read from its debug file with --debug;
   - a header that does not compile after the others is named and left out, and
@@ -112,7 +113,7 @@ with tempfile.TemporaryDirectory() as scratch:
         language = ['-fno-rtti', '-fno-exceptions'] if source.suffix == '.cpp' else []
         extra = ['-ffixed-x18', '-mno-outline-atomics'] if args.arch == 'aarch64' else []
         must([args.clang, '--no-default-config', target, '-ffreestanding', '-nostdlibinc', '-fPIC', '-fvisibility=hidden',
-              '-fno-stack-protector', '-fno-builtin', '-O2', *extra, *language, '-I', example / 'include',
+              '-fno-stack-protector', '-fno-builtin', '-O2', '-ffunction-sections', *extra, *language, '-I', example / 'include',
               *[f'-D{d}' for d in defines], '-c', source, '-o', out])
         return out
 
@@ -138,6 +139,7 @@ with tempfile.TemporaryDirectory() as scratch:
         linked = link(out, objects, script, more)
         if linked.returncode:
             sys.exit(f'the library of {release} {defines} does not link:\n{linked.stderr}')
+        library.said = linked.stdout + linked.stderr
         if split:
             must([okld, 'debug-split', out, '-o', directory / 'debug'])
         must([okld, 'note', out])
@@ -239,6 +241,13 @@ with tempfile.TemporaryDirectory() as scratch:
     holds("a class's own definition of an entry it had is no change to its table",
           done.returncode == 0 and filecmp.cmp(committed / 'tables.txt', again / 'tables.txt', shallow=False)
           and '_ZNK6shapes6square4areaEv c++ 1.2.0' in (again / 'names.txt').read_text(), done.stdout + done.stderr)
+    folded = library(work / 'folded', '1.1', ['CHANGE_FOLDED'], script(committed, 'folded.ver'),
+                     ['--icf=all', '--print-icf-sections'])
+    one = 'another' in library.said and 'sides' in library.said
+    done, stated = abi('check', committed, folded, *measured()), abi('list', folded)
+    holds('an entry whose function is one with another keeps its name',
+          one and done.returncode == 0 and '_ZTVN6shapes5shapeE 0 0 area()const sides()const' in stated.stdout,
+          f'{library.said}\n{done.stdout}{done.stderr}{stated.stdout}')
     split_unnamed = library(work / 'unnamed', '1.1', ['CHANGE_UNNAMED'], script(committed, 'unnamed.ver'),
                             ['--undefined-version', '--build-id'], split=True)
     done = abi('check', committed, split_unnamed, *measured('CHANGE_UNNAMED'))
