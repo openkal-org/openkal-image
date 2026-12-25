@@ -1,0 +1,18 @@
+# The library of the example, built once as an image for each architecture (../build.sh).
+[package]
+name    = "rows"
+version = "2.1.0"
+
+[targets.rows]
+kind = "shared"
+
+[build]
+include_dirs = ["include"]
+
+# What the header does not say (docs/interface.md, "What a package states").
+[package.metadata.interface]
+words   = { rows_set = 2 }
+lent    = ["rows_allocator"]
+numbers = ["rows_channel.fd_count"]
+absent  = ["rows_of_another_*"]
+errno   = "rows_errno"

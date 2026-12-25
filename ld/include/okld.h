@@ -134,6 +134,10 @@ int okld_relocations(const void* bytes, okld_size size,
                      void (*each)(const struct okld_relocation_entry* entry, void* ctx), void* ctx,
                      struct okld_why* why);
 
+/* What the file holds at an address of the image, with `*left' the bytes that
+ * follow it there; null for an address the file holds nothing of. */
+const unsigned char* okld_bytes_at(const void* bytes, okld_size size, okld_u64 address, okld_size* left);
+
 /* The GNU build-id of an image, which its debug file is named by: zero with
  * `*id' pointing into `bytes', or negative with `why'. Of the feature `ledger',
  * as the next. */

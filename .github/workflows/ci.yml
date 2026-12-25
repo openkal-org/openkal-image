@@ -17,7 +17,9 @@ name: CI
 #              an untrusted key. The okb runs through okrun and from memory; a
 #              program of the system calls an image's library through libokrun
 #              and through the binding openkal-bind generates, and the binding's
-#              refusals hold. An image at its base, anywhere and unplaced
+#              refusals hold; zlib, SQLite and a library with a declaration for
+#              each rule are used by the interfaces openkal-interface made of
+#              their headers. An image at its base, anywhere and unplaced
 #              observes the same memory (0.4.0). Asked to end, okrun names the
 #              openkal call each task of an image waits in, then ends the
 #              program as the request would have (0.7.0). The system's shell
@@ -90,6 +92,11 @@ jobs:
         run: |
           (cd tools && mcpp build --release)
           echo "OKLD=$(find "$PWD/target" -path '*bin*' -name okld -type f | head -1)" >> "$GITHUB_ENV"
+      - name: A library is held to the record of its interface (0.10.0, docs/abi.md)
+        run: |
+          bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
+          python3 tools/tests/ledger.py --okld "$OKLD" --clang "$bin/clang" --lld "$bin/ld.lld" \
+            --okrun "$(find "$PWD/target" -path '*bin*' -name okrun -type f | head -1)"
       - name: The images
         run: |
           bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
@@ -195,6 +202,11 @@ jobs:
             if "$OKLD" check changed.oke 2> changed-placement.txt; then echo "::error::a changed stored segment passed okld check"; exit 1; fi
             grep -q "SPEC 12.4" changed-placement.txt
           done
+          # The libraries of examples/interface, and the interface of each for programs of every
+          # system, made once as a package has it (0.10.0, docs/interface.md).
+          (cd interface && mcpp build --release)
+          OPENKAL_INTERFACE=$(find "$PWD/target" -path '*bin*' -name openkal-interface -type f | head -1) \
+            bash examples/interface/build.sh out
           # i386 (0.6.3): read, placed and checked here; a runner of i386 runs
           # them where it is built (openkal-platform's row i686-openkal).
           mkdir -p out/i686
@@ -746,6 +758,13 @@ jobs:
           mkdir -p examples/native/images
           cp out/${{ matrix.arch }}/native/*.okso examples/native/images/
           (cd examples/native && mcpp test)
+      - name: Libraries of C used by the interfaces made of their headers (0.10.0)
+        run: |
+          cd examples/interface/program
+          mkdir -p images generated
+          cp ../../../out/${{ matrix.arch }}/interface/*.okso images/
+          cp -R ../../../out/interface/{rows,zlib,sqlite3} generated/
+          mcpp test
       - name: The binding openkal-bind generates
         run: |
           for a in x86_64 aarch64; do mkdir -p "examples/bind/mathlib/lib/$a"; cp "out/$a/libmathlib.okso" "examples/bind/mathlib/lib/$a/"; done

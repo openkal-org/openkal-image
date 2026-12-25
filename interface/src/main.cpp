@@ -1,0 +1,165 @@
+// openkal-interface <request>: the interface by which a program of Linux, macOS or
+// Windows uses a library published as an image (docs/interface.md). `mcpp pack'
+// runs it for the platform and gives it the package as it was staged; the two
+// files between them are mcpp's SPEC-014 §6.1.
+import std;
+import nlohmann.json;
+import openkal.interface.c;
+import openkal.interface.image;
+import openkal.interface.reader;
+import openkal.interface.result;
+import openkal.interface.run;
+
+#define OKB_WORDS(x) #x
+#define OKB_TEXT(x) OKB_WORDS(x)
+
+namespace {
+
+namespace fs = std::filesystem;
+constexpr std::string_view version = OKB_TEXT(OPENKAL_INTERFACE_VERSION);
+using json = nlohmann::ordered_json;
+
+struct refused { std::string why; };
+
+std::vector<std::string> strings(const json& j, const char* key) {
+    std::vector<std::string> out;
+    if (const auto v = j.find(key); v != j.end() && v->is_array()) for (const auto& s : *v) if (s.is_string()) out.push_back(s.get<std::string>());
+    return out;
+}
+
+okb::settings stated(const json& s) {
+    okb::settings out;
+    out.numbers = strings(s, "numbers");
+    out.lent = strings(s, "lent");
+    out.absent = strings(s, "absent");
+    out.error_number = s.value("errno", "");
+    if (const auto w = s.find("words"); w != s.end()) for (auto n = w->begin(); n != w->end(); ++n) out.words.emplace(n.key(), n.value().get<int>());
+    if (const auto p = s.find("provided"); p != s.end()) for (auto n = p->begin(); n != p->end(); ++n) out.provided.emplace(n.key(), strings(*p, n.key().c_str()));
+    return out;
+}
+
+// The directory of this run's own files, which is removed however it ends.
+struct scratch {
+    fs::path at;
+    scratch() {
+        std::random_device random;
+        at = fs::temp_directory_path() / std::format("openkal-interface-{:08x}{:08x}", random(), random());
+        fs::create_directories(at);
+    }
+    ~scratch() { std::error_code ec; fs::remove_all(at, ec); }
+};
+
+void put(const fs::path& file, std::string_view text) {
+    fs::create_directories(file.parent_path());
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << text;
+    if (!out.flush()) throw refused{ std::format("{} cannot be written", file.generic_string()) };
+}
+
+struct leg { std::string arch; okb::question asked; std::vector<okb::image> images; };
+
+// What a library built for a system offers, by the names in its file: enough to tell a
+// function it never had. A file of one that is not read says nothing.
+std::set<std::string> names_in(const fs::path& file) {
+    std::set<std::string> out;
+    const auto bytes = okb::text_of(file);
+    for (std::size_t i = 0; i < bytes.size();) {
+        const auto from = i;
+        while (i < bytes.size() && (std::isalnum(static_cast<unsigned char>(bytes[i])) || bytes[i] == '_')) ++i;
+        if (i > from + 2) out.insert(bytes.substr(from, i - from));
+        ++i;
+    }
+    return out;
+}
+
+// One file from what each leg has: the same text for all, or each its own part.
+std::string merged(const std::vector<leg>& legs, const std::vector<std::string>& texts) {
+    if (std::ranges::all_of(texts, [&](const auto& t) { return t == texts.front(); })) return texts.front();
+    std::string out;
+    for (std::size_t i = 0; i < legs.size(); ++i)
+        out += std::format("#{} defined(__{}__){}\n{}\n", i ? "elif" : "if", legs[i].arch, legs[i].arch == "x86_64" ? " || defined(_M_X64)" : " || defined(_M_ARM64)", texts[i]);
+    return out + "#endif\n";
+}
+
+int run(const fs::path& request_file) {
+    const auto request = json::parse(okb::text_of(request_file));
+    if (request.value("kind", "") != "mcpp.interface-request") throw refused{ std::format("{} is no request for an interface", request_file.generic_string()) };
+    if (request.value("version", 0) != 1) throw refused{ std::format("the request is of version {}, and this openkal-interface reads version 1", request.value("version", 0)) };
+    const fs::path root = request.at("root").get<std::string>(), out = request.at("out").get<std::string>();
+    const fs::path source_root = request.value("source_root", "");
+    const auto package = request.at("package").at("name").get<std::string>();
+    const auto own = request.contains("settings") ? stated(request["settings"]) : okb::settings{};
+    auto headers = request.contains("settings") ? strings(request["settings"], "headers") : std::vector<std::string>{};
+    if (headers.empty()) headers = strings(request, "headers");
+    if (headers.empty()) throw refused{ std::format("{} has no header", package) };
+
+    scratch own_files;
+    std::vector<leg> legs;
+    for (const auto& l : request.at("legs")) {
+        const auto arch = l.at("arch").get<std::string>();
+        if (arch != "x86_64" && arch != "aarch64") continue;       // no program of a system uses another's images here
+        leg one;
+        one.arch = arch;
+        const auto place = own_files.at / arch;
+        one.asked.scratch = place;
+        one.asked.headers = headers;
+        one.asked.defines = strings(request, "defines");
+        one.asked.standard = "gnu17";
+        for (const auto& d : strings(request, "include_dirs")) one.asked.include_dirs.push_back((root / d).lexically_normal());
+        one.asked.compile = okb::through_files(l.at("compiler").get<std::string>(), strings(l, "words"), place);
+        auto image = okb::image_of(root / l.at("image").get<std::string>());
+        if (!image) throw refused{ image.error() };
+        one.images.push_back(std::move(*image));
+        legs.push_back(std::move(one));
+    }
+    if (legs.empty()) throw refused{ std::format("{} has no image of an architecture that a program of a system runs on", package) };
+    std::vector<std::set<std::string>> native;
+    for (const auto& file : strings(request, "native")) native.push_back(names_in(root / file));
+
+    std::vector<okb::product> made;
+    for (const auto& l : legs) {
+        const okb::c_question q{ package, package.substr(package.rfind('.') + 1), &l.asked, &l.images, &native, &own, false };
+        auto one = okb::c_interface(q);
+        if (!one) throw refused{ std::format("{} ({}): {}", package, l.arch, one.error()) };
+        made.push_back(std::move(*one));
+    }
+
+    for (const auto& f : made.front().files) {
+        std::vector<std::string> texts;
+        for (const auto& p : made) {
+            const auto same = std::ranges::find(p.files, f.name, &okb::written_file::name);
+            texts.push_back(same == p.files.end() ? std::string() : same->text);
+        }
+        put(out / f.name, merged(legs, texts));
+    }
+    for (const auto& [file, names] : own.provided) put(out / "src" / fs::path(file).filename(), okb::text_of(source_root / file));
+
+    json result = { { "kind", "mcpp.interface-result" }, { "version", 1 }, { "include_dirs", { "." } }, { "sources", made.front().sources }, { "modules", json::array() },
+                    { "carrier", { { "name", "openkal-run" }, { "version", std::format("^{}", version) }, { "features", { "native" } } } },
+                    { "systems", { "linux", "macos", "windows" } } };
+    auto& missing = result["missing"] = json::array();
+    std::set<std::string> told;
+    for (const auto& p : made)
+        for (const auto& a : p.missing) {
+            json entry = { { "name", a.name }, { "at", a.at }, { "why", a.why } };
+            if (!a.systems.empty()) entry["systems"] = a.systems;
+            if (told.insert(entry.dump()).second) missing.push_back(std::move(entry));
+        }
+    put(request.at("result").get<std::string>(), result.dump(2) + "\n");
+    return 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--version") { std::println("openkal-interface {}", version); return 0; }
+    if (argc != 2) { std::println(std::cerr, "usage: openkal-interface <request.json>"); return 2; }
+    try {
+        return run(argv[1]);
+    } catch (const refused& r) {
+        std::println(std::cerr, "openkal-interface: {}", r.why);
+    } catch (const std::exception& e) {
+        std::println(std::cerr, "openkal-interface: {}: {}", argv[1], e.what());
+    }
+    return 1;
+}

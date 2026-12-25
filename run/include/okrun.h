@@ -111,6 +111,12 @@ struct okrun_library* okrun_open_library_bytes(const void* bytes, unsigned long 
                                                char* why, unsigned long long why_cap);
 /* The address of a name the library exports, or null. */
 void* okrun_symbol(struct okrun_library* library, const char* name);
+/* The same of the library and the images it needs, nearest first: what the C
+ * library of an image offers, where that is an image of its own (0.10). */
+void* okrun_find(struct okrun_library* library, const char* name);
+/* Whether an address lies in an image: a function that does is of the image's
+ * convention, whoever holds its address (0.10). */
+int   okrun_in_image(const void* address);
 /* Runs the library's finalisers and unloads it, and the images it needed that
  * nothing else holds. */
 void  okrun_close(struct okrun_library* library);

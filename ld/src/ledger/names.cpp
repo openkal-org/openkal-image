@@ -130,6 +130,20 @@ extern "C" int okld_dynamic_symbols(const void* bytes, okld_size length_,
     return 0;
 }
 
+extern "C" const unsigned char* okld_bytes_at(const void* bytes, okld_size length_, okld_u64 address, okld_size* left) {
+    view v;
+    char opening[256];
+    if (!open(bytes, length_, v, opening, sizeof opening)) return nullptr;
+    for (unsigned i = 0; i < v.eh->phnum; ++i) {
+        const auto& p = v.ph[i];
+        if (p.type != elf::pt_load || address < p.vaddr || address - p.vaddr >= p.filesz) continue;
+        const auto into = address - p.vaddr;
+        *left = static_cast<okld_size>(p.filesz - into);
+        return v.at<unsigned char>(p.offset + into, p.filesz - into);
+    }
+    return nullptr;
+}
+
 extern "C" int okld_relocations(const void* bytes, okld_size length_,
                                 void (*each)(const okld_relocation_entry*, void*), void* ctx, okld_why* why) {
     view v;

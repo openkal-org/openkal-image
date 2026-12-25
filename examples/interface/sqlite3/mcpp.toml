@@ -1,0 +1,18 @@
+# SQLite as an image: the package of the index, its names offered.
+[package]
+name    = "sqlite3"
+version = "3.45.3"
+
+[targets.sqlite3]
+kind = "shared"
+
+[build]
+flags = [{ glob = "**", cflags = ["-fvisibility=default"] }]
+
+[dependencies.compat]
+sqlite3 = { version = "3.45.3", embed = true }
+
+[package.metadata.interface]
+headers = ["sqlite3.h"]
+words   = { sqlite3_config = 3, sqlite3_db_config = 3, sqlite3_vtab_config = 1, sqlite3_test_control = 4 }
+absent  = ["sqlite3_column_*_name*", "sqlite3_win32_*", "sqlite3_snapshot_*", "sqlite3_stmt_scanstatus*", "sqlite3_rtree_*", "sqlite3_unlock_notify"]

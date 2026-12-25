@@ -1,0 +1,6 @@
+sqlite3.h:3892  sqlite3_database_file_object  [windows]  it returns `struct sqlite3_io_methods', whose field `xClose' is a function, in the field `pMethods' of `struct sqlite3_file'
+sqlite3.h:7580  sqlite3_create_module  [windows]  `p' is `struct sqlite3_module', whose field `xCreate' is a function
+sqlite3.h:7586  sqlite3_create_module_v2  [windows]  `p' is `struct sqlite3_module', whose field `xCreate' is a function
+sqlite3.h:7958  sqlite3_vfs_find  [windows]  it returns `struct sqlite3_vfs', whose field `xOpen' is a function
+sqlite3.h:7959  sqlite3_vfs_register  [windows]  it takes `struct sqlite3_vfs', whose field `xOpen' is a function
+sqlite3.h:7960  sqlite3_vfs_unregister  [windows]  it takes `struct sqlite3_vfs', whose field `xOpen' is a function

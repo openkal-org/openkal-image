@@ -172,6 +172,10 @@ extern "C" int oki_each(int (*each)(const oki_entry*, void*), void* ctx) { retur
 extern "C" void* okrun_symbol(okrun_library* lib, const char* name) {
     return lib && name ? okld_symbol(reinterpret_cast<okld_module*>(lib), name) : nullptr;
 }
+extern "C" void* okrun_find(okrun_library* lib, const char* name) {
+    return lib && name ? okld_find(reinterpret_cast<okld_module*>(lib), name) : nullptr;
+}
+extern "C" int okrun_in_image(const void* address) { return okld_containing(address) != nullptr; }
 extern "C" void okrun_close(okrun_library* lib) { oki_close(reinterpret_cast<oki_image*>(lib)); }
 
 // --- as an image calls them -----------------------------------------------------------

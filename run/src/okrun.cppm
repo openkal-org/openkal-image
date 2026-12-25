@@ -18,6 +18,8 @@ export using ::okrun_library;
 export using ::okrun_open_library;
 export using ::okrun_open_library_bytes;
 export using ::okrun_symbol;
+export using ::okrun_find;
+export using ::okrun_in_image;
 export using ::okrun_close;
 export using ::okrun_call_enter;
 export using ::okrun_call_leave;
