@@ -68,7 +68,9 @@ void oki_start(struct oki_image* image);
  * task it started, an exception it threw, an object it made. */
 void oki_hold(struct oki_image* image);
 /* One holder fewer. The last one ends the image: its finalisers run, it leaves
- * the process, and what it needed loses a holder. */
+ * the process, and what it needed loses a holder. An image that closes the image
+ * it runs in is returned to, so that one ends with the next that is opened or
+ * closed. */
 void oki_close(struct oki_image* image);
 
 /* --- the end of a task, and of the program ------------------------------------- */

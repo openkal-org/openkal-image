@@ -47,6 +47,9 @@ says "$dir/opens.oke" "$plug" plug_calls_own twice
 has "a file opened twice is one image" "the same image" "still answers 2"
 says "$dir/opens.oke" "$plug" plug_calls_own often
 has "an image opened and closed a thousand times leaves nothing" "a thousand openings kept nothing"
+says "$dir/opens.oke" "$plug" plug_closes_itself left
+has "an image that closes the one it runs in is returned to, and is gone with the next opening" \
+  "plug a: returned to" "answers 3" "plug a: ended, the store is there" "and is gone"
 says "$dir/opens.oke" "$dir/both/libfirst.okso" first
 has "images that need each other are refused" "needs itself, through what it needs"
 says "$dir/later.oke"

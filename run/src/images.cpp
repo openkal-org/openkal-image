@@ -191,6 +191,15 @@ template <> struct offered<&::oki_each> {
     }
 };
 
+// WHO CLOSES THE IMAGE IT RUNS IN IS RETURNED TO: a C++ run-time that is the image's own and has released the
+// last exception of it, a plugin that has done what it was opened for. It ends with the next one opened or closed.
+template <> struct offered<&::oki_close> {
+    OKRUN_IMAGE_ABI static void call(oki_image* image) {
+        if (image && ::oki_containing(__builtin_return_address(0)) == image) let_go_here(image);
+        else ::oki_close(image);
+    }
+};
+
 const binding g_operations[] = {
 #define NAME(n) { #n, reinterpret_cast<void*>(&offered<&::n>::call) },
     OKI_NAMES(NAME)

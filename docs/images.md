@@ -74,9 +74,9 @@ object it made. The last to let go ends it: its finalisers run, it leaves the
 process, and what it needed loses a holder. An image that is still held does not end because another that
 needs it did.
 
-Where the last to let go is a task of the image's own, or a thread that Windows says is ending, the image ends
-with the next one that is opened or closed, or with the program: a run-time waits, as its image ends, for the
-tasks it started, and no task waits for itself.
+Where the last to let go is a function of the image itself, a task it started, or a thread that Windows says is
+ending, the image ends with the next one that is opened or closed, or with the program: such a call returns to
+the image, and a run-time waits, as its image ends, for the tasks it started.
 
 While `oki_each` runs, an image given to it stays in memory, whoever closes it; it is taken down when the
 walk ends. Finalisers may open and close images, and the walk's own function may close the last hold.

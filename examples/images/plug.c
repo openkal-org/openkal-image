@@ -12,6 +12,12 @@ EXPORT int whoami(void) { return 2; }     /* the program's is 1 */
 EXPORT int plug_calls_own(void) { return whoami(); }
 EXPORT int plug_uses_store(int n) { return store_add(n); }
 EXPORT int plug_asks_program(int n) { return app_service(n); }
+/* Lets go of what holds this image, and goes on in it. */
+EXPORT int plug_closes_itself(void) {
+    oki_close(oki_containing((const void*)&started));
+    line("plug " PLUG ": returned to");
+    return 3;
+}
 
 __attribute__((constructor)) static void begin(void) { started = 1; }
 __attribute__((destructor)) static void end(void) {

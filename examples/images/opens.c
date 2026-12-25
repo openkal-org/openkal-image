@@ -1,11 +1,12 @@
 /* Opens the image its first argument names and calls the function its second
  * names; started again and again, it is how a check asks what one opening does.
  *
- *   opens <image> <function> [end | twice | often]
+ *   opens <image> <function> [end | twice | often | left]
  *
  * `end' ends every image before the program ends itself, `twice' opens it a
  * second time under another holder, `often' opens and closes it a thousand
- * times and writes what the process grew by. */
+ * times and writes what the process grew by, `left' asks whether it is there
+ * still, for a function that closed the image it is in. */
 #include "oktest.h"
 #include <openkal/abort.h>
 #include <openkal/process.h>
@@ -43,7 +44,7 @@ static long long held(void) {
 }
 
 EXPORT int ok_main(void) {
-    if (!argument(1, image, sizeof image) || !argument(2, function, sizeof function)) { line("opens <image> <function> [end | twice | often]"); return 2; }
+    if (!argument(1, image, sizeof image) || !argument(2, function, sizeof function)) { line("opens <image> <function> [end | twice | often | left]"); return 2; }
     argument(3, how, sizeof how);
     struct oki_image *m = 0, *again = 0;
     char why[512];
@@ -69,6 +70,8 @@ EXPORT int ok_main(void) {
         line(grew < 256 ? "a thousand openings kept nothing" : "a thousand openings kept memory");
         if (grew >= 256) number("KiB ", grew);
     }
+    if (same(how, "left"))
+        line(oki_open(image, OKI_HELD, &again, why, sizeof why) != 0 ? "and is gone" : "AND IS THERE");
     if (same(how, "end")) {
         line("ending");
         oki_exit(4);
