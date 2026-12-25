@@ -83,7 +83,9 @@ struct box { image_entry fn; void* arg; oki_image* of; };
 //
 // IT HOLDS THE IMAGE ITS ENTRY IS OF UNTIL IT HAS RETURNED FROM IT (0.10). The
 // image cannot see to that itself: whatever it does last, it does in code that
-// leaves with it.
+// leaves with it. Where nothing else holds it, it ends with the next image that is
+// opened or closed, and not here: a run-time waits there for the contexts it started,
+// and no context waits for itself.
 void enter_image(void* p) {
     const box b = *static_cast<box*>(p);
     kal_free(p, sizeof(box), alignof(box));
@@ -91,7 +93,7 @@ void enter_image(void* p) {
     okrun_fp_enter();
     b.fn(b.arg);
     task_end(line);
-    oki_close(b.of);
+    let_go_here(b.of);
 }
 
 #if OKRUN_HAS_TASK

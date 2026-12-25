@@ -4,7 +4,7 @@
 #define OKI_NAMES_H
 #define OKI_NAMES(NAME)                                                        \
     NAME(oki_open) NAME(oki_open_bytes) NAME(oki_start)                        \
-    NAME(oki_hold) NAME(oki_close) NAME(oki_exit)                              \
+    NAME(oki_hold) NAME(oki_close) NAME(oki_at_end) NAME(oki_exit)             \
     NAME(oki_symbol) NAME(oki_find) NAME(oki_needed)                           \
     NAME(oki_containing) NAME(oki_name) NAME(oki_base) NAME(oki_each)
 #endif /* OKI_NAMES_H */

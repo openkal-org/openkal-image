@@ -2,7 +2,7 @@
 namespace   = "mcpplibs"
 name        = "openkal-ld"
 version     = "0.10.0"
-description = "libokld: the ok format (openkal image format) --- its definition, a reader of bytes, a checker, a signer, and a loader. Freestanding: no C library, no exceptions."
+description = "libokld: the ok format (openkal image format) --- its definition, a reader of bytes, a checker, a signer, and a loader, whose interface to the images it loads is oki.h. Freestanding: no C library, no exceptions."
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
 repo        = "https://github.com/openkal-org/openkal-image"
@@ -16,8 +16,14 @@ mcpplibs.mtest = "0.5.2"
 # mtest reaches mcpplibs.os, whose converged line (openkal 0.27) begins at 0.4.14.
 mcpplibs.os = "0.4.14"
 
+# WHO ASKS THE LOADER NEEDS NONE OF IT (0.10.0): what is compiled into an image --- a C library, a
+# run-time, a library of plugins --- calls the loader by the names of include/oki.h, which are bound
+# where the image is loaded. It takes this package with `default-features = false'.
+[features]
+default = ["loader"]
+loader  = { sources = ["src/*.cppm", "src/*.cpp"], description = "the format's code: without it the package is the interface of include/oki.h alone" }
+
 [build]
-sources = ["src/*.cppm", "src/*.cpp"]
 include_dirs = ["include"]
 flags = [
   { glob = "src/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti", "-fno-stack-protector"] },

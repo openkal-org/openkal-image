@@ -5,7 +5,6 @@
 #include <openkal/time.h>
 #include <oki.h>
 
-int rt_here(void);
 int rt_records(void);
 int rt_ended(void);
 void rt_keep(const char* s);
@@ -38,7 +37,7 @@ EXPORT int sums_variable(const char* name, char* out, kal_uintptr cap) { return 
 EXPORT void sums_exit(int status) { oki_exit(status); }
 
 /* A task of the image's own, in which the program's function is called. */
-static void enters(void* p) { rt_here(); ((void (*)(void))p)(); okrt_thread_end(); }
+static void enters(void* p) { rt_here(); ((void (*)(void))p)(); rt_task_ends(); }
 EXPORT int sums_on_a_task(void (*of_the_program)(void)) {
     struct kal_task t;
     if (kal_task_start(enters, (void*)of_the_program, &t) != kal_ok) return -1;
@@ -50,7 +49,7 @@ EXPORT int sums_on_a_task(void (*of_the_program)(void)) {
 static void lingers(void* done) {
     kal_time_sleep(50000000);
     const long long sum = sums_work(100);
-    okrt_thread_end();
+    rt_task_ends();
     __atomic_store_n((long long*)done, sum, __ATOMIC_RELEASE);
 }
 EXPORT int sums_linger(long long* done) {

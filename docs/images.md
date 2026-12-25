@@ -10,6 +10,7 @@ it. Since 0.10.0 it offers what it knows to the images themselves, as the names 
 | `oki_open`, `oki_open_bytes` | opens an image from a file, an okb or memory, and holds it | `dlopen` |
 | `oki_start` | runs the initialisers of an image opened with `OKI_STOPPED` | |
 | `oki_hold`, `oki_close` | one holder more, one fewer | `dlclose` |
+| `oki_at_end` | asks to be told of the end of a task and of the program | a run-time |
 | `oki_exit` | ends the program: its images, the last started first, then the process | `exit` |
 | `oki_symbol`, `oki_find`, `oki_needed` | a name an image exports; one of it or of what it needs | `dlsym` |
 | `oki_containing`, `oki_name`, `oki_base` | the image an address lies in | `dladdr` |
@@ -73,6 +74,10 @@ object it made. The last to let go ends it: its finalisers run, it leaves the
 process, and what it needed loses a holder. An image that is still held does not end because another that
 needs it did.
 
+Where the last to let go is a task of the image's own, or a thread that Windows says is ending, the image ends
+with the next one that is opened or closed, or with the program: a run-time waits, as its image ends, for the
+tasks it started, and no task waits for itself.
+
 While `oki_each` runs, an image given to it stays in memory, whoever closes it; it is taken down when the
 walk ends. Finalisers may open and close images, and the walk's own function may close the last hold.
 
@@ -83,16 +88,18 @@ returns. The images still there end where they lie: the finalisers of each run, 
 [program of the system](native.md) it is that program's own exit, and the images end among what it does.
 `kal_exit` ends the process at once.
 
-An image that holds a run-time is told by two names it exports, each a function without arguments:
+An image that holds a run-time asks to be told of two things it cannot see (`oki_at_end`). It names a structure of its own
+with two functions, as it starts; either may be null:
 
-| Name | When | What it does |
+| Function | When it is called | What it does |
 |---|---|---|
-| `okrt_thread_end` | a task that uses the images ends, or the program does, on the task that ends it | destroys the task's thread-local objects and releases what the run-time keeps for it; a task it does not know is no error |
-| `okrt_end` | the program ends, before the finalisers | runs what was registered to run then, the last first, whichever image registered it |
+| `task` | the calling task will use no image again | destroys the task's thread-local objects and releases what the run-time keeps for it; a task it does not know is no error |
+| `program` | the program ends, before any finaliser | destroys the thread-local objects of the calling task, then runs what was registered to run at the end, the last first, whichever image registered it |
 
-What a run-time keeps of its own, text that was written and not yet handed on, it lets go in its own finaliser: the
-images that need it end before it does. A run-time calls `okrt_thread_end` itself at the end of the tasks it starts. `okrun` and `openkal-run` call it for
-the others: the first task of a program, and the threads of a program of the system.
+Those who asked are told in the order the finalisers run in, the last started first. What a run-time keeps of its own,
+text that was written and not yet handed on, it lets go in its own finaliser: the images that need it end before it does.
+A run-time ends the state of the tasks it starts itself. The others are the threads of a
+[program of the system](native.md), and `openkal-run` tells of them.
 
 ## Tasks
 

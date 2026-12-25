@@ -9,5 +9,8 @@ bool threads_begin();
 // destructors of the program's own thread-local objects where the system orders the two.
 void thread_mark();
 void thread_ends();      // native.cpp
+// Whether the calling thread is in `thread_ends' and the system lets no other
+// begin or end until it returns.
+bool threads_end_under_a_lock();
 
 }  // namespace okrun

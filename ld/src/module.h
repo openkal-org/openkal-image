@@ -58,6 +58,8 @@ struct okld_module {
     okld_size         scope_count, scope_room, needed_count;
 
     int               references;       // who holds it (table.cpp)
+    bool              later;            // one of them goes when the next image is opened or closed
+    const oki_ends*   ends;             // what its run-time asked to be told (oki.h)
     bool              global;           // offered to images that do not need it
     bool              initialised, finalised, ending;
     okld::elf::u64    order;            // when it was started, among the others

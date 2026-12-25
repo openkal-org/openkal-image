@@ -199,6 +199,38 @@ extern "C" void okld_release(okld_module* m, enter call, void* ctx) {
 
 extern "C" void okld_unload(okld_module* m) { okld_release(m, nullptr, nullptr); }
 
+extern "C" void okld_let_go_later(okld_module* m) { __atomic_store_n(&m->later, true, __ATOMIC_RELEASE); }
+
+extern "C" void okld_release_later(enter call, void* ctx) {
+    for (;;) {
+        lock();
+        okld_module* m = g_first;
+        while (m && !m->later) m = m->next;
+        if (m) m->later = false;
+        unlock();
+        if (!m) return;
+        okld_release(m, call, ctx);
+    }
+}
+
+// --- who asked to be told -------------------------------------------------------------
+
+extern "C" void okld_at_end(okld_module* m, const oki_ends* ends) { __atomic_store_n(&m->ends, ends, __ATOMIC_RELEASE); }
+extern "C" const oki_ends* okld_ends(okld_module* m) { return __atomic_load_n(&m->ends, __ATOMIC_ACQUIRE); }
+
+extern "C" okld_module* okld_hold_told(okld_u64* before) {
+    lock();
+    okld_module* last = nullptr;
+    for (okld_module* m = g_first; m; m = m->next)
+        if (m->ends && !m->ending && !m->finalised && m->order < *before && (!last || m->order > last->order)) last = m;
+    if (last) {
+        __atomic_add_fetch(&last->references, 1, __ATOMIC_ACQ_REL);
+        *before = last->order;
+    }
+    unlock();
+    return last;
+}
+
 // --- walking ------------------------------------------------------------------------
 
 extern "C" int okld_each(int (*each)(const oki_entry*, void*), void* ctx) {

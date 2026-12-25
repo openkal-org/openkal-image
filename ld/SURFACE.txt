@@ -8,6 +8,7 @@ oki_open_bytes  images 0.10.0
 oki_start       images 0.10.0
 oki_hold        images 0.10.0
 oki_close       images 0.10.0
+oki_at_end      images 0.10.0
 oki_exit        images 0.10.0
 oki_symbol      images 0.10.0
 oki_find        images 0.10.0

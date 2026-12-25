@@ -9,6 +9,7 @@ struct okrun_options;   // okrun.h
 struct okrun_image;
 struct okld_info;       // okld.h
 struct okld_module;
+struct oki_image;       // oki.h
 
 // ONE INTERFACE, TWO RUNNERS (0.6.3). This header, bindings.cpp and adapters.cpp are both
 // runners'. The full runner (full/) reads images from files, keeps a cache of their placements and
@@ -54,10 +55,15 @@ struct exclusive {
 };
 // Enters an initialiser or a finaliser of an image (okld_initialise's `call').
 void call_image(void* fn, void*);
-// Tells each run-time among the images: `okrt_thread_end', `okrt_end' (oki.h).
-void tell_run_times(const char* name);
-// The images end where they lie: the calling task, the program, then each image,
-// the last started first. A second call finds nothing left to do.
+// Tells whoever asked (oki.h, `oki_at_end'), the last started first: the calling
+// task uses the images no more, or the program ends.
+enum class ended { task, program };
+void tell_ends(ended what);
+// One holder of an image fewer, where the image may not end: the last goes with the
+// next image that is opened or closed.
+void let_go_here(oki_image* image);
+// The images end where they lie: who asked is told, then each image ends, the
+// last started first. A second call finds nothing left to do.
 void end_images();
 // An image found by its name, or in `bytes' where they are given, held once
 // more or loaded, and what `flags' ask of it done (OKI_*); null, with the reason
@@ -79,8 +85,10 @@ inline constexpr bool kNative = false;
 #endif
 // What the process has to have before an image of it is started; false with the reason.
 bool native_ready(char* why, unsigned long long cap);
-// The calling thread uses an image: its end will be told to the run-times.
+// The calling thread uses an image: its end will be told to those who asked.
 void native_call();
+// Whether the system tells of this thread's end now, under a lock of its own.
+bool native_may_not_wait();
 // The program's own exit, which ends the images; returns where it is under way already.
 void native_exit(int status);
 // An image the program carries, by its name; null where it carries none.

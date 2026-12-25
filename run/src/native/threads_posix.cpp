@@ -14,6 +14,7 @@ pthread_key_t g_key;
 
 bool threads_begin() { return pthread_key_create(&g_key, [](void*) { thread_ends(); }) == 0; }
 void thread_mark() { if (pthread_getspecific(g_key) == nullptr) pthread_setspecific(g_key, &g_key); }
+bool threads_end_under_a_lock() { return false; }
 
 }  // namespace okrun
 #endif

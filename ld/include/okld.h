@@ -504,6 +504,19 @@ void okld_hold(struct okld_module* m);
 int  okld_let_go(struct okld_module* m);
 void okld_release(struct okld_module* m, void (*call)(void* fn, void* ctx), void* ctx);
 
+/* The holder that would be the last, where the module may not end now: it goes with
+ * the next call of `okld_release_later', which ends what is left so. */
+void okld_let_go_later(struct okld_module* m);
+void okld_release_later(void (*call)(void* fn, void* ctx), void* ctx);
+
+/* What the run-time in a module asked to be told (oki.h, `oki_at_end'), and each
+ * module that asked, the last started first, held: `before' is what the call before
+ * it left there, and all ones for the first. Null past the last. */
+struct oki_ends;
+void                   okld_at_end(struct okld_module* m, const struct oki_ends* ends);
+const struct oki_ends* okld_ends(struct okld_module* m);
+struct okld_module*    okld_hold_told(okld_u64* before);
+
 /* The program: the module a runner entered. Its names, and what it needs, are
  * offered to every other; `okld_offer' offers another's. */
 void                okld_set_program(struct okld_module* m);

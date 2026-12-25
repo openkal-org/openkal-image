@@ -130,7 +130,7 @@ void okrun_call_leave(unsigned long long state);
  * its end are told to the images:
  *
  *   - a thread that has called an image (`okrun_call_enter') ends in the
- *     images' run-time as well (`okrt_thread_end', oki.h);
+ *     images' run-times as well (oki.h, `oki_at_end');
  *   - the images end where the program does (`exit', a return from main), after
  *     every object of the program's that was made later than the first of them
  *     was opened: their objects are destroyed, their streams flushed;

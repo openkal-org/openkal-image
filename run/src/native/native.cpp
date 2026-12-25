@@ -41,8 +41,10 @@ void native_call() { thread_mark(); }
 
 // Images that have ended with the program hear of no thread any more.
 void thread_ends() {
-    if (__atomic_load_n(&g_state, __ATOMIC_ACQUIRE) == 1) tell_run_times("okrt_thread_end");
+    if (__atomic_load_n(&g_state, __ATOMIC_ACQUIRE) == 1) tell_ends(ended::task);
 }
+
+bool native_may_not_wait() { return threads_end_under_a_lock(); }
 
 void native_exit(int status) {
     if (__atomic_exchange_n(&g_state, 2, __ATOMIC_ACQ_REL) != 2) exit(status);

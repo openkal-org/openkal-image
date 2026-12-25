@@ -60,19 +60,24 @@ void call_image(void* fn, void*) {
     okrun_fp_leave(state);
 }
 
-// The run-times are told by a name each exports (oki.h); one that has none is no
-// run-time, or one of before.
-void tell_run_times(const char* name) {
-    okld_each([](const oki_entry* e, void* told) {
-        if (void* fn = okld_symbol(module_of(e->image), static_cast<const char*>(told))) call_image(fn, nullptr);
-        return 0;
-    }, const_cast<char*>(name));
+// Each is held while it is told: what it destroys may have been the last to hold it.
+void tell_ends(ended what) {
+    okld_u64 before = ~0ull;
+    while (okld_module* m = okld_hold_told(&before)) {
+        const oki_ends* ends = okld_ends(m);
+        if (void (*fn)() = !ends ? nullptr : what == ended::task ? ends->task : ends->program)
+            call_image(reinterpret_cast<void*>(fn), nullptr);
+        oki_close(image_of(m));
+    }
+}
+
+void let_go_here(oki_image* image) {
+    if (image && !okld_let_go(module_of(image))) okld_let_go_later(module_of(image));
 }
 
 void end_images() {
     const exclusive only;
-    tell_run_times("okrt_thread_end");
-    tell_run_times("okrt_end");
+    tell_ends(ended::program);
     okld_finalise_all(&call_image, nullptr);
 }
 
@@ -84,11 +89,18 @@ okld_module* opened(okld_module* m, unsigned flags) {
 
 namespace {
 
+// The images whose last holder went where they could not end (`let_go_here').
+void end_what_is_left() {
+    const exclusive only;
+    okld_release_later(&call_image, nullptr);
+}
+
 int open_as(const char* name, const void* bytes, kal_uintptr size, unsigned flags, oki_image** out,
             char* why, kal_uintptr cap) {
     constexpr unsigned known = OKI_STOPPED | OKI_GLOBAL | OKI_HELD;
     if (cap) why[0] = 0;
     okld_module* m = nullptr;
+    end_what_is_left();
     if (!name || (flags & ~known)) say(why, cap, name ? "a flag this loader does not know" : "an image is opened by a name");
     else m = open_image(name, bytes, size, nullptr, flags, why, cap);
     if (m) *out = image_of(m);
@@ -115,10 +127,18 @@ extern "C" void oki_start(oki_image* image) {
 }
 extern "C" void oki_hold(oki_image* image) { if (image) okld_hold(module_of(image)); }
 extern "C" void oki_close(oki_image* image) {
+    if (!image) return;
+    // Windows tells of a thread's end while no other thread can begin or end, and whoever has the
+    // images may be waiting for one that does.
+    if constexpr (kNative) if (native_may_not_wait()) { let_go_here(image); return; }
     // One holder of several goes without waiting for whoever opens or ends one.
-    if (!image || okld_let_go(module_of(image))) return;
+    if (okld_let_go(module_of(image))) return;
     const exclusive only;
     okld_release(module_of(image), &call_image, nullptr);
+    okld_release_later(&call_image, nullptr);
+}
+extern "C" void oki_at_end(const oki_ends* ends) {
+    if (okld_module* m = okld_containing(ends)) okld_at_end(m, ends);
 }
 extern "C" void oki_exit(int status) {
     // A program of this system ends itself, and its images with it (native.cpp).

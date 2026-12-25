@@ -8,7 +8,8 @@
 
 #define EXPORT __attribute__((visibility("default")))
 
-void okrt_thread_end(void);
+int  rt_here(void);
+void rt_task_ends(void);
 
 static inline kal_uintptr length(const char* s) { kal_uintptr n = 0; while (s[n]) ++n; return n; }
 static inline void line(const char* s) {

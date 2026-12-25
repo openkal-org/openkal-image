@@ -1,6 +1,7 @@
 /* A run-time, as the loader sees one (oki.h): a record of each task that called it, made at the
  * first call and released when it is told that the task ends; something registered to run at the end;
  * and what was written, kept until its own end as a C library's stream keeps it. */
+#include <oki.h>
 #include "image.h"
 
 struct record { struct record* next; kal_uintptr task; };
@@ -39,7 +40,7 @@ EXPORT void rt_keep(const char* s) {
 }
 
 /* A task that never called is no error: there is nothing of it here. */
-EXPORT void okrt_thread_end(void) {
+EXPORT void rt_task_ends(void) {
     const kal_uintptr me = kal_task_current();
     lock();
     struct record** at = &g_records;
@@ -49,9 +50,15 @@ EXPORT void okrt_thread_end(void) {
     unlock();
     if (r) kal_free(r, RECORD, 16);
 }
-EXPORT void okrt_end(void) {
-    static int once;
-    if (g_length && !__atomic_exchange_n(&once, 1, __ATOMIC_ACQ_REL)) line("what was registered runs");
+static void program_ends(void) {
+    rt_task_ends();
+    if (g_length) line("what was registered runs");
+}
+
+/* Asked as the image starts (oki.h). */
+__attribute__((constructor)) static void starts(void) {
+    static const struct oki_ends ends = { sizeof ends, rt_task_ends, program_ends };
+    oki_at_end(&ends);
 }
 
 __attribute__((destructor)) static void ends(void) {
