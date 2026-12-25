@@ -1,14 +1,14 @@
 [package]
 namespace   = "mcpplibs"
 name        = "openkal-tools"
-version     = "0.10.0"
+version     = "0.10.1"
 description = "okrun, which runs an ok image on this system, and okld, the format's tool on a build machine (check, note, sign, inspect)."
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
 repo        = "https://github.com/openkal-org/openkal-image"
 
 [dependencies]
-openkal-run = { path = "../run" }
+openkal-run = { path = "../run", features = ["program"] }
 openkal-ld  = { path = "../ld", features = ["ledger"] }
 # The specification whose ledger the runner binds and the implementations it is
 # released with, where these tools are the root (the programs of a release). A
@@ -47,21 +47,6 @@ main = "src/okprof.cpp"
 # start another (openkal.tools.start).
 [build]
 sources = ["src/*.cppm"]
-
-# THE IMAGE'S MAIN THREAD IS THE RUNNER'S (0.5.2): an image is entered on okrun's
-# main thread, whose stack on Windows is the executable's reservation, 1 MiB by
-# the linker's default. openkal-windows gives every other thread at least 8 MiB
-# (kal_task_start), and Linux and macOS give the main thread 8 MiB; an image's
-# deep recursion on its main thread -- clangd.okb indexing the MSVC headers with
-# `--sync` -- ended in STATUS_STACK_OVERFLOW. The reservation is a thread's
-# default and openkal-windows' guard slack, 8 MiB + 256 KiB, spelled for each
-# linker: lld-link on the MSVC ABI (a Windows host), the MinGW driver on the GNU
-# ABI (the hosted arrangement, and a cross build).
-[target.'cfg(all(windows, env = "msvc"))'.build]
-ldflags = ["-Wl,/STACK:8650752"]
-
-[target.'cfg(all(windows, env = "gnu"))'.build]
-ldflags = ["-Wl,--stack,8650752"]
 
 # A PROGRAM HOLDS WHAT IT CALLS. The package's three programs link one build of
 # libokld, with the feature `ledger' that only okld calls, and one build of the

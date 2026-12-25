@@ -337,6 +337,15 @@ int main() {
         for (unsigned i = 0; i < slots; ++i) o << (i % 16 == 0 ? "\n    " : " ") << table[i] << ",";
         o << "\n};\n";
     }
+    // AN IMAGE'S MAIN THREAD IS THE PROGRAM'S that runs it. Linux and macOS give a program's main thread 8 MiB;
+    // Windows gives it what the program's header reserves, 1 MiB by the linker's default, where openkal-windows
+    // gives every other thread 8 MiB at the least. An image that needed more ended in STATUS_STACK_OVERFLOW:
+    // clangd.okb indexing the MSVC headers with `--sync' (0.5.2, which stated it for okrun alone), and mcpp in
+    // its own package, whose runner is a carrier (0.10.1). A thread's default and openkal-windows' guard slack,
+    // 8 MiB + 256 KiB, in the words of each linker: lld-link and link.exe on the MSVC ABI, the MinGW driver on
+    // the GNU ABI.
+    if (mcpp::has_feature("program") && std::string_view(mcpp::target_os()) == "windows")
+        mcpp::link_flag(std::string_view(mcpp::target_env()) == "msvc" ? "-Wl,/STACK:8650752" : "-Wl,--stack,8650752");
     mcpp::include_dir(out);
     mcpp::rerun_if_changed(surface.string().c_str());
     mcpp::rerun_if_changed(ledger_file.string().c_str());

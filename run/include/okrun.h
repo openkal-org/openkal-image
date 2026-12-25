@@ -49,7 +49,9 @@ int okrun_main(int argc, char** argv);
  * own name is (`kal_env_image'); `argv' is what it is told its arguments are,
  * the first being its name as it was started. Bytes that are an archive of
  * images (an okb) are run as okrun_run_okb_bytes runs them, with okb.json's
- * entry. Returns only when the image could not be started, with a sentence in
+ * entry. The image's main thread is the calling one: on Windows a program's own
+ * has what its header reserves, and openkal-run's feature `program' reserves what
+ * a thread has (8 MiB, as Linux and macOS give it). Returns only when the image could not be started, with a sentence in
  * `why'; the image's own end is the program's. */
 int okrun_run_bytes(const void* bytes, unsigned long long size, const char* name,
                     int argc, const char* const* argv, const struct okrun_options* options,

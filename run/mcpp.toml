@@ -1,7 +1,7 @@
 [package]
 namespace   = "mcpplibs"
 name        = "openkal-run"
-version     = "0.10.0"
+version     = "0.10.1"
 description = "libokrun: the runner's core --- an ok image's names bound to this process's one openkal implementation, in the image's calling convention, and its entry entered."
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
@@ -31,7 +31,10 @@ openkal-ld = { path = "../ld" }
 # `carried': mcpp composes that program (its SPEC-014 §6.1) and has put the images in one block, which this
 # feature reads; the program states nothing. `opened': it carries none, and opens what it uses; it
 # states nothing either. `carried' stands where a graph asks for both.
+#
+# `program': the program enters an image on its main thread, as okrun and a carrier do (0.10.1, build.mcpp).
 [features]
+program     = { description = "for a program that runs an image: on Windows its main thread has the stack that a thread has" }
 native      = { sources = ["src/native/*.cpp"], description = "for a program of this system that uses images: its threads and its end are told to them" }
 carried     = { implies = ["native"], description = "for such a program that mcpp composes: its images are those mcpp put in it" }
 opened      = { implies = ["native"], description = "for such a program that carries no image: its images are those it opens" }

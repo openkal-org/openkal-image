@@ -4,7 +4,8 @@
 # system of each architecture with the images built once.
 [package]
 name    = "okrun-host"
-version = "0.1.9"
+version = "0.1.10"
 
 [dependencies]
-openkal-run = { path = "../../run" }
+# It runs images as programs on its main thread, whose stack is then a thread's on every system.
+openkal-run = { path = "../../run", features = ["program"] }

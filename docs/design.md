@@ -20,7 +20,9 @@ is entered on okrun's main thread, whose stack there is the executable's
 reservation, the linker's 1 MiB; okrun.exe now reserves 8 MiB + 256 KiB, a
 thread's default under openkal-windows, as Linux and macOS give the main thread
 8 MiB. The `stack` example recurses through 6 MiB on the main thread on every
-system.
+system. Since 0.10.1 the reservation is what openkal-run's feature `program`
+states, so that every program that runs an image has it: a platform's carrier,
+as the runner of a package and as a single file, was linked with 1 MiB.
 
 Version 0.5.3 enters an image in its convention's floating-point state (SPEC
 12.2): on x86-64 the x87 control word 0x037F and MXCSR 0x1F80, on AArch64 FPCR

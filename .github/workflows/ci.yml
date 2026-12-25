@@ -738,6 +738,9 @@ jobs:
           # refused as kal_err_not_program, and nothing is started (0.7.1).
           "$host" file "out/$a/starts.oke" refused | tr -d '\r' | grep -q "refused as not a program" \
             || { echo "::error::an image's start of an image file where no loader is named"; exit 1; }
+          # The program's main thread is the image's, and has the stack a thread has (openkal-run's `program', 0.10.1).
+          "$host" file "out/$a/stack.oke" | tr -d '\r' | grep -q "stack: 6 MiB on the main thread" \
+            || { echo "::error::the main thread of a program that runs an image has less than a thread's stack"; exit 1; }
           # The archive a program that carries its images holds: no okb.json,
           # the images at the root, zipalign's field and bytes between members.
           python3 examples/package/stage.py staged out
