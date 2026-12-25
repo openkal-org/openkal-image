@@ -185,7 +185,8 @@ int run(const fs::path& request_file) {
     json result = { { "kind", "mcpp.interface-result" }, { "version", 1 }, { "include_dirs", { "." } }, { "sources", made.front().sources }, { "modules", made.front().modules },
                     { "carrier", { { "name", "openkal-run" }, { "version", std::format("^{}", version) }, { "features", { "native" } } } },
                     { "systems", { "linux", "macos", "windows" } } };
-    if (cxx) result["library"] = { { "name", stem + "-c" }, { "sources", { std::format("library/{}.cpp", stem) } } };
+    // Nothing of the library is private to its side of the interface.
+    if (cxx) result["library"] = { { "name", stem + "-c" }, { "sources", { std::format("library/{}.cpp", stem) } }, { "cxxflags", { "-fno-access-control" } } };
     auto& missing = result["missing"] = json::array();
     std::set<std::string> told;
     for (const auto& p : made)

@@ -89,7 +89,6 @@ struct routine_facts {
     std::optional<objection> against;     // on some systems, where it is passed
     std::vector<long> verdicts;           // of the result, then of each parameter
     bool copied = false;                  // it returns a constant reference to what crosses as a value
-    bool out_of_reach = false;            // the library's source cannot name it
     bool own_long = false;                // its `long' is the program's, and is widened on the way
     bool one_on_windows = false;          // the same as another there
 };
@@ -506,7 +505,7 @@ struct cxx_side {
         if (u.of && of_class.at(u.of).against) return objection{ std::format("of `{}': {}", u.of->path, of_class.at(u.of).against->why), of_class.at(u.of).against->systems };
         if (u.of && of_class.at(u.of).abstract && u.kind == routine::constructor) return objection{ "a class with functions it does not define, from which a class of the program cannot derive", {} };
         if (u.qualifiers.contains("volatile")) return objection{ "a function of a volatile object", {} };
-        if (const auto* k = unnameable(u)) return objection{ std::format("it is of `{}', which a program has no name for", k->path), {} };
+        if (const auto* k = unnameable(u)) return objection{ std::format("it is of `{}', which {}", k->path, k->in_reach() ? "is private to its class" : "its module does not export"), {} };
         std::optional<objection> worst;
         for (std::size_t i = 0; i < f.verdicts.size(); ++i) {
             if (!f.verdicts[i]) continue;
@@ -517,13 +516,15 @@ struct cxx_side {
         }
         return worst;
     }
-    // A class of its type that is private, or that its module does not export.
+    // A class of its type that neither source has a name for: one its module does not export, or a private one of
+    // which the program has to say what its members are.
     const klass* unnameable(const routine& u) const {
         const auto of = [&](const std::string& type) -> const klass* {
             auto t = bare_type(type);
             while (t.ends_with('*') || t.ends_with(' ')) t.pop_back();
             const auto* k = e.named(bare_type(t), u.spaces, u.of);
-            return k && !k->named_by_all() ? k : nullptr;
+            const auto kind = k ? of_class.at(k).kind : class_facts::same;
+            return k && (!k->in_reach() || ((kind == class_facts::memberwise || kind == class_facts::thrown) && !k->named_by_all())) ? k : nullptr;
         };
         if (const auto* k = of(u.result)) return k;
         for (const auto& p : u.parameters) if (const auto* k = of(p)) return k;
@@ -548,7 +549,7 @@ struct cxx_side {
         const auto pass = [&](const routine& u) {
             auto& f = of_routine[&u];
             if (f.to == fate::lost) return;
-            if (!u.named_by_all()) { f.out_of_reach = true; f.to = fate::lost; gone.insert(&u); return; }
+            if (!u.in_reach()) { f.to = fate::lost; gone.insert(&u); return; }
             f.to = fate::passed;
             if (auto o = against(u)) { gone.insert(&u); lose(u, std::move(*o)); return; }
         };
@@ -1245,7 +1246,7 @@ struct cxx_side {
         }
         for (const auto& k : e.classes) {
             const auto& f = of_class.at(k.get());
-            if (f.against || !k->named_by_all() || f.kind == class_facts::own || f.kind == class_facts::memberwise) continue;
+            if (f.against || !(f.kind == class_facts::thrown ? k->named_by_all() : k->in_reach()) || f.kind == class_facts::own || f.kind == class_facts::memberwise) continue;
             side one;
             unsaid(one, *k);
             take(std::move(one), k->at->at);

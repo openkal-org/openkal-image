@@ -185,17 +185,37 @@ UTest variables{"a constant is the program's, a variable and a function's state 
     expect(atlas::changes == 2 && atlas::next_number() == 1 && atlas::next_number() == 2);
 }};
 
+UTest derived_from{"a class of the program derives from one of the library's", [] {
+    struct mine : atlas::legend {
+        explicit mine(int n) : legend("mine"), own(n) {}
+        std::string said() const { return name() + " " + std::to_string(own) + " of " + std::to_string(legends()); }
+        int own;
+    };
+    {
+        mine one(1), two(2);
+        expect(one.said() == "mine 1 of 2");
+        const int number = 7;
+        one.add(number).add(atlas::point{ 1, 2 });
+        expect(one.bytes() == sizeof number + sizeof(atlas::point) && two.bytes() == 0);
+    }
+    struct counts : atlas::legend { using legend::legends; };
+    expect(counts::legends() == 0);
+}};
+
 UTest widths{"a long has the library's width", [] {
     expect(atlas::total(-(1LL << 40), 2) == -(1LL << 40) + 2);
     expect(atlas::chosen(1) == 4 && atlas::chosen(1LL) == 88 && atlas::chosen(1L) == 8 && atlas::wide(std::int64_t{ 1 }) == 64);
 }};
 
 UTest refused{"what cannot cross is refused where it is used", [] {
+    const auto appends = [](auto s) { return requires { s.append('x'); }; };
+    const auto names = [](auto r) { return requires { r.name; }; };
+    expect(!appends(sheet()) && !names(atlas::route()));
+#if !defined(__clang__)      // for which the name of a function that is deleted is an error, asked about or not
     const auto takes = [](auto... a) { return requires { atlas::attach(a...); }; };
     const auto fills = [](auto* v) { return requires { atlas::fill(v); }; };
     const auto prints = [](auto* f) { return requires { atlas::print(f); }; };
-    const auto appends = [](auto s) { return requires { s.append('x'); }; };
-    const auto names = [](auto r) { return requires { r.name; }; };
     std::vector<int> v;
-    expect(!takes(1) && !fills(&v) && !prints(stderr) && !appends(sheet()) && !names(atlas::route()));
+    expect(!takes(1) && !fills(&v) && !prints(stderr));
+#endif
 }};

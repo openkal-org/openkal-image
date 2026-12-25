@@ -18,7 +18,9 @@
 
 // A function no program can have, on every system or on those named, and why.
 #ifndef OKB_DELETED
-#if defined(__cpp_deleted_function)
+#if defined(__cpp_deleted_function) && defined(__clang__)      // which has the message in every standard, and says so
+#define OKB_DELETED(why) _Pragma("clang diagnostic push") _Pragma("clang diagnostic ignored \"-Wc++26-extensions\"") = delete(why) _Pragma("clang diagnostic pop")
+#elif defined(__cpp_deleted_function)
 #define OKB_DELETED(why) = delete(why)
 #else
 #define OKB_DELETED(why) = delete

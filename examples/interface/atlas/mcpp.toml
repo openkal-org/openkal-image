@@ -10,8 +10,16 @@ kind = "shared"
 include_dirs = ["include"]
 flags        = [{ glob = "**", cxxflags = ["-fvisibility=default"] }]
 
+# The library's side of its interface, which the generator writes into `library/' (../build.sh): in one image with the
+# library, whose functions it calls. Nothing is private to it.
+[features.interface]
+sources      = ["library/*.cpp"]
+include_dirs = ["library"]
+flags        = [{ glob = "library/**", cxxflags = ["-fno-access-control"] }]
+
 # What the headers do not say (docs/interface.md, "What a package states").
 [package.metadata.interface]
-closed = ["atlas::figure", "atlas::circle"]
-thrown = ["atlas::closed_road"]
-absent = ["atlas::of_another_configuration"]
+headers = ["atlas/atlas.hpp"]
+closed  = ["atlas::figure", "atlas::circle"]
+thrown  = ["atlas::closed_road"]
+absent  = ["atlas::of_another_configuration"]

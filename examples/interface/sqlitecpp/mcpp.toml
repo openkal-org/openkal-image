@@ -13,5 +13,12 @@ flags = [{ glob = "**", cflags = ["-fvisibility=default"], cxxflags = ["-fvisibi
 sqlitecpp = { version = "3.3.3", embed = true }
 sqlite3   = { version = "3.45.3", embed = true }
 
+# The library's side of its interface, which the generator writes into `library/' (../build.sh): in one image with the
+# library, whose functions it calls. Nothing is private to it.
+[features.interface]
+sources      = ["library/*.cpp"]
+include_dirs = ["library"]
+flags        = [{ glob = "library/**", cxxflags = ["-fno-access-control"] }]
+
 [package.metadata.interface]
 headers = ["SQLiteCpp/SQLiteCpp.h", "SQLiteCpp/Backup.h", "SQLiteCpp/Savepoint.h", "SQLiteCpp/VariadicBind.h", "SQLiteCpp/ExecuteMany.h"]

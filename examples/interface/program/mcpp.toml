@@ -1,5 +1,5 @@
 # A program of each system that uses the libraries of this example by their interfaces. CI builds the
-# images and the interfaces once (../build.sh) and lays them here, in `images/' and `generated/'.
+# images and the interfaces once (../build.sh) and lays them here, in `images/' and `generated/' (../lay.sh).
 [package]
 name    = "interface-program"
 version = "0.1.0"
@@ -15,8 +15,8 @@ openkal-run = { path = "../../../run", features = ["native"] }
 mcpplibs.mtest = "0.5.2"
 
 [build]
-sources      = ["src/*.c", "generated/*/src/*.c", "generated/zlib/test/example.c"]
-include_dirs = ["generated/rows", "generated/zlib", "generated/sqlite3"]
+sources      = ["src/*.c", "generated/*/*.cppm", "generated/*/src/*.c", "generated/*/src/*.cpp", "generated/zlib/test/example.c"]
+include_dirs = ["generated/rows", "generated/zlib", "generated/sqlite3", "generated/atlas", "generated/verse"]
 flags        = [{ glob = "generated/zlib/test/*.c", defines = ["main=zlib_example"] }]
 
 # GCC on PE emits a template's static member in each object that uses it, which GNU ld refuses.

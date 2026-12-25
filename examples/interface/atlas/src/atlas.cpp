@@ -84,6 +84,14 @@ void normalize(std::string& name) {
     if (name == "nowhere") throw std::out_of_range("there is no such place");
     if (!name.empty()) name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
 }
+static int living_legends = 0;
+legend::legend(std::string name) : name_(std::move(name)) { ++living_legends; }
+legend::~legend() { --living_legends; }
+const std::string& legend::name() const { return name_; }
+int legend::legends() { return living_legends; }
+std::size_t legend::bytes() const { std::size_t n = 0; for (const auto& e : entries_) n += e.size; return n; }
+void legend::put(const void* first, std::size_t size) { entries_.push_back({ first, size }); }
+legend::entry legend::last() const { return entries_.back(); }
 std::pair<point, point> bounds(std::span<const point> all) {
     std::pair<point, point> b{ all.front(), all.front() };
     for (const auto& p : all) { b.first = { std::min(b.first.x, p.x), std::min(b.first.y, p.y) }; b.second = { std::max(b.second.x, p.x), std::max(b.second.y, p.y) }; }

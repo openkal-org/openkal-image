@@ -37,7 +37,9 @@ struct klass {
     std::vector<taken_over> inherited;    // the constructors `using base::base' gives it
     bool shown = true;                    // false for one that its module does not export
 
+    // Whether a program can name it; and whether the source in the library can, for which nothing is private.
     bool named_by_all() const { return access == "public" && (outer ? outer->named_by_all() : shown); }
+    bool in_reach() const { return outer ? outer->in_reach() : shown; }
 };
 
 struct routine {
@@ -58,8 +60,9 @@ struct routine {
     bool shown = true;                    // as for a class
     std::string symbol;                   // its name in the library's image
 
-    // Whether a program can name it; a member that derives from the class can is one it can.
+    // As for a class; what one that derives from the class can name is a program's too.
     bool named_by_all() const { return access != "private" && (of ? of->named_by_all() : shown); }
+    bool in_reach() const { return of ? of->in_reach() : shown; }
     bool is_const() const { return qualifiers.contains("const"); }
     std::string path() const { return (of ? of->path : joined()) + (of || !spaces.empty() ? "::" : "") + at->name; }
     std::string joined() const {
@@ -77,8 +80,6 @@ struct variable {
     bool is_static = false, is_inline = false, is_extern = false, defined = false, constant = false;
     bool shown = true;
     std::string symbol;
-
-    bool named_by_all() const { return access != "private" && (of ? of->named_by_all() : shown); }
 };
 
 struct entities {

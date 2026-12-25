@@ -128,6 +128,26 @@ private:
     std::unique_ptr<int> note_;
 };
 
+/// A class to derive from: what it keeps for that is protected, and a template of its is made with what is private.
+class legend {
+public:
+    template <class T> legend& add(const T& value) { put(&value, sizeof value); return *this; }
+    std::size_t bytes() const;
+
+protected:
+    explicit legend(std::string name);
+    ~legend();
+    const std::string& name() const;
+    static int legends();
+
+private:
+    struct entry { const void* first; std::size_t size; };
+    void put(const void* first, std::size_t size);
+    entry last() const;
+    std::string name_;
+    std::vector<entry> entries_;
+};
+
 // --- classes with virtual functions ---------------------------------------------------------------------
 
 /// The package says that no program derives from it.

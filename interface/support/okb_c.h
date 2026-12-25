@@ -43,7 +43,8 @@ __attribute__((unused)) static struct okrun_library* okb_library(void) {
     struct okrun_library* library = __atomic_load_n(&kept, __ATOMIC_ACQUIRE);
     if (library) return library;
     char why[512];
-    struct okrun_options options = { 0 };
+    struct okrun_options options;
+    memset(&options, 0, sizeof options);
     struct okrun_library* opened = okrun_open_library(OKB_IMAGE, &options, why, sizeof why);
     if (!opened) okb_stop(OKB_IMAGE, why);
     if (__atomic_compare_exchange_n(&kept, &library, opened, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return opened;
