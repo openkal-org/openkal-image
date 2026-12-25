@@ -35,7 +35,7 @@ struct Filter {
 
 }  // namespace acme::v1
 
-// openidl-gen 0.2.0 (acme::v1 stated as acme): what follows is generated from the declarations above; do not edit.
+// openidl-gen 0.2.1 (acme::v1 stated as acme): what follows is generated from the declarations above; do not edit.
 #line 40 "compat/v1.gen.cppm"
 namespace acme::v1::openidl_generated {
 struct Log_proxy final : ::acme::v1::Log {
@@ -80,7 +80,9 @@ template <class Openidl_base, int> struct Log_from1 : Openidl_base { using Openi
 template <class Openidl_base> struct Log_from1<Openidl_base, 1> : Openidl_base {
     using Openidl_base::Openidl_base;
     auto line(const std::string& text) -> Log_r1 override {
-        return ::openidl::relay<Log_r1>(&Openidl_base::earlier::line, *this->openidl_to, text);
+        return ::openidl::relay_as<Log_r1, decltype(&Openidl_base::earlier::line)>(
+            [this](auto&&... openidl_a) -> decltype(auto) {
+                return this->openidl_to->line(std::forward<decltype(openidl_a)>(openidl_a)...); }, text);
     }
 };
 template <class Openidl_base> struct Log_from1<Openidl_base, 2> : Openidl_base {
@@ -106,7 +108,9 @@ template <class Openidl_base, int> struct Filter_from1 : Openidl_base { using Op
 template <class Openidl_base> struct Filter_from1<Openidl_base, 1> : Openidl_base {
     using Openidl_base::Openidl_base;
     auto name() const -> Filter_r1 override {
-        return ::openidl::relay<Filter_r1>(&Openidl_base::earlier::name, *this->openidl_to);
+        return ::openidl::relay_as<Filter_r1, decltype(&Openidl_base::earlier::name)>(
+            [this](auto&&... openidl_a) -> decltype(auto) {
+                return this->openidl_to->name(std::forward<decltype(openidl_a)>(openidl_a)...); });
     }
 };
 template <class Openidl_base> struct Filter_from1<Openidl_base, 2> : Openidl_base {
@@ -124,7 +128,9 @@ template <class Openidl_base, int> struct Filter_from2 : Openidl_base { using Op
 template <class Openidl_base> struct Filter_from2<Openidl_base, 1> : Openidl_base {
     using Openidl_base::Openidl_base;
     auto apply(const Image& in, double strength, Log& log) -> Filter_r2 override {
-        return ::openidl::relay<Filter_r2>(&Openidl_base::earlier::apply, *this->openidl_to, in, strength, log);
+        return ::openidl::relay_as<Filter_r2, decltype(&Openidl_base::earlier::apply)>(
+            [this](auto&&... openidl_a) -> decltype(auto) {
+                return this->openidl_to->apply(std::forward<decltype(openidl_a)>(openidl_a)...); }, in, strength, log);
     }
 };
 template <class Openidl_base> struct Filter_from2<Openidl_base, 2> : Openidl_base {
@@ -142,7 +148,9 @@ template <class Openidl_base, int> struct Filter_from3 : Openidl_base { using Op
 template <class Openidl_base> struct Filter_from3<Openidl_base, 1> : Openidl_base {
     using Openidl_base::Openidl_base;
     auto add(int first, int second) const -> Filter_r3 override {
-        return ::openidl::relay<Filter_r3>(&Openidl_base::earlier::add, *this->openidl_to, first, second);
+        return ::openidl::relay_as<Filter_r3, decltype(&Openidl_base::earlier::add)>(
+            [this](auto&&... openidl_a) -> decltype(auto) {
+                return this->openidl_to->add(std::forward<decltype(openidl_a)>(openidl_a)...); }, first, second);
     }
 };
 template <class Openidl_base> struct Filter_from3<Openidl_base, 2> : Openidl_base {

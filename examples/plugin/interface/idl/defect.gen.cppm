@@ -31,7 +31,7 @@ struct Lasting {
 
 }  // namespace acme
 
-// openidl-gen 0.2.0: what follows is generated from the declarations above; do not edit.
+// openidl-gen 0.2.1: what follows is generated from the declarations above; do not edit.
 #line 36 "idl/defect.gen.cppm"
 namespace acme::openidl_generated {
 struct Defect_proxy final : ::acme::Defect {
@@ -94,7 +94,9 @@ template <class Openidl_base, int> struct Defect_from1 : Openidl_base { using Op
 template <class Openidl_base> struct Defect_from1<Openidl_base, 1> : Openidl_base {
     using Openidl_base::Openidl_base;
     auto crash() -> Defect_r1 override {
-        return ::openidl::relay<Defect_r1>(&Openidl_base::earlier::crash, *this->openidl_to);
+        return ::openidl::relay_as<Defect_r1, decltype(&Openidl_base::earlier::crash)>(
+            [this](auto&&... openidl_a) -> decltype(auto) {
+                return this->openidl_to->crash(std::forward<decltype(openidl_a)>(openidl_a)...); });
     }
 };
 template <class Openidl_base> struct Defect_from1<Openidl_base, 2> : Openidl_base {
@@ -112,7 +114,9 @@ template <class Openidl_base, int> struct Defect_from2 : Openidl_base { using Op
 template <class Openidl_base> struct Defect_from2<Openidl_base, 1> : Openidl_base {
     using Openidl_base::Openidl_base;
     auto allocate() -> Defect_r2 override {
-        return ::openidl::relay<Defect_r2>(&Openidl_base::earlier::allocate, *this->openidl_to);
+        return ::openidl::relay_as<Defect_r2, decltype(&Openidl_base::earlier::allocate)>(
+            [this](auto&&... openidl_a) -> decltype(auto) {
+                return this->openidl_to->allocate(std::forward<decltype(openidl_a)>(openidl_a)...); });
     }
 };
 template <class Openidl_base> struct Defect_from2<Openidl_base, 2> : Openidl_base {
@@ -130,7 +134,9 @@ template <class Openidl_base, int> struct Defect_from3 : Openidl_base { using Op
 template <class Openidl_base> struct Defect_from3<Openidl_base, 1> : Openidl_base {
     using Openidl_base::Openidl_base;
     auto spin() -> Defect_r3 override {
-        return ::openidl::relay<Defect_r3>(&Openidl_base::earlier::spin, *this->openidl_to);
+        return ::openidl::relay_as<Defect_r3, decltype(&Openidl_base::earlier::spin)>(
+            [this](auto&&... openidl_a) -> decltype(auto) {
+                return this->openidl_to->spin(std::forward<decltype(openidl_a)>(openidl_a)...); });
     }
 };
 template <class Openidl_base> struct Defect_from3<Openidl_base, 2> : Openidl_base {
@@ -148,7 +154,9 @@ template <class Openidl_base, int> struct Defect_from4 : Openidl_base { using Op
 template <class Openidl_base> struct Defect_from4<Openidl_base, 1> : Openidl_base {
     using Openidl_base::Openidl_base;
     auto leave(std::int32_t status) -> Defect_r4 override {
-        return ::openidl::relay<Defect_r4>(&Openidl_base::earlier::leave, *this->openidl_to, status);
+        return ::openidl::relay_as<Defect_r4, decltype(&Openidl_base::earlier::leave)>(
+            [this](auto&&... openidl_a) -> decltype(auto) {
+                return this->openidl_to->leave(std::forward<decltype(openidl_a)>(openidl_a)...); }, status);
     }
 };
 template <class Openidl_base> struct Defect_from4<Openidl_base, 2> : Openidl_base {
@@ -166,7 +174,9 @@ template <class Openidl_base, int> struct Defect_from5 : Openidl_base { using Op
 template <class Openidl_base> struct Defect_from5<Openidl_base, 1> : Openidl_base {
     using Openidl_base::Openidl_base;
     auto read(const std::string& file) -> Defect_r5 override {
-        return ::openidl::relay<Defect_r5>(&Openidl_base::earlier::read, *this->openidl_to, file);
+        return ::openidl::relay_as<Defect_r5, decltype(&Openidl_base::earlier::read)>(
+            [this](auto&&... openidl_a) -> decltype(auto) {
+                return this->openidl_to->read(std::forward<decltype(openidl_a)>(openidl_a)...); }, file);
     }
 };
 template <class Openidl_base> struct Defect_from5<Openidl_base, 2> : Openidl_base {
@@ -184,7 +194,9 @@ template <class Openidl_base, int> struct Defect_from6 : Openidl_base { using Op
 template <class Openidl_base> struct Defect_from6<Openidl_base, 1> : Openidl_base {
     using Openidl_base::Openidl_base;
     auto write(const std::string& file) -> Defect_r6 override {
-        return ::openidl::relay<Defect_r6>(&Openidl_base::earlier::write, *this->openidl_to, file);
+        return ::openidl::relay_as<Defect_r6, decltype(&Openidl_base::earlier::write)>(
+            [this](auto&&... openidl_a) -> decltype(auto) {
+                return this->openidl_to->write(std::forward<decltype(openidl_a)>(openidl_a)...); }, file);
     }
 };
 template <class Openidl_base> struct Defect_from6<Openidl_base, 2> : Openidl_base {
@@ -202,7 +214,9 @@ template <class Openidl_base, int> struct Defect_from7 : Openidl_base { using Op
 template <class Openidl_base> struct Defect_from7<Openidl_base, 1> : Openidl_base {
     using Openidl_base::Openidl_base;
     auto network() -> Defect_r7 override {
-        return ::openidl::relay<Defect_r7>(&Openidl_base::earlier::network, *this->openidl_to);
+        return ::openidl::relay_as<Defect_r7, decltype(&Openidl_base::earlier::network)>(
+            [this](auto&&... openidl_a) -> decltype(auto) {
+                return this->openidl_to->network(std::forward<decltype(openidl_a)>(openidl_a)...); });
     }
 };
 template <class Openidl_base> struct Defect_from7<Openidl_base, 2> : Openidl_base {
@@ -220,7 +234,9 @@ template <class Openidl_base, int> struct Defect_from8 : Openidl_base { using Op
 template <class Openidl_base> struct Defect_from8<Openidl_base, 1> : Openidl_base {
     using Openidl_base::Openidl_base;
     auto private_memory() const -> Defect_r8 override {
-        return ::openidl::relay<Defect_r8>(&Openidl_base::earlier::private_memory, *this->openidl_to);
+        return ::openidl::relay_as<Defect_r8, decltype(&Openidl_base::earlier::private_memory)>(
+            [this](auto&&... openidl_a) -> decltype(auto) {
+                return this->openidl_to->private_memory(std::forward<decltype(openidl_a)>(openidl_a)...); });
     }
 };
 template <class Openidl_base> struct Defect_from8<Openidl_base, 2> : Openidl_base {
@@ -246,7 +262,9 @@ template <class Openidl_base, int> struct Lasting_from1 : Openidl_base { using O
 template <class Openidl_base> struct Lasting_from1<Openidl_base, 1> : Openidl_base {
     using Openidl_base::Openidl_base;
     auto thread(openidl::Buffer told) -> Lasting_r1 override {
-        return ::openidl::relay<Lasting_r1>(&Openidl_base::earlier::thread, *this->openidl_to, told);
+        return ::openidl::relay_as<Lasting_r1, decltype(&Openidl_base::earlier::thread)>(
+            [this](auto&&... openidl_a) -> decltype(auto) {
+                return this->openidl_to->thread(std::forward<decltype(openidl_a)>(openidl_a)...); }, told);
     }
 };
 template <class Openidl_base> struct Lasting_from1<Openidl_base, 2> : Openidl_base {
@@ -264,7 +282,9 @@ template <class Openidl_base, int> struct Lasting_from2 : Openidl_base { using O
 template <class Openidl_base> struct Lasting_from2<Openidl_base, 1> : Openidl_base {
     using Openidl_base::Openidl_base;
     auto local(openidl::Buffer told) -> Lasting_r2 override {
-        return ::openidl::relay<Lasting_r2>(&Openidl_base::earlier::local, *this->openidl_to, told);
+        return ::openidl::relay_as<Lasting_r2, decltype(&Openidl_base::earlier::local)>(
+            [this](auto&&... openidl_a) -> decltype(auto) {
+                return this->openidl_to->local(std::forward<decltype(openidl_a)>(openidl_a)...); }, told);
     }
 };
 template <class Openidl_base> struct Lasting_from2<Openidl_base, 2> : Openidl_base {
