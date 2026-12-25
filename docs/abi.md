@@ -64,7 +64,7 @@ such a header keeps a list of each kind beside its names, one fact a line, sorte
 | List | One line |
 |---|---|
 | `layouts.txt` | `<type> <size> <align> [<field>@<offset>]...` |
-| `tables.txt` | `<virtual table> <entry>...`, each the function that fills it, in order |
+| `tables.txt` | `<virtual table> <entry>...` |
 | `constants.txt` | `<macro> <value>` |
 
 A fourth list, `requires.txt`, states what the library's own image imports other than weakly, one name a
@@ -75,6 +75,43 @@ Where a list differs between architectures it is one per architecture (`layouts-
 `requires-aarch64.txt`); where one of that name is in the directory, it is the list of an image of that
 architecture. Within a major version no fact of the first three is changed or removed; one that is new is
 added.
+
+### Virtual tables
+
+The tables are read from the image: one line for each table the library offers (`_ZTV...`), and every slot of
+it in order. A slot that a relocation does not fill is its number (the offset to the top of the object, or
+zero where there is no run-time type information). A function is written by its name and parameters without
+its class (`area()const`), so a class that overrides what its base declares fills the slot with the same
+entry, and a changed order, an inserted or a removed function changes the line. A destructor is `~`, the one
+that also releases `~deleting`, a pure function `pure`, a deleted one `deleted`, the type information
+`typeinfo`, and a thunk `thunk:` and its function. A function the image holds no name for is `?`: an image
+that has been split for the debugger names only what it offers, and `check` and `update` say so where a
+table is to be held, rather than pass.
+
+### Layouts and constants
+
+These are what a compiler makes of the headers, so they are measured by the compiler the command line names
+after `--`, with its flags, for the architecture of the image:
+
+```
+okld abi check abi lib.okso --headers include --type std::string -- \
+    clang++ -x c++ --target=x86_64-unknown-none-elf ... -std=c++23
+```
+
+`--headers` names one or more headers or directories of them (`*.h`, `*.hh`, `*.hpp`, `*.hxx`, but not those of a
+directory `bits`, which other headers include). Each header is included; one that does not compile after
+those before it is named on standard error and measured as far as the others include it. What is listed is:
+
+- each struct, class, union, enumeration and type name that a named header declares, under the name a program
+  uses (`struct box` in C, `shapes::square` in C++), and each type that `--type` names, which no header
+  declares by itself (`std::string`, an instantiation); its size, its alignment, and each field with its
+  offset, those of its bases and of a member without a name among them. A bit-field and a field whose name is
+  reserved to the implementation (`__x`, `_X`) are not listed, so a type of the standard library is held to
+  its size and alignment;
+- each object-like macro that a named header defines, leaves defined, and that is an integer constant, but
+  for names reserved to the implementation; its value, signed where the type is.
+
+A type or a macro the ledger lists is measured again from its line, whether or not the command line names it.
 
 ## The nodes
 
@@ -111,18 +148,23 @@ link.
 ## The tool
 
 ```
-okld abi list    <image>                                  what the image states: its names, in the forms
-                                                          `name@@NODE', `name@NODE' and `name', and what it
-                                                          imports
-okld abi check   <ledger> [<image>]                       the image has every name the ledger offers, and no
+okld abi list    <image> [<measured>]                     what the image states: its names, in the forms
+                                                          `name@@NODE', `name@NODE' and `name', what it
+                                                          imports, and its facts
+okld abi check   <ledger> [<image>] [<measured>]          the image has every name the ledger offers, and no
                  [--since <earlier ledger>]               other; it keeps every withdrawn one; it imports no
-                                                          more than the ledger allows; and nothing the earlier
-                                                          ledger states changed
-okld abi update  <ledger> <image> --version <x.y.z>       the ledger with what is new in the image, and what is
-                 [--group <word>] [--per-arch]            withdrawn in it, as of that version
+                                                          more than the ledger allows; its facts are those
+                                                          listed; and nothing the earlier ledger states changed
+okld abi update  <ledger> <image> [<measured>]            the ledger with what is new in the image, and what is
+                 --version <x.y.z>                        withdrawn in it, as of that version
+                 [--group <word>] [--per-arch]
 okld abi exports <ledger> --library <LIB>                 the linker's version script
                  [--open] [--arch <arch>]
+
+<measured>:      --headers <dir or header>... [--type <type>]... -- <compiler> <flag>...
 ```
+
+Without `<measured>`, layouts and constants are neither listed, checked nor added.
 
 A `<ledger>` is a file of names, or a directory that holds `names.txt` and the lists. `check` writes one line
 for each thing that does not hold --- what it is, what was stated, what is there --- and ends with 1 where there
@@ -131,7 +173,9 @@ is any, 0 where there is none, and 2 where the command line or a file cannot be 
 `IMAGE-SURFACE.txt` and `SURFACE.txt`, whose names no image defines.
 
 `update` changes only what rule 1 allows, and refuses the rest as `check` does. It writes nothing where the
-library is unchanged. A name of an image under no node is new as of `--version`; one that is new under a node
+library is unchanged. It writes the lists of facts that the directory is to have: `tables.txt` where the image
+offers a table, `layouts.txt` and `constants.txt` where the headers give one. A ledger that is a file of names
+holds no facts. A name of an image under no node is new as of `--version`; one that is new under a node
 is of that version, except where the ledger is begun from a library that already has earlier nodes, whose
 names take their node's version. A group is `c++` for a mangled name and `c` otherwise; `--group` states
 another for the names it adds. A line of `requires.txt` stays when a later release no longer imports the

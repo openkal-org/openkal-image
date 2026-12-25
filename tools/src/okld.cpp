@@ -48,6 +48,7 @@
 import std;
 import openkal.ld;
 import openkal.run;
+import okld.abi;
 
 namespace {
 
@@ -155,6 +156,33 @@ std::optional<release> runner_for(const needs& n) {
         return std::max({ r.okrun, n.loader, n.replaced.empty() ? release{ 0, 0, 0 } : kAdaptingRunner });
     }
     return std::nullopt;
+}
+
+// The version nodes an image needs of others (docs/abi.md, "The nodes"), each
+// library's in the order of its versions.
+std::string nodes_of(const std::vector<unsigned char>& image) {
+    struct order {
+        static std::tuple<std::string_view, unsigned long, unsigned long> of(std::string_view node) {
+            const auto at = node.rfind('_');
+            unsigned long major = 0, minor = 0;
+            if (at != std::string_view::npos) {
+                const auto [end, error] = std::from_chars(node.data() + at + 1, node.data() + node.size(), major);
+                if (error == std::errc{} && end != node.data() + node.size()) std::from_chars(end + 1, node.data() + node.size(), minor);
+            }
+            return { node.substr(0, at), major, minor };
+        }
+        bool operator()(std::string_view a, std::string_view b) const {
+            return std::tuple(of(a), a) < std::tuple(of(b), b);
+        }
+    };
+    std::set<std::string, order> nodes;
+    okld_why why{};
+    okld_dynamic_symbols(image.data(), image.size(), [](const okld_symbol_entry* s, void* c) {
+        if (!s->defined && s->version) static_cast<std::set<std::string, order>*>(c)->insert(s->version);
+    }, &nodes, &why);
+    std::string out;
+    for (const auto& node : nodes) out += (out.empty() ? "" : " ") + node;
+    return out;
 }
 
 // What made the version what it is: the name of the specification, and the
@@ -704,8 +732,6 @@ int bundle_check(const std::vector<std::string>& args) {
     return failures == 0 ? 0 : 1;
 }
 
-#include "abi.inc"   // `okld abi'
-
 }  // namespace
 
 // --- the touch note, from the runner's reports (0.4) ---------------------------------
@@ -837,7 +863,7 @@ int main(int argc, char** argv) {
     auto usage = [] { std::println(std::cerr, "usage: okld check|note|place|inspect <image> | touch <image> <report>... | debug-split <image> | sign <image> <seed-file> | abi list|check|update|exports ... | keygen <seed-file> | note-source | bundle <out.okb> <image>... | bundle check <file.okb>"); return 2; };
     if (args.empty()) return usage();
     const auto& verb = args[0];
-    if (verb == "abi") return abi::run(args);
+    if (verb == "abi") return okld_abi::run(args);
 
     if (verb == "note-source") {
         std::print("{}",
@@ -964,6 +990,7 @@ int main(int argc, char** argv) {
                              n.replaced.empty() ? std::string() : std::format(" ({} is a replaced name)", n.replaced));
             }
         }
+        if (const auto nodes = nodes_of(*image); !nodes.empty()) std::println("nodes         {}", nodes);
         unsigned char key[32];
         const int v = okld_verify(image->data(), image->size(), key);
         std::println("signature     {}", v == 1 ? "valid, by " + hex(key, 32) : v == 0 ? std::string("none") : std::string("PRESENT AND WRONG"));

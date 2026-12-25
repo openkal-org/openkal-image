@@ -48,6 +48,9 @@ public:
 #ifdef CHANGE_TABLE
     virtual int sides() const;
     virtual int area() const;
+#elif defined(CHANGE_UNNAMED)
+    virtual int area() const;
+    __attribute__((visibility("hidden"))) virtual int sides() const;
 #else
     virtual int area() const;
     virtual int sides() const;
@@ -64,6 +67,13 @@ public:
 #endif
 };
 SHAPES_API const shape& unit_square();
+
+/* A template, which no header declares a layout of: the ledger lists the
+ * instantiations a program is built with (`--type'). */
+template <class T> struct span_of {
+    T* first;
+    unsigned long count;
+};
 }
 #endif
 

@@ -1,0 +1,2 @@
+_ZTVN6shapes5shapeE 0 0 area()const sides()const
+_ZTVN6shapes6squareE 0 0 area()const sides()const

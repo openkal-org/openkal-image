@@ -43,8 +43,10 @@ main = "src/okld.cpp"
 kind = "bin"
 main = "src/okprof.cpp"
 
+# The modules of the package: `okld abi' (okld.abi) and how these programs
+# start another (openkal.tools.start).
 [build]
-sources = []
+sources = ["src/*.cppm"]
 
 # THE IMAGE'S MAIN THREAD IS THE RUNNER'S (0.5.2): an image is entered on okrun's
 # main thread, whose stack on Windows is the executable's reservation, 1 MiB by
@@ -62,12 +64,15 @@ ldflags = ["-Wl,/STACK:8650752"]
 ldflags = ["-Wl,--stack,8650752"]
 
 # A PROGRAM HOLDS WHAT IT CALLS. The package's three programs link one build of
-# libokld, with the feature `ledger' that only okld calls; its code is compiled a
-# function to a section, so okrun holds none of it where the linker is asked to
-# drop what nothing refers to. Not asked on Windows: GNU ld for PE drops the
-# default of a weak definition with it.
+# libokld, with the feature `ledger' that only okld calls, and one build of the
+# package's modules, `okld abi' among them; code is compiled a function to a
+# section, so okrun holds none of what it does not call where the linker is asked
+# to drop what nothing refers to. Not asked on Windows: GNU ld for PE drops the
+# default of a weak definition with it. The debugger's information of the
+# standard library's members that `okld abi' names is dropped too: okrun is
+# packed unstripped, for the symbols a debugger finds it by.
 [target.'cfg(os = "linux")'.build]
-ldflags = ["-Wl,--gc-sections"]
+ldflags = ["-Wl,--gc-sections", "-Wl,--strip-debug"]
 
 [target.'cfg(os = "macos")'.build]
 ldflags = ["-Wl,-dead_strip"]

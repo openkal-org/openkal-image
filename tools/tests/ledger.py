@@ -4,10 +4,14 @@ The library is examples/ledger, built here by clang and ld.lld: 1.0 and 1.1,
 the second of which adds a name and keeps a withdrawn one. Its committed ledger
 is examples/ledger/abi. The cases:
 
-  - the library holds to its ledger, and `update' of it changes nothing;
+  - the library holds to its ledger, its names and the facts of its header, and
+    `update' of it changes nothing;
   - a ledger begun from nothing, taken through both releases, is the committed
     one, its version script links the same library again, and `check' passes;
-  - each change a major version may not make is named, one at a time;
+  - each change a major version may not make is named, one at a time: a name, an
+    import, a field, a constant, the order of a virtual table's entries; a
+    class's own definition of an entry it had is no change;
+  - a table whose entries the image holds no name for is not passed;
   - a new link does not find a withdrawn name, and with --okrun a program built
     against 1.0 runs with 1.1;
   - a ledger without an image is checked alone, and against an earlier one;
@@ -137,6 +141,12 @@ with tempfile.TemporaryDirectory() as scratch:
         must([okld, 'place', out])
         return out
 
+    def measured(*defines):
+        """What the facts of the header are measured by."""
+        return ['--headers', example / 'include', example / 'include' / 'shapes.h', '--type', 'shapes::span_of<int>', '--', args.clang, '--no-default-config',
+                '-x', 'c++', f'--target={args.arch}-unknown-none-elf', '-ffreestanding', '-nostdlibinc', '-std=c++20',
+                *[f'-D{d}' for d in defines]]
+
     def script(ledger, name, *words):
         out = work / name
         out.write_text(must([okld, 'abi', 'exports', ledger, '--library', 'LIBSHAPES', *words]))
@@ -144,13 +154,13 @@ with tempfile.TemporaryDirectory() as scratch:
 
     committed = example / 'abi'
     current = library(work / 'now', '1.1', script=script(committed, 'now.ver'))
-    done = abi('check', committed, current)
+    done = abi('check', committed, current, *measured())
     holds('the library holds to its ledger', done.returncode == 0 and not done.stdout, done.stdout + done.stderr)
     must([okld, 'check', current])
 
     copy = work / 'copy'
     shutil.copytree(committed, copy)
-    done = abi('update', copy, current, '--version', '1.1.0')
+    done = abi('update', copy, current, '--version', '1.1.0', *measured())
     same = filecmp.dircmp(committed, copy)
     holds('update of an unchanged library changes nothing, byte for byte',
           done.returncode == 0 and not same.left_only and not same.right_only
@@ -160,18 +170,18 @@ with tempfile.TemporaryDirectory() as scratch:
     begun = work / 'begun'
     begun.mkdir()
     first = library(work / 'first', '1.0')
-    must([okld, 'abi', 'update', begun, first, '--version', '1.0.0'])
+    must([okld, 'abi', 'update', begun, first, '--version', '1.0.0', *measured('SHAPES_1_0')])
     ver = script(begun, 'first.ver')
     first = library(work / 'first', '1.0', script=ver)
-    done = abi('check', begun, first)
+    done = abi('check', begun, first, *measured('SHAPES_1_0'))
     holds('a ledger begun from a library links the same library again, and check passes',
           done.returncode == 0 and not done.stdout, done.stdout + done.stderr)
     earlier = work / 'earlier'
     shutil.copytree(begun, earlier)
     found = library(work / 'found', '1.1', script=script(begun, 'open.ver', '--open'))
-    must([okld, 'abi', 'update', begun, found, '--version', '1.1.0'])
+    must([okld, 'abi', 'update', begun, found, '--version', '1.1.0', *measured()])
     second = library(work / 'second', '1.1', script=script(begun, 'second.ver'))
-    done = abi('check', begun, second, '--since', earlier)
+    done = abi('check', begun, second, '--since', earlier, *measured())
     holds('the next release holds to its ledger and to the earlier one', done.returncode == 0 and not done.stdout,
           done.stdout + done.stderr)
 
@@ -190,14 +200,48 @@ with tempfile.TemporaryDirectory() as scratch:
     ]
     for what, macro, expected in changes:
         changed = library(work / macro, '1.1', [macro], script(committed, f'{macro}.ver'), ['--undefined-version'])
-        done = abi('check', committed, changed)
+        done = abi('check', committed, changed, *measured())
         holds(f'{what} is named', done.returncode == 1 and all(e in done.stdout for e in expected),
               done.stdout + done.stderr)
         again = work / f'{macro}.ledger'
         shutil.copytree(committed, again)
-        done = abi('update', again, changed, '--version', '1.2.0')
+        done = abi('update', again, changed, '--version', '1.2.0', *measured())
         holds(f'update refuses {what}', done.returncode == 1 and filecmp.cmp(committed / 'names.txt', again / 'names.txt',
               shallow=False), done.stdout + done.stderr)
+
+    # Facts of the header, each change built into the library and its header.
+    facts = [
+        ('a field inserted into a struct', 'CHANGE_FIELD', 'layouts.txt',
+         'shapes_box: layouts.txt states `shapes_box 16 4 x@0 y@4 width@8 height@12\', and it is '
+         '`shapes_box 20 4 x@0 y@4 depth@8 width@12 height@16\''),
+        ('a constant changed', 'CHANGE_CONSTANT', 'constants.txt',
+         "SHAPES_MARGIN: constants.txt states `SHAPES_MARGIN 2', and it is `SHAPES_MARGIN 3'"),
+        ('an exchange of two entries of a virtual table', 'CHANGE_TABLE', 'tables.txt',
+         "_ZTVN6shapes5shapeE: tables.txt states `_ZTVN6shapes5shapeE 0 0 area()const sides()const', and it is "
+         "`_ZTVN6shapes5shapeE 0 0 sides()const area()const'"),
+    ]
+    for what, macro, file, expected in facts:
+        changed = library(work / macro, '1.1', [macro], script(committed, f'{macro}.ver'))
+        done = abi('check', committed, changed, *measured(macro))
+        holds(f'{what} is named', done.returncode == 1 and expected in done.stdout, done.stdout + done.stderr)
+        again = work / f'{macro}.ledger'
+        shutil.copytree(committed, again)
+        done = abi('update', again, changed, '--version', '1.2.0', *measured(macro))
+        holds(f'update refuses {what}', done.returncode == 1 and filecmp.cmp(committed / file, again / file, shallow=False),
+              done.stdout + done.stderr)
+    own = library(work / 'own', '1.1', ['CHANGE_OVERRIDE'], script(committed, 'own.ver', '--open'))
+    again = work / 'own.ledger'
+    shutil.copytree(committed, again)
+    done = abi('update', again, own, '--version', '1.2.0', *measured('CHANGE_OVERRIDE'))
+    holds("a class's own definition of an entry it had is no change to its table",
+          done.returncode == 0 and filecmp.cmp(committed / 'tables.txt', again / 'tables.txt', shallow=False)
+          and '_ZNK6shapes6square4areaEv c++ 1.2.0' in (again / 'names.txt').read_text(), done.stdout + done.stderr)
+    split_unnamed = library(work / 'unnamed', '1.1', ['CHANGE_UNNAMED'], script(committed, 'unnamed.ver'),
+                            ['--undefined-version', '--build-id'], split=True)
+    done = abi('check', committed, split_unnamed, *measured('CHANGE_UNNAMED'))
+    holds('a table with an entry that has no name is not passed',
+          done.returncode == 1 and '_ZTVN6shapes5shapeE: a slot of the table has no name in the image' in done.stdout,
+          done.stdout + done.stderr)
 
     # A withdrawn name: not for a new link, and still there for what was built.
     program = [compile(example / 'app.c', ['SHAPES_1_0']), compile(note, [])]
@@ -248,6 +292,8 @@ with tempfile.TemporaryDirectory() as scratch:
     holds('linked against a split library, a program names it by its soname and its nodes',
           images == ['libshapes.okso']
           and {('libshapes.okso', 'LIBSHAPES_1.0'), ('libshapes.okso', 'LIBSHAPES_1.1')} <= nodes, f'{images} {nodes}')
+    said = must([okld, 'inspect', app])
+    holds('inspect states the nodes it uses', 'nodes         LIBSHAPES_1.0 LIBSHAPES_1.1\n' in said, said)
     done = run([okld, 'check', app, '--with', split])
     holds('check --with it passes', done.returncode == 0 and not done.stderr, done.stdout + done.stderr)
 

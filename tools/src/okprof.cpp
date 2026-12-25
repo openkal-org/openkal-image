@@ -34,6 +34,7 @@
 #include <okld.h>
 #include <openkal.h>
 import std;
+import openkal.tools.start;
 
 namespace {
 
@@ -483,58 +484,6 @@ int diff_cmd(const std::vector<std::string>& args) {
 }
 
 // --- starting the program ---------------------------------------------------------
-// A name as openkal names things: the supplied directory that is the longest
-// prefix of it, and the rest. A name without a separator is looked for on PATH.
-bool locate(const std::string& path, kal_dir& dir, std::string& rest) {
-    auto separator = [](char c) { return c == '/' || c == '\\'; };
-    const bool absolute = !path.empty() && (separator(path[0]) || (path.size() > 1 && path[1] == ':'));
-    if (!absolute) {
-        char name[8]; kal_uintptr len = 0;
-        if (kal_fs_preopen(0, &dir, name, sizeof name, &len) != kal_ok) return false;
-        rest = path;
-        return true;
-    }
-    std::size_t best = 0; bool found = false;
-    for (kal_uintptr i = 0; i < kal_fs_preopen_count(); ++i) {
-        kal_dir d{}; char name[1024]; kal_uintptr len = 0;
-        if (kal_fs_preopen(i, &d, name, sizeof name, &len) != kal_ok || len == 0 || len >= sizeof name) continue;
-        const std::string_view n(name, len);
-        if (!path.starts_with(n)) continue;
-        if (!separator(n.back()) && path.size() > len && !separator(path[len])) continue;
-        if (found && len <= best) continue;
-        best = len; found = true; dir = d;
-    }
-    if (!found) return false;
-    rest = path.substr(best);
-    while (!rest.empty() && separator(rest.front())) rest.erase(0, 1);
-    return true;
-}
-
-std::optional<std::string> on_path(const std::string& name) {
-    if (name.find('/') != std::string::npos || name.find('\\') != std::string::npos) return name;
-    char list[8192];
-    const kal_intptr n = kal_env_var("PATH", 4, list, sizeof list - 1);
-    if (n <= 0 || n >= static_cast<kal_intptr>(sizeof list)) return std::nullopt;
-    char system[16];
-    const kal_intptr sn = kal_env_system(system, sizeof system);
-    const bool windows = sn == 7 && std::string_view(system, 7) == "windows";
-    const char sep = windows ? ';' : ':';
-    for (auto part : std::views::split(std::string_view(list, static_cast<std::size_t>(n)), sep)) {
-        std::string dirName(part.begin(), part.end());
-        if (dirName.empty()) continue;
-        for (const char* ext : {"", ".exe"}) {
-            if (!windows && *ext) continue;
-            const std::string candidate = dirName + "/" + name + ext;
-            kal_dir d{}; std::string rest;
-            if (!locate(candidate, d, rest)) continue;
-            kal_node_info info{};
-            info.self_size = sizeof info;
-            if (kal_fs_info(d, rest.c_str(), rest.size(), 0, KAL_INFO_KIND, &info) == kal_ok && info.kind == kal_node_file)
-                return candidate;
-        }
-    }
-    return std::nullopt;
-}
 
 // The directories this program was given, each granted to the program started,
 // under its own name and recorded (`names', openkal 0.23): a record of each,
@@ -622,18 +571,7 @@ int record_cmd(std::vector<std::string> args) {
     }
     // The environment, with OKRUN_PROF stated (replacing any it had).
     const std::string spec = std::format("OKRUN_PROF={}:{}", runner_what, std::filesystem::absolute(dir, ec).generic_string());
-    std::vector<std::string> env;
-    for (kal_uintptr i = 0; i < kal_env_var_count(); ++i) {
-        // var_at enumerates names; var obtains the value, including an empty one.
-        char name[16384], value[16384];
-        const kal_intptr n = kal_env_var_at(i, name, sizeof name);
-        if (n <= 0 || n >= static_cast<kal_intptr>(sizeof name)) continue;
-        const std::string key(name, static_cast<std::size_t>(n));
-        if (key == "OKRUN_PROF") continue;
-        const kal_intptr v = kal_env_var(name, static_cast<kal_uintptr>(n), value, sizeof value);
-        if (v < 0 || v >= static_cast<kal_intptr>(sizeof value)) continue;
-        env.push_back(key + "=" + std::string(value, static_cast<std::size_t>(v)));
-    }
+    std::vector<std::string> env = environment_without("OKRUN_PROF");
     if (!runner_what.empty()) env.push_back(spec);
     std::vector<const char*> argv, envp;
     std::vector<kal_uintptr> argl, envl;
