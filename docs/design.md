@@ -343,7 +343,7 @@ as needing a later openkal.
 
 **The runner's version.** `okrun --version` states the runner's release, the openkal version of
 its ledger and the format version it loads; `--format json` states the same as one object,
-`{"okrun": "0.9.3", "openkal": "0.27.5", "format": "1.1"}`. Given an image, `--version` is the
+`{"okrun": "0.10.0", "openkal": "0.27.5", "format": "1.1"}`. Given an image, `--version` is the
 image's argument, as every argument after the image is.
 
 **What holds it.** `.github/scripts/compat.py` runs, on each of the four hosts, published images
@@ -619,19 +619,20 @@ built over the system's C library refuses it.
 An image's instructions and read-only data are its file's pages, so a debugger finds the image
 and its base in the process's mappings, and in a core's. `tools/scripts/okgdb.py` (`ok-symbols`,
 gdb) and `tools/scripts/oklldb.py` (lldb) read them and load the image's symbols at its base.
-`okrun --debugger` announces a debugger object through the GDB JIT interface.
-Source debugging requires embedded DWARF and retained debug relocations
-(`--emit-relocs` at link time). The loader inflates zlib debug sections only in
-that object; the executable image stays unchanged. An image with source debug
-information but no retained debug relocations is refused in debugger mode.
-Ordinary execution is available independently. The checked source-debugger
-combination is Linux x86-64 with the GDB and LLDB bundled in CLion 2026.1.5.2;
-other native debugger combinations are not qualified by the runner matrix.
-See [source debugging](debugging.md) for commands and input limits.
+`okrun --debugger`, and the runner in a program of the system while a debugger holds it, announce a debugger
+object through the GDB JIT interface. Source debugging requires DWARF, in the image or in its debug file, and
+retained debug relocations (`--emit-relocs` at link time). The loader inflates zlib debug sections only in that
+object; the executable image stays unchanged. An image with source debug information but no retained debug
+relocations is refused in debugger mode. Ordinary execution is available independently. The commands, the limits
+and the systems this has been verified on are in [debugging and measuring](debugging.md).
 
 `okld debug-split` keeps what only a debugger reads apart from the image, as
-`.build-id/xx/rest.debug` named by its build-id, where the scripts look for it. A fault the
-implementation reports names the frames from the image's symbols (`kal_debug_symbolize`).
+`.build-id/xx/rest.debug` named by its build-id, where the loader, the runner's profile and the scripts look
+for it. The image keeps its segments and a section table of the sections within them: a linker reads a shared
+library through its sections, and takes its soname and the versions of its names from them
+([docs/abi.md](abi.md)). An image is split before it is noted and placed, since the bytes a
+placement adds lie beyond the segments. A fault the implementation reports names the frames
+from the image's symbols (`kal_debug_symbolize`), or from its debug file's.
 
 ## A library from a program of any system
 
@@ -639,6 +640,8 @@ implementation reports names the frames from the image's symbols (`kal_debug_sym
 system and call its exports in the image's convention. `openkal-bind` generates that binding
 from the library's C header and checks the boundary, so that a consumer of the library includes
 its header and calls it, on openkal and on every other system alike ([docs/bind.md](bind.md)).
+Since 0.10.0 they are the names of [the images of a process](images.md) (`oki.h`) under the
+names they had.
 
 ## What CI asserts
 
@@ -683,6 +686,11 @@ its header and calls it, on openkal and on every other system alike ([docs/bind.
   itself confined to a directory that does not hold it (Linux, whose kernel lets a program name a loader). On a
   system as Ubuntu is installed the packaged runner of a release does so once an administrator ran its `--prepare`,
   and not before; macOS and Windows say that it is not offered.
+- One process and its images ([docs/images.md](images.md), `examples/images`) on all four machines: images
+  opened by path, by name, from an okb and from the program's own; one of a content, and a second where a file
+  was replaced; a run-time shared by all; each its own names; the versions of names, two definitions of one, and
+  the refusal of a version that is not there; holds, walks and closings at once from eight tasks; the ends in
+  order; an image of a later loader refused. The previous release refuses the same images before any of them runs.
 - libokld's SHA-256, CRC-32, ZIP reader and writer (with ZIP64) and manifest reader hold
   against their vectors and refusals.
 - An image reads name servers from `/etc/resolv.conf` and a bundle of roots under `/etc/ssl`

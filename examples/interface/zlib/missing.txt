@@ -1,0 +1,1 @@
+zlib.h:1404  gzdopen  [every system]  `fd' is a file descriptor, which is of one side's C library

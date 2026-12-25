@@ -1,0 +1,31 @@
+[package]
+namespace   = "mcpplibs"
+name        = "openkal-interface"
+version     = "0.10.0"
+description = "openkal-interface: the interface by which a program of Linux, macOS or Windows uses a library published as an ok image (.okso), generated from the library's own headers."
+license     = "Apache-2.0"
+authors     = ["mcpplibs"]
+repo        = "https://github.com/openkal-org/openkal-image"
+mcpp        = ">=2026.12.13.1"
+
+# What reads the headers and writes the interface, as the module `openkal.interface': the program below
+# and the build plugin mcpplibs.openkal-bind are made of it.
+[targets.okinterface]
+kind = "lib"
+
+[lib]
+path = "src/interface.cppm"
+
+# The program a platform names for its library packages, which `mcpp pack' runs (docs/interface.md).
+# It knows the engine by the two files between them and by nothing else.
+[targets.openkal-interface]
+kind = "bin"
+main = "src/main.cpp"
+
+[dependencies]
+openkal-ld    = { path = "../ld", features = ["ledger"] }
+nlohmann.json = "3.12.0"
+
+[build]
+sources = ["src/*.cppm"]
+defines = ["OPENKAL_INTERFACE_VERSION=0.10.0"]

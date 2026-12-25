@@ -1,69 +1,38 @@
-// Loading an image (SPEC clause 12.3): map, relocate, bind, publish; and the
-// record of what is loaded, for `dl_iterate_phdr', `dladdr' and a debugger.
+// Loading an image (SPEC clause 12.3): what it needs first, then its place in
+// memory, its bytes and its names; and the record a debugger reads of it. The
+// images of the process are kept in table.cpp, the versions of names read in
+// nodes.cpp.
 #include <okld.h>
-#include "image.h"
+#include "module.h"
 #include "debug_image.h"
 
-namespace {
-
 using namespace okld;
-
-struct okld_module_rec;
-
-}  // namespace
-
-struct okld_module {
-    okld_module*      next = nullptr;         // every loaded module
-    const okld_host*  host = nullptr;
-    unsigned char*    base = nullptr;
-    elf::u64          span = 0;
-    // The program headers as the image states them, of its class: within the
-    // mapped image, or `own_phdr', a copy, when no segment holds them.
-    const void*       phdr = nullptr;
-    unsigned char*    own_phdr = nullptr;
-    elf::u32          phnum = 0, phentsize = 0;
-    elf::u64          entry = 0;
-    char              name[256] = {};
-    okld_module*      needed[16] = {};
-    okld_size         needed_count = 0;
-    int               references = 1;
-    bool              initialised = false;
-    bool              finalised = false;
-    // Within the mapped image, from its dynamic table, of the image's class.
-    bool                 wide = true;
-    const unsigned char* symtab = nullptr;
-    const char*       strtab = nullptr;
-    elf::u64          strsz = 0;
-    const elf::u32*   hash = nullptr;         // DT_HASH
-    const elf::u32*   gnu_hash = nullptr;     // DT_GNU_HASH
-    elf::u64          init = 0, fini = 0, init_array = 0, init_arraysz = 0, fini_array = 0, fini_arraysz = 0;
-    // The relocation tables, within the mapped image (okld_bound_imports).
-    elf::u64          rela = ~0ull, relasz = 0, jmprel = ~0ull, pltrelsz = 0;
-    elf::u16          machine = 0;
-    void*             debug_entry = nullptr;  // the GDB JIT record
-    void*             debug_copy = nullptr;
-    okld_size         debug_size = 0;
-};
 
 // --- the GDB JIT interface -----------------------------------------------------
 //
 // A debugger sets a breakpoint on `__jit_debug_register_code' and reads the
 // descriptor; each entry is an object file whose addresses are where the image
 // is. gdb and lldb both read it (lldb: `settings set plugin.jit-loader.gdb.enable on').
+//
+// It finds the two by their names. A program of Windows exports them, since its
+// own symbols lie in a file that not every debugger reads. Elsewhere what else
+// makes code in the program may define them as well, LLVM's just-in-time
+// compiler for one: then there is one definition, and it serves both.
+#if defined(_WIN32)
+#define OKLD_FOR_DEBUGGERS __declspec(dllexport)
+#else
+#define OKLD_FOR_DEBUGGERS __attribute__((weak))
+#endif
 extern "C" {
 struct jit_code_entry { jit_code_entry* next; jit_code_entry* prev; const char* symfile_addr; unsigned long long symfile_size; };
 struct jit_descriptor { unsigned version; unsigned action_flag; jit_code_entry* relevant_entry; jit_code_entry* first_entry; };
+OKLD_FOR_DEBUGGERS extern jit_descriptor __jit_debug_descriptor;
+OKLD_FOR_DEBUGGERS void __jit_debug_register_code();
 [[gnu::used]] jit_descriptor __jit_debug_descriptor = { 1, 0, nullptr, nullptr };
 [[gnu::noinline, gnu::used]] void __jit_debug_register_code() { __asm__ __volatile__("" ::: "memory"); }
 }
 
 namespace {
-
-okld_module* g_modules = nullptr;
-volatile int g_lock = 0;
-
-void lock() { while (__atomic_exchange_n(&g_lock, 1, __ATOMIC_ACQUIRE)) {} }
-void unlock() { __atomic_store_n(&g_lock, 0, __ATOMIC_RELEASE); }
 
 // Bytes written as data and then executed: the instruction cache must see
 // them. x86-64 keeps the two coherent; AArch64 does not, and the maintenance
@@ -113,29 +82,11 @@ struct writable {
     }
 };
 
-void say(okld_why* why, const char* a, const char* b = nullptr, const char* c = nullptr) {
-    if (!why) return;
-    sentence s(why->text, sizeof why->text);
-    s << a; if (b) s << b; if (c) s << c;
-}
-
 elf::u32 gnu_hash(const char* s) { elf::u32 h = 5381; for (; *s; ++s) h = h * 33 + static_cast<unsigned char>(*s); return h; }
 elf::u32 sysv_hash(const char* s) {
     elf::u32 h = 0;
     for (; *s; ++s) { h = (h << 4) + static_cast<unsigned char>(*s); const elf::u32 g = h & 0xf0000000u; if (g) h ^= g >> 24; h &= ~g; }
     return h;
-}
-
-// A symbol of a module's dynamic table, widened from its class.
-elf::sym symbol_of(const okld_module* m, elf::u32 index) {
-    if (m->wide) {
-        elf::sym s;
-        copy(&s, m->symtab + static_cast<elf::u64>(index) * sizeof(elf::sym), sizeof s);
-        return s;
-    }
-    elf::sym32 t;
-    copy(&t, m->symtab + static_cast<elf::u64>(index) * sizeof(elf::sym32), sizeof t);
-    return elf::sym{ t.name, t.info, t.other, t.shndx, t.value, t.size };
 }
 
 // A RELA relocation of a table in the mapped image, widened from its class.
@@ -150,12 +101,38 @@ elf::rela relocation_of(const unsigned char* table, elf::u64 k, bool wide) {
     return elf::rela{ r.offset, elf::r_info(r.info >> 8, r.info & 0xff), r.addend };
 }
 
-// An exported name of a module: defined, not local.
-void* lookup(const okld_module* m, const char* name) {
+}  // namespace
+
+namespace okld {
+
+void say(okld_why* why, const char* a, const char* b, const char* c) {
+    if (!why) return;
+    sentence s(why->text, sizeof why->text);
+    s << a; if (b) s << b; if (c) s << c;
+}
+
+// A symbol of a module's dynamic table, widened from its class.
+elf::sym symbol_of(const okld_module* m, elf::u32 index) {
+    if (m->wide) {
+        elf::sym s;
+        copy(&s, m->symtab + static_cast<elf::u64>(index) * sizeof(elf::sym), sizeof s);
+        return s;
+    }
+    elf::sym32 t;
+    copy(&t, m->symtab + static_cast<elf::u64>(index) * sizeof(elf::sym32), sizeof t);
+    return elf::sym{ t.name, t.info, t.other, t.shndx, t.value, t.size };
+}
+
+void* lookup(const okld_module* m, const char* name, elf::u16 version, bool* weak) {
     auto defined = [&](elf::u32 index) -> void* {
         const auto s = symbol_of(m, index);
         if (s.shndx == elf::shn_undef || elf::st_bind(s.info) == elf::stb_local || !s.name) return nullptr;
         if (s.name >= m->strsz || !equal(m->strtab + s.name, name)) return nullptr;
+        // The word of its version: the node's number, and whether the
+        // definition is kept for earlier images alone.
+        const elf::u16 of = m->versym ? m->versym[index] : elf::u16{ 1 };
+        if (version ? (of & 0x7fff) != version : (of & 0x8000) != 0) return nullptr;
+        if (weak) *weak = elf::st_bind(s.info) == elf::stb_weak;
         return s.shndx == elf::shn_abs ? reinterpret_cast<void*>(s.value) : m->base + s.value;
     };
     if (m->gnu_hash) {
@@ -180,8 +157,84 @@ void* lookup(const okld_module* m, const char* name) {
     return nullptr;
 }
 
-okld_module* find_loaded(const char* name) {
-    for (okld_module* m = g_modules; m; m = m->next) if (equal(m->name, name)) return m;
+// --- what an image contains ------------------------------------------------------
+
+namespace {
+content build_id(const view& v) {
+    content c{};
+    elf::u32 n = 0;
+    if (const auto* d = find_note(v, nullptr, 3, &n, "GNU")) {
+        copy(&c.a, d, n < 8 ? n : 8);
+        if (n > 8) copy(&c.b, d + 8, n < 16 ? n - 8 : 8);
+    }
+    return c;
+}
+
+// Not a digest anyone may be held to: it tells two files apart that no one made
+// to look alike, at some gigabytes a second.
+content digest(const unsigned char* p, size n) {
+    struct [[gnu::packed, gnu::may_alias]] eight { elf::u64 w; };
+    content c{ 0x9e3779b97f4a7c15ull ^ n, 0xc2b2ae3d27d4eb4full };
+    auto take = [&](elf::u64 w) {
+        c.a = (c.a ^ w) * 0x9fb21c651e98df25ull; c.a ^= c.a >> 32;
+        c.b = (c.b + w) * 0xd6e8feb86659fd93ull; c.b ^= c.b >> 29;
+    };
+    for (; n >= 8; n -= 8, p += 8) take(reinterpret_cast<const eight*>(p)->w);
+    elf::u64 last = 0;
+    copy(&last, p, n);
+    take(last);
+    return c;
+}
+}  // namespace
+
+content content_of(const view& v) {
+    const content c = build_id(v);
+    return c.known() ? c : digest(v.data, v.len);
+}
+
+void withdraw(okld_module* m) {
+    if (!m->debug_entry) return;
+    auto* e = static_cast<jit_code_entry*>(m->debug_entry);
+    lock();
+    if (e->prev) e->prev->next = e->next; else __jit_debug_descriptor.first_entry = e->next;
+    if (e->next) e->next->prev = e->prev;
+    __jit_debug_descriptor.relevant_entry = e;
+    __jit_debug_descriptor.action_flag = 2;   // JIT_UNREGISTER_FN
+    __jit_debug_register_code();
+    unlock();
+    m->host->free(m->debug_copy, m->debug_size, m->host->ctx);
+    m->host->free(e, sizeof(jit_code_entry), m->host->ctx);
+}
+
+void discard(okld_module* m) {
+    const okld_host* host = m->host;
+    auto give = [&](void* p, okld_size n) { if (p) host->free(p, n, host->ctx); };
+    give(m->own_phdr, static_cast<okld_size>(m->phentsize) * m->phnum);
+    give(m->defines, m->defines_room * sizeof(node));
+    give(m->uses, m->uses_room * sizeof(node_use));
+    give(m->scope, m->scope_room * sizeof(okld_module*));
+    give(m->bound, m->bound_room * sizeof(okld_module*));
+    give(m->name, m->name_size);
+    if (m->arena) host->release(m->arena, m->arena_size, host->ctx);
+    if (m->base) host->release(m->base, m->span, host->ctx);
+    give(m, sizeof *m);
+}
+
+}  // namespace okld
+
+namespace {
+
+// The file `okld debug-split' wrote for an image that keeps nothing for a debugger, where the
+// host finds it; it is the image's, by the build-id both hold.
+const void* debug_file_of(const okld_module* m, const unsigned char* bytes, okld_size n, okld_size& size) {
+    const okld_host* h = m->host;
+    const unsigned char *id = nullptr, *its = nullptr;
+    okld_u32 length = 0, other = 0;
+    if (!h->debug_file || !okld_is_split(bytes, n) || okld_build_id(bytes, n, &id, &length, nullptr) != 0) return nullptr;
+    const void* file = h->debug_file(m->name, id, length, &size, h->ctx);
+    if (!file) return nullptr;
+    if (okld_build_id(file, size, &its, &other, nullptr) == 0 && other == length && equal(its, id, length)) return file;
+    h->release_bytes(file, size, h->ctx);
     return nullptr;
 }
 
@@ -191,8 +244,12 @@ bool announce(okld_module* m, const unsigned char* bytes, okld_size n, okld_why*
     const okld_host* h = m->host;
     if (!h->debugger) return true;
     void* copy_ = nullptr;
-    okld_size size = 0;
-    if (!debugger_image(bytes, n, reinterpret_cast<elf::u64>(m->base), h, &copy_, &size, why)) return false;
+    okld_size size = 0, apart_size = 0;
+    const void* apart = debug_file_of(m, bytes, n, apart_size);
+    const bool described = debugger_image(apart ? apart : bytes, apart ? apart_size : n, reinterpret_cast<elf::u64>(m->base),
+                                          h, &copy_, &size, why);
+    if (apart) h->release_bytes(apart, apart_size, h->ctx);
+    if (!described) return h->debugger == 2;
     auto* entry = static_cast<jit_code_entry*>(h->alloc(sizeof(jit_code_entry), h->ctx));
     if (!entry) {
         h->free(copy_, size, h->ctx);
@@ -216,24 +273,79 @@ bool announce(okld_module* m, const unsigned char* bytes, okld_size n, okld_why*
     return true;
 }
 
-void withdraw(okld_module* m) {
-    if (!m->debug_entry) return;
-    auto* e = static_cast<jit_code_entry*>(m->debug_entry);
-    lock();
-    if (e->prev) e->prev->next = e->next; else __jit_debug_descriptor.first_entry = e->next;
-    if (e->next) e->next->prev = e->prev;
-    __jit_debug_descriptor.relevant_entry = e;
-    __jit_debug_descriptor.action_flag = 2;   // JIT_UNREGISTER_FN
-    __jit_debug_register_code();
-    unlock();
-    m->host->free(m->debug_copy, m->debug_size, m->host->ctx);
-    m->host->free(e, sizeof(jit_code_entry), m->host->ctx);
-}
-
 // Whether a relocation's symbol is one the module imports: named, and not
 // defined by it.
 bool imports(const okld_module* m, elf::u32 index) {
     return index != 0 && symbol_of(m, index).shndx == elf::shn_undef;
+}
+
+// THE PROGRAM'S OWN OF A NAME AN IMAGE DEFINES WEAKLY, or null. A weak definition
+// says that the program may have one of its own, as it does in a link: the
+// allocation functions of a run-time are defined so. The program's then serves
+// every image that refers to the name, the one that defines it included.
+void* programs_own(const okld_module* program, const okld_module* m, const char* name) {
+    if (!program || program == m) return nullptr;
+    bool weak = false;
+    void* p = lookup(program, name, 0, &weak);
+    return weak ? nullptr : p;
+}
+
+// WHERE A NAME AN IMAGE IMPORTS IS, or null. One that states a version is of the
+// image it was linked with and of no other: what it meant there is what it
+// means. Any other is the implementation's or the loader's (`resolve'), else of
+// an image this one needs, the nearest first, else of those offered to all: the
+// program with what it needs, and the images opened for it, of which `of' is told
+// the one that has it (`find_offered'). A name the image defines itself is never
+// looked for, but for a weak definition (above): no other image takes its place.
+void* import_address(const okld_module* m, const okld_module* program, elf::u32 index, const char* name,
+                     okld_module** of = nullptr) {
+    bool weak = false;
+    void* found = nullptr;
+    if (const node_use* u = node_of(m, index)) {
+        found = lookup(u->from, name, u->there, &weak);
+    } else {
+        const okld_host* host = m->host;
+        if (void* p = host->resolve ? host->resolve(name, host->ctx) : nullptr) return p;
+        for (okld_size k = 1; k < m->scope_count && !found; ++k) found = lookup(m->scope[k], name, 0, &weak);
+        if (!found) return find_offered(name, of);
+    }
+    if (weak) if (void* p = programs_own(program, m, name)) return p;
+    return found;
+}
+
+void unbound(const okld_module* m, elf::u32 index, const char* name, okld_why* why) {
+    if (!why) return;
+    sentence s(why->text, sizeof why->text);
+    s << "the image imports '" << name << "', which ";
+    if (const node_use* u = node_of(m, index)) s << u->from->name << " does not have";
+    else s << "neither the implementation nor an image it needs provides";
+}
+
+template <class T>
+T* obtained(const okld_host* host, okld_size count) {
+    return static_cast<T*>(host->alloc(count * sizeof(T), host->ctx));
+}
+
+bool within(okld_module* const* list, okld_size count, const okld_module* m) {
+    for (okld_size k = 0; k < count; ++k) if (list[k] == m) return true;
+    return false;
+}
+
+// `of', which the caller holds and `m' took a name from, is held for `m' from here
+// on: once, whatever else it takes.
+bool bind_to(okld_module* m, okld_module* of) {
+    if (within(m->bound, m->bound_count, of)) return okld_let_go(of) != 0;
+    if (m->bound_count == m->bound_room) {
+        const okld_size room = m->bound_room ? 2 * m->bound_room : 4;
+        auto** wide = obtained<okld_module*>(m->host, room);
+        if (!wide) { okld_release(of, m->host->call, nullptr); return false; }
+        copy(wide, m->bound, m->bound_count * sizeof *wide);
+        if (m->bound) m->host->free(m->bound, m->bound_room * sizeof *wide, m->host->ctx);
+        m->bound = wide;
+        m->bound_room = room;
+    }
+    m->bound[m->bound_count++] = of;
+    return true;
 }
 
 // EACH RELOCATION WRITES A WRITABLE SEGMENT, or the image is refused: a
@@ -245,7 +357,7 @@ bool imports(const okld_module* m, elf::u32 index) {
 // snapshot, whose bytes hold what the initialisers made of the rest).
 enum class applying { all, named, imports };
 
-int relocate(okld_module* m, const view& v, const okld_host* host, const writable& w, applying what, okld_why* why) {
+bool relocate(okld_module* m, const okld_module* program, const view& v, const writable& w, applying what, okld_why* why) {
     const bool placed = what != applying::all;
     const elf::u64 b = reinterpret_cast<elf::u64>(m->base);
     const elf::u16 machine = v.eh->machine;
@@ -255,14 +367,22 @@ int relocate(okld_module* m, const view& v, const okld_host* host, const writabl
         ok = true;
         if (index == 0) return 0;
         const auto s = symbol_of(m, index);
-        if (s.shndx != elf::shn_undef) return s.shndx == elf::shn_abs ? s.value : b + s.value;
         const char* name = s.name < m->strsz ? m->strtab + s.name : "";
-        if (void* p = host->resolve ? host->resolve(name, host->ctx) : nullptr) return reinterpret_cast<elf::u64>(p);
-        for (okld_size k = 0; k < m->needed_count; ++k)
-            if (void* p = lookup(m->needed[k], name)) return reinterpret_cast<elf::u64>(p);
+        if (s.shndx != elf::shn_undef) {
+            if (elf::st_bind(s.info) == elf::stb_weak)
+                if (void* p = programs_own(program, m, name)) return reinterpret_cast<elf::u64>(p);
+            return s.shndx == elf::shn_abs ? s.value : b + s.value;
+        }
+        okld_module* of = nullptr;
+        if (void* p = import_address(m, program, index, name, &of)) {
+            if (!of || bind_to(m, of)) return reinterpret_cast<elf::u64>(p);
+            ok = false;
+            say(why, "no memory for the loader's record");
+            return 0;
+        }
         if (elf::st_bind(s.info) == elf::stb_weak) return 0;
         ok = false;
-        say(why, "the image imports '", name, "', which neither the implementation nor an image it needs provides");
+        unbound(m, index, name, why);
         return 0;
     };
     auto apply = [&](elf::i64 tag, elf::i64 size_tag) -> bool {
@@ -317,7 +437,7 @@ int relocate(okld_module* m, const view& v, const okld_host* host, const writabl
         }
         return true;
     };
-    if (!apply(elf::dt_rela, elf::dt_relasz) || !apply(elf::dt_jmprel, elf::dt_pltrelsz)) return -1;
+    if (!apply(elf::dt_rela, elf::dt_relasz) || !apply(elf::dt_jmprel, elf::dt_pltrelsz)) return false;
     // DT_RELR: packed relative relocations, already in the bytes of an image
     // at its base.
     if (const elf::u64 at = v.dynamic(elf::dt_relr, ~0ull); !placed && at != ~0ull) {
@@ -345,25 +465,12 @@ int relocate(okld_module* m, const view& v, const okld_host* host, const writabl
         }
         if (!ok) {
             say(why, "a relocation writes outside the image's writable segments (SPEC 12.2)");
-            return -1;
+            return false;
         }
     }
-    return 0;
+    return true;
 }
 
-}  // namespace
-
-namespace {
-// A placed module's region, its own program headers and its record.
-void discard(okld_module* m) {
-    const okld_host* host = m->host;
-    if (m->own_phdr) host->free(m->own_phdr, static_cast<okld_size>(m->phentsize) * m->phnum, host->ctx);
-    host->release(m->base, m->span, host->ctx);
-    host->free(m, sizeof *m, host->ctx);
-}
-}  // namespace
-
-namespace {
 // WHERE AN IMAGE'S DATA COMES FROM WHEN IT IS AT A BASE: blocks of bytes that
 // are, at their addresses, what its writable segments hold --- the stored
 // segments of its placement (SPEC 12.4, type 3), in its own file, or a
@@ -535,16 +642,350 @@ bool placement_source(const view& v, const placement& p, const void* bytes, sour
         out.block[out.count++] = okld_prepared_block{ p.base + p.e[i].vaddr, p.e[i].offset, p.e[i].size };
     return true;
 }
-}  // namespace
 
-namespace {
-int load_image(const void* bytes, okld_size n, const char* name, const okld_host* host, const source* prepared,
-               okld_module** out, okld_why* why);
-}  // namespace
+// --- one load ----------------------------------------------------------------------
 
-namespace {
+// An image being loaded, until it is one of the process's: where a step fails
+// it is given up whole, with its hold on what it needs and on what it was bound to.
+struct attempt {
+    okld_module* m = nullptr;
+    attempt() = default;
+    attempt(const attempt&) = delete;
+    attempt& operator=(const attempt&) = delete;
+    ~attempt() {
+        if (!m) return;
+        for (okld_size k = m->bound_count; k > 0; --k) okld_release(m->bound[k - 1], m->host->call, nullptr);
+        for (okld_size k = m->needed_count; k > 0; --k) okld_release(m->scope[k], m->host->call, nullptr);
+        discard(m);
+    }
+};
+
+const char* last_part(const char* s) {
+    const char* p = s;
+    for (; *s; ++s) if (*s == '/' || *s == '\\') p = s + 1;
+    return p;
+}
+
+// The images being loaded, each for the one before it.
+struct loading { const char* name; const loading* before; const okld_module* image; };
+
+// The program: the process's, or what is being loaded where it has none yet and
+// what is loaded can be entered.
+const okld_module* program_of(const loading& self) {
+    if (const okld_module* p = okld_program()) return p;
+    const loading* l = &self;
+    while (l->before) l = l->before;
+    return l->image->entry ? l->image : nullptr;
+}
+
 int load_image(const void* bytes, okld_size n, const char* name, const okld_host* host, const source* prepared,
-               okld_module** out, okld_why* why) {
+               const loading* before, okld_module** out, okld_why* why);
+
+bool make_record(attempt& a, const view& v, const char* name, const okld_host* host, okld_why* why) {
+    auto* m = obtained<okld_module>(host, 1);
+    if (!m) { say(why, "no memory for the loader's record"); return false; }
+    fill(m, 0, sizeof *m);
+    a.m = m;
+    m->host = host;
+    m->references = 1;
+    if (!name) name = "";
+    m->name_size = length(name) + 1;
+    m->name = obtained<char>(host, m->name_size);
+    if (!m->name) { say(why, "no memory for the loader's record"); return false; }
+    copy(m->name, name, m->name_size);
+    // A program is not opened a second time, so one whose link gave it no
+    // identity is not read whole for one.
+    m->contains = build_id(v);
+    if (!m->contains.known() && v.eh->entry == 0) m->contains = content_of(v);
+    return true;
+}
+
+// An image another needs: one the process holds under that name, else the file
+// the host finds, which may be one it holds under another.
+okld_module* needed_image(const okld_host* host, const char* need, const loading& self, okld_why* why) {
+    if (okld_module* held = hold_named(need)) return held;
+    for (const loading* l = &self; l; l = l->before)
+        if (equal(last_part(l->name), last_part(need))) {
+            say(why, "'", need, "' needs itself, through what it needs: there is no order to start them in");
+            return nullptr;
+        }
+    okld_size size = 0;
+    const void* bytes = host->find_needed ? host->find_needed(need, &size, host->ctx) : nullptr;
+    if (!bytes) { say(why, "the image needs '", need, "', which is not found"); return nullptr; }
+    const char* found = host->needed_name ? host->needed_name(bytes, host->ctx) : nullptr;
+    okld_module* m = nullptr;
+    load_image(bytes, size, found ? found : need, host, nullptr, &self, &m, why);
+    if (host->release_bytes) host->release_bytes(bytes, size, host->ctx);
+    return m;
+}
+
+// The scope of an image whose needs are loaded: those, then what they need,
+// nearest first.
+bool widen_scope(okld_module* m, okld_why* why) {
+    okld_size room = m->scope_count;
+    for (okld_size k = 1; k <= m->needed_count; ++k) room += m->scope[k]->scope_count - 1;
+    if (room == m->scope_count) return true;
+    auto** wide = obtained<okld_module*>(m->host, room);
+    if (!wide) { say(why, "no memory for the loader's record"); return false; }
+    okld_size count = m->scope_count;
+    copy(wide, m->scope, count * sizeof *wide);
+    auto add = [&](const okld_module* of) {
+        for (okld_size k = 1; k <= of->needed_count; ++k)
+            if (!within(wide, count, of->scope[k])) wide[count++] = of->scope[k];
+    };
+    for (okld_size k = 1; k < count; ++k) add(wide[k]);
+    m->host->free(m->scope, m->scope_room * sizeof *wide, m->host->ctx);
+    m->scope = wide;
+    m->scope_room = room;
+    m->scope_count = count;
+    return true;
+}
+
+// WHAT THE IMAGE NEEDS, FIRST.
+bool load_needed(okld_module* m, const view& v, const source* prepared, const loading& self, okld_why* why) {
+    size entries = 0, count = 0;
+    const auto* dyn = v.dynamic_table(entries);
+    for (size k = 0; dyn && k < entries && dyn[k].tag != elf::dt_null; ++k) count += dyn[k].tag == elf::dt_needed;
+    m->scope = obtained<okld_module*>(m->host, count + 1);
+    if (!m->scope) { say(why, "no memory for the loader's record"); return false; }
+    m->scope_room = count + 1;
+    m->scope[m->scope_count++] = m;
+    for (size k = 0; dyn && k < entries && dyn[k].tag != elf::dt_null; ++k) {
+        if (dyn[k].tag != elf::dt_needed) continue;
+        const char* need = v.string(dyn[k].val);
+        if (!need) { say(why, "the name of an image it needs lies beyond the file"); return false; }
+        if (prepared && prepared->snapshot) {
+            say(why, "a snapshot of an image that needs '", need, "' is refused: that image would start without its own");
+            return false;
+        }
+        okld_module* needed = needed_image(m->host, need, self, why);
+        if (!needed) return false;
+        if (within(m->scope, m->scope_count, needed)) { okld_release(needed, nullptr, nullptr); continue; }
+        m->scope[m->scope_count++] = needed;
+        ++m->needed_count;
+    }
+    return widen_scope(m, why);
+}
+
+// What the steps of one load share.
+struct placing {
+    const view&      v;
+    const void*      bytes;
+    okld_size        n;
+    const okld_host* host;
+    okld_module*     m;
+    okld_why*        why;
+    okld_size        g = 0;            // the environment's granularity
+    placement        stated{};         // the base the image states, and the data it holds for it
+    source           own{};
+    const source*    src = nullptr;    // where its data comes from at a base; null: anywhere, and relocated
+    writable         w{};
+    bool             mapped[32] = {};  // the segments that are the file's own pages
+    // The read-only-after-relocation range, whose pages an image at its base
+    // need not write: those no symbol relocation writes are the file's.
+    elf::u64         relro_from = 0, relro_to = 0;
+};
+
+bool reserve_span(placing& p, const source* prepared) {
+    const view& v = p.v;
+    const okld_host* host = p.host;
+    okld_module* m = p.m;
+    auto refused = [&](const char* s) { say(p.why, s); return false; };
+    p.g = host->granularity(host->ctx);
+    // The span, reserved once: the image's parts lie at fixed distances.
+    for (unsigned k = 0; k < v.eh->phnum; ++k)
+        if (v.ph[k].type == elf::pt_load && v.ph[k].vaddr + v.ph[k].memsz > m->span) m->span = v.ph[k].vaddr + v.ph[k].memsz;
+    m->span = round_up(m->span, p.g);
+    // AT ITS BASE WHERE THE IMAGE STATES ONE AND THE HOST CAN PLACE IT THERE
+    // (SPEC 12.3, openkal 0.23): its writable segments are then the bytes it
+    // stores for that base, and no relative relocation is applied. A prepared
+    // copy (type 5, 0.4) brings a base of its own and the data for it, and is
+    // refused rather than placed elsewhere: the bytes are for that base alone.
+    // Otherwise anywhere, and every relocation is.
+    if (prepared) {
+        if (!host->reserve_at || prepared->base % p.g != 0) return refused("the prepared copy's base cannot be reserved here");
+        m->base = static_cast<unsigned char*>(host->reserve_at(reinterpret_cast<void*>(prepared->base), m->span, host->ctx));
+        if (!m->base) return refused("the prepared copy's base is not free");
+        p.src = prepared;
+    } else if (host->reserve_at && read_placement(v, p.stated) && p.stated.base % p.g == 0) {
+        m->base = static_cast<unsigned char*>(host->reserve_at(reinterpret_cast<void*>(p.stated.base), m->span, host->ctx));
+        if (m->base) { placement_source(v, p.stated, p.bytes, p.own); p.src = &p.own; }
+    }
+    if (!p.src) m->base = static_cast<unsigned char*>(host->reserve(m->span, host->ctx));
+    if (!m->base) return refused("the address space for the image could not be reserved");
+    // A SNAPSHOT'S ARENA, after the span: the memory its initialisers obtained,
+    // at the addresses they were given.
+    if (p.src && p.src->snapshot && p.src->arena_size != 0) {
+        m->arena = static_cast<unsigned char*>(host->reserve_at(reinterpret_cast<void*>(p.src->arena), p.src->arena_size, host->ctx));
+        if (!m->arena) return refused("the snapshot's arena is not free");
+        m->arena_size = p.src->arena_size;
+    }
+    return true;
+}
+
+// A segment nothing writes that shares no granule with another is mapped, and
+// what is mapped of it is `lo' to `hi' from `from' in the file.
+bool file_pages(const placing& p, unsigned k, elf::u64& lo, elf::u64& hi, elf::u64& from) {
+    const auto& s = p.v.ph[k];
+    if (!p.host->map || k >= 32 || s.filesz != s.memsz || s.filesz == 0
+        || s.vaddr % file_alignment != s.offset % file_alignment) return false;
+    lo = round_down(s.vaddr, file_alignment);
+    hi = round_up(s.vaddr + s.filesz, p.g);
+    from = s.offset - (s.vaddr - lo);
+    if (from + (hi - lo) > p.n) return false;
+    for (unsigned j = 0; j < p.v.eh->phnum; ++j) {
+        const auto& q = p.v.ph[j];
+        if (j == k || q.type != elf::pt_load) continue;
+        if (round_down(q.vaddr, p.g) < hi && lo < round_up(q.vaddr + q.memsz, p.g)) return false;
+    }
+    return true;
+}
+
+// Each segment is its file bytes and then zeros to its size in memory: the
+// region is zero when it is returned (openkal 0.23), so the zeros are not
+// written and a page of them is resident only once the program touches it.
+// What lies between segments is no segment's and is not written either.
+//
+// A SEGMENT NOTHING WRITES IS THE FILE'S OWN PAGES where the host can make
+// it so (0.3, openkal 0.21): instructions and read-only data are the file's
+// bytes unchanged, and a copy of them made each program that started write
+// and hold the whole of them --- 54 MB and 14 000 page faults before the
+// first instruction of a language server, where a program of the
+// environment pays for the pages it touches. Mapped from the alignment
+// below the segment to the granule above its end, which no other segment
+// shares; otherwise, and where the host declines, copied.
+bool place_segments(placing& p) {
+    const view& v = p.v;
+    okld_module* m = p.m;
+    auto refused = [&](const char* s) { say(p.why, s); return false; };
+    touched t;
+    if (p.host->prefetch) t.count = okld_touches(p.bytes, p.n, t.ranges, OKLD_TOUCH_MAX);
+    for (unsigned k = 0; k < v.eh->phnum; ++k) {
+        const auto& s = v.ph[k];
+        if (s.type == elf::pt_gnu_relro) { p.relro_from = s.vaddr; p.relro_to = s.vaddr + s.memsz; }
+        if (s.type != elf::pt_load) continue;
+        if (s.offset + s.filesz > p.n) return refused("a segment extends beyond the file");
+        if (s.filesz > s.memsz) return refused("a segment holds more of the file than its size in memory");
+        elf::u64 lo = 0, hi = 0, from = 0;
+        if (s.flags & elf::pf_w) {
+            if (p.w.count == 8) return refused("the image has more than eight writable segments");
+            p.w.from[p.w.count] = s.vaddr; p.w.to[p.w.count] = s.vaddr + s.memsz; ++p.w.count;
+            // AT A BASE THE DATA IS THE SOURCE'S (place_data), not the file's bytes.
+            if (p.src) continue;
+        } else if (file_pages(p, k, lo, hi, from)) {
+            if (map_segment(p.host, m->base, lo, hi, p.bytes, from, (s.flags & elf::pf_x) ? OKLD_MAP_EXECUTE : 0,
+                            p.host->prefetch ? &t : nullptr) != 0)
+                return refused("the environment refused to make a copied run of the image's instructions executable");
+            p.mapped[k] = true;
+            continue;
+        }
+        copy(m->base + s.vaddr, static_cast<const unsigned char*>(p.bytes) + s.offset, s.filesz);
+    }
+    return true;
+}
+
+// THE DATA OF AN IMAGE AT A BASE (0.4): each block of the source at its
+// address, the file's pages written privately where the host can make them
+// so (openkal 0.23, KAL_EXEC_MAP_WRITE) --- shared until the program writes
+// a page, as a program of the environment's data is --- and copied where it
+// cannot. A snapshot's blocks are the whole of the data and of the arena.
+bool place_data(placing& p) {
+    if (!p.src) return true;
+    const source& src = *p.src;
+    okld_module* m = p.m;
+    // The blocks a relocation naming a symbol writes, over the writable
+    // segments together: those are not a file's read-only pages.
+    named_blocks named;
+    elf::u64 lo = ~0ull, hi = 0;
+    for (elf::u32 k = 0; k < p.w.count; ++k) {
+        if (p.w.from[k] < lo) lo = p.w.from[k];
+        if (p.w.to[k] > hi) hi = p.w.to[k];
+    }
+    if (p.w.count) mark_named(p.v, lo, hi, named);
+    for (elf::u32 i = 0; i < src.count; ++i) {
+        const okld_prepared_block& b = src.block[i];
+        if (m->arena && b.address >= src.arena && b.address - src.arena < src.arena_size) {
+            if (b.size <= src.arena_size - (b.address - src.arena))
+                place_block(p.host, m->arena, src.arena, src.arena_size, src, b, 0, 0, named);
+            continue;
+        }
+        if (b.address < src.base || !p.w.holds(b.address - src.base, b.size)) {
+            say(p.why, "a block of the prepared data lies outside the image's writable segments");
+            return false;
+        }
+        place_block(p.host, m->base, src.base, m->span, src, b, p.relro_from, p.relro_to, named);
+    }
+    return true;
+}
+
+bool record_headers(placing& p) {
+    const view& v = p.v;
+    okld_module* m = p.m;
+    m->entry = v.eh->entry;
+    m->phnum = v.eh->phnum;
+    m->phentsize = v.eh->phentsize;
+    const elf::u64 phbytes = static_cast<elf::u64>(m->phentsize) * m->phnum;
+    for (unsigned k = 0; k < v.eh->phnum; ++k)
+        if (v.ph[k].type == elf::pt_load && v.eh->phoff >= v.ph[k].offset && v.eh->phoff + phbytes <= v.ph[k].offset + v.ph[k].filesz)
+            m->phdr = m->base + v.ph[k].vaddr + (v.eh->phoff - v.ph[k].offset);
+    if (m->phdr) return true;
+    // THE LOADER KEEPS NO POINTER INTO THE CALLER'S BYTES, which the caller may
+    // release once the image is loaded: program headers no segment holds are
+    // copied into the record, as the image states them.
+    m->own_phdr = obtained<unsigned char>(p.host, phbytes);
+    if (!m->own_phdr) { say(p.why, "no memory for the image's program headers"); return false; }
+    copy(m->own_phdr, v.data + v.eh->phoff, phbytes);
+    m->phdr = m->own_phdr;
+    return true;
+}
+
+void record_tables(okld_module* m, const view& v) {
+    m->wide = v.wide;
+    m->machine = v.eh->machine;
+    m->symtab = m->base + v.dynamic(elf::dt_symtab);
+    m->strtab = reinterpret_cast<const char*>(m->base + v.dynamic(elf::dt_strtab));
+    m->strsz = v.dynamic(elf::dt_strsz);
+    if (const elf::u64 s = v.dynamic(elf::dt_soname, ~0ull); s != ~0ull && v.string(s)) m->soname = m->strtab + s;
+    if (const elf::u64 h = v.dynamic(elf::dt_hash, ~0ull); h != ~0ull) m->hash = reinterpret_cast<const elf::u32*>(m->base + h);
+    if (const elf::u64 h = v.dynamic(elf::dt_gnu_hash, ~0ull); h != ~0ull) m->gnu_hash = reinterpret_cast<const elf::u32*>(m->base + h);
+    m->init = v.dynamic(elf::dt_init); m->fini = v.dynamic(elf::dt_fini);
+    m->init_array = v.dynamic(elf::dt_init_array); m->init_arraysz = v.dynamic(elf::dt_init_arraysz);
+    m->fini_array = v.dynamic(elf::dt_fini_array); m->fini_arraysz = v.dynamic(elf::dt_fini_arraysz);
+    m->rela = v.dynamic(elf::dt_rela, ~0ull); m->relasz = v.dynamic(elf::dt_relasz);
+    m->jmprel = v.dynamic(elf::dt_jmprel, ~0ull); m->pltrelsz = v.dynamic(elf::dt_pltrelsz);
+}
+
+// READ-ONLY AFTER RELOCATION (openkal 0.23): the addresses of functions and
+// data relocation wrote, made read-only now, as a program of the
+// environment's are by its loader --- for good where the image is never
+// unloaded. The whole pages of the range: its first and last may share a
+// page with data that is written.
+void seal_relro(const placing& p) {
+    if (!p.host->seal || p.relro_to <= p.relro_from) return;
+    const elf::u64 lo = round_up(p.relro_from, p.g), hi = round_down(p.relro_to, p.g);
+    if (hi > lo) p.host->seal(p.m->base, lo, hi - lo, p.host->permanent, p.host->ctx);
+}
+
+// Publish what executes and was copied; the rest stays writable. A segment
+// that is the file's pages is executable already, and its bytes reached
+// memory through the environment rather than through this loader's data
+// path, so its instructions need no maintenance here either.
+bool publish_code(const placing& p) {
+    for (unsigned k = 0; k < p.v.eh->phnum; ++k) {
+        const auto& s = p.v.ph[k];
+        if (s.type != elf::pt_load || !(s.flags & elf::pf_x) || (k < 32 && p.mapped[k])) continue;
+        const elf::u64 from = round_down(s.vaddr, p.g), to = round_up(s.vaddr + s.memsz, p.g);
+        if (p.host->publish(p.m->base, from, to - from, p.host->ctx) != 0) {
+            say(p.why, "the environment refused to make the image's instructions executable");
+            return false;
+        }
+        sync_instructions(p.m->base + s.vaddr, p.m->base + s.vaddr + s.memsz);
+    }
+    return true;
+}
+
+int load_image(const void* bytes, okld_size n, const char* name, const okld_host* host, const source* prepared,
+               const loading* before, okld_module** out, okld_why* why) {
     view v;
     if (!open(bytes, n, v, why ? why->text : nullptr, why ? sizeof why->text : 0)) return -1;
     if (char reason[256]; okld_check(bytes, n, nullptr, [](const char*, void*) { return 1; },
@@ -553,251 +994,40 @@ int load_image(const void* bytes, okld_size n, const char* name, const okld_host
         say(why, "the image does not follow the format: ", reason);
         return -1;
     }
-    lock();
-    if (okld_module* existing = name ? find_loaded(name) : nullptr) { ++existing->references; unlock(); *out = existing; return 0; }
-    unlock();
-
-    auto* m = static_cast<okld_module*>(host->alloc(sizeof(okld_module), host->ctx));
-    if (!m) { say(why, "no memory for the loader's record"); return -1; }
-    fill(m, 0, sizeof *m);
-    m->host = host;
-    m->references = 1;
-    if (name) copy(m->name, name, length(name) < 255 ? length(name) : 255);
-
-    // What the image needs, first: each is loaded by name through the host.
-    size dn = 0;
-    const auto* dyn = v.dynamic_table(dn);
-    for (size k = 0; dyn && k < dn && dyn[k].tag != elf::dt_null; ++k) {
-        if (dyn[k].tag != elf::dt_needed) continue;
-        const char* need = v.string(dyn[k].val);
-        if (!need) continue;
-        if (prepared && prepared->snapshot) {
-            say(why, "a snapshot of an image that needs '", need, "' is refused: that image would start without its own");
-            host->free(m, sizeof *m, host->ctx);
-            return -1;
-        }
-        if (m->needed_count == 16) { say(why, "the image needs more than sixteen images"); host->free(m, sizeof *m, host->ctx); return -1; }
-        okld_size nsize = 0;
-        const void* nbytes = host->find_needed ? host->find_needed(need, &nsize, host->ctx) : nullptr;
-        if (!nbytes) { say(why, "the image needs '", need, "', which is not found"); host->free(m, sizeof *m, host->ctx); return -1; }
-        okld_module* nm = nullptr;
-        const int rc = load_image(nbytes, nsize, need, host, nullptr, &nm, why);
-        if (host->release_bytes) host->release_bytes(nbytes, nsize, host->ctx);
-        if (rc != 0) { host->free(m, sizeof *m, host->ctx); return rc; }
-        m->needed[m->needed_count++] = nm;
-    }
-
-    // The span, reserved once: the image's parts lie at fixed distances.
-    const okld_size g = host->granularity(host->ctx);
-    for (unsigned k = 0; k < v.eh->phnum; ++k)
-        if (v.ph[k].type == elf::pt_load && v.ph[k].vaddr + v.ph[k].memsz > m->span) m->span = v.ph[k].vaddr + v.ph[k].memsz;
-    m->span = round_up(m->span, g);
-    // AT ITS BASE WHERE THE IMAGE STATES ONE AND THE HOST CAN PLACE IT THERE
-    // (SPEC 12.3, openkal 0.23): its writable segments are then the bytes it
-    // stores for that base, and no relative relocation is applied. A prepared
-    // copy (type 5, 0.4) brings a base of its own and the data for it, and is
-    // refused rather than placed elsewhere: the bytes are for that base alone.
-    // Otherwise anywhere, and every relocation is.
-    placement placed_at;
-    source own;
-    const source* src = nullptr;
-    if (prepared) {
-        if (!host->reserve_at || prepared->base % g != 0) {
-            say(why, "the prepared copy's base cannot be reserved here");
-            host->free(m, sizeof *m, host->ctx);
-            return -1;
-        }
-        m->base = static_cast<unsigned char*>(host->reserve_at(reinterpret_cast<void*>(prepared->base), m->span, host->ctx));
-        if (!m->base) { say(why, "the prepared copy's base is not free"); host->free(m, sizeof *m, host->ctx); return -1; }
-        src = prepared;
-    } else if (host->reserve_at && read_placement(v, placed_at) && placed_at.base % g == 0) {
-        m->base = static_cast<unsigned char*>(host->reserve_at(reinterpret_cast<void*>(placed_at.base), m->span, host->ctx));
-        if (m->base) { placement_source(v, placed_at, bytes, own); src = &own; }
-    }
-    const bool placed = src != nullptr;
-    if (!placed) m->base = static_cast<unsigned char*>(host->reserve(m->span, host->ctx));
-    if (!m->base) { say(why, "the address space for the image could not be reserved"); host->free(m, sizeof *m, host->ctx); return -1; }
-    // A SNAPSHOT'S ARENA, after the span: the memory its initialisers obtained,
-    // at the addresses they were given.
-    unsigned char* arena = nullptr;
-    if (placed && src->snapshot && src->arena_size != 0) {
-        arena = static_cast<unsigned char*>(host->reserve_at(reinterpret_cast<void*>(src->arena), src->arena_size, host->ctx));
-        if (!arena) {
-            say(why, "the snapshot's arena is not free");
-            host->release(m->base, m->span, host->ctx);
-            host->free(m, sizeof *m, host->ctx);
-            return -1;
-        }
-    }
-    touched t;
-    if (host->prefetch) t.count = okld_touches(bytes, n, t.ranges, OKLD_TOUCH_MAX);
-    // Each segment is its file bytes and then zeros to its size in memory: the
-    // region is zero when it is returned (openkal 0.23), so the zeros are not
-    // written and a page of them is resident only once the program touches it.
-    // What lies between segments is no segment's and is not written either.
-    //
-    // A SEGMENT NOTHING WRITES IS THE FILE'S OWN PAGES where the host can make
-    // it so (0.3, openkal 0.21): instructions and read-only data are the file's
-    // bytes unchanged, and a copy of them made each program that started write
-    // and hold the whole of them --- 54 MB and 14 000 page faults before the
-    // first instruction of a language server, where a program of the
-    // environment pays for the pages it touches. Mapped from the alignment
-    // below the segment to the granule above its end, which no other segment
-    // shares; otherwise, and where the host declines, copied.
-    bool mapped[32] = {};
-    writable w;
-    // The read-only-after-relocation range, whose pages an image at its base
-    // need not write: those no symbol relocation writes are the file's.
-    elf::u64 relro_from = 0, relro_to = 0;
-    for (unsigned k = 0; k < v.eh->phnum; ++k)
-        if (v.ph[k].type == elf::pt_gnu_relro) { relro_from = v.ph[k].vaddr; relro_to = v.ph[k].vaddr + v.ph[k].memsz; }
-    for (unsigned k = 0; k < v.eh->phnum; ++k) {
-        const auto& p = v.ph[k];
-        if (p.type != elf::pt_load) continue;
-        if (p.offset + p.filesz > n) { say(why, "a segment extends beyond the file"); host->release(m->base, m->span, host->ctx); host->free(m, sizeof *m, host->ctx); return -1; }
-        if (p.filesz > p.memsz) { say(why, "a segment holds more of the file than its size in memory"); host->release(m->base, m->span, host->ctx); host->free(m, sizeof *m, host->ctx); return -1; }
-        if (p.flags & elf::pf_w) {
-            if (w.count == 8) { say(why, "the image has more than eight writable segments"); host->release(m->base, m->span, host->ctx); host->free(m, sizeof *m, host->ctx); return -1; }
-            w.from[w.count] = p.vaddr; w.to[w.count] = p.vaddr + p.memsz; ++w.count;
-            // AT A BASE THE DATA IS THE SOURCE'S (below), not the file's bytes.
-            if (placed) continue;
-        } else if (host->map && k < 32 && p.filesz == p.memsz && p.filesz != 0
-                   && p.vaddr % file_alignment == p.offset % file_alignment) {
-            const elf::u64 lo = round_down(p.vaddr, file_alignment), hi = round_up(p.vaddr + p.filesz, g);
-            const elf::u64 from = p.offset - (p.vaddr - lo);
-            bool alone = from + (hi - lo) <= n;
-            for (unsigned j = 0; alone && j < v.eh->phnum; ++j) {
-                const auto& q = v.ph[j];
-                if (j == k || q.type != elf::pt_load) continue;
-                const elf::u64 qlo = round_down(q.vaddr, g), qhi = round_up(q.vaddr + q.memsz, g);
-                if (qlo < hi && lo < qhi) alone = false;
-            }
-            if (alone) {
-                if (map_segment(host, m->base, lo, hi, bytes, from, (p.flags & elf::pf_x) ? OKLD_MAP_EXECUTE : 0,
-                                host->prefetch ? &t : nullptr) != 0) {
-                    say(why, "the environment refused to make a copied run of the image's instructions executable");
-                    host->release(m->base, m->span, host->ctx);
-                    host->free(m, sizeof *m, host->ctx);
-                    return -1;
-                }
-                mapped[k] = true;
-                continue;
-            }
-        }
-        copy(m->base + p.vaddr, static_cast<const unsigned char*>(bytes) + p.offset, p.filesz);
-    }
-    // THE DATA OF AN IMAGE AT A BASE (0.4): each block of the source at its
-    // address, the file's pages written privately where the host can make them
-    // so (openkal 0.23, KAL_EXEC_MAP_WRITE) --- shared until the program writes
-    // a page, as a program of the environment's data is --- and copied where it
-    // cannot. A snapshot's blocks are the whole of the data and of the arena.
-    if (placed) {
-        // The blocks a relocation naming a symbol writes, over the writable
-        // segments together: those are not a file's read-only pages.
-        named_blocks named;
-        elf::u64 wlo = ~0ull, whi = 0;
-        for (elf::u32 k = 0; k < w.count; ++k) {
-            if (w.from[k] < wlo) wlo = w.from[k];
-            if (w.to[k] > whi) whi = w.to[k];
-        }
-        if (w.count) mark_named(v, wlo, whi, named);
-        for (elf::u32 i = 0; i < src->count; ++i) {
-            const okld_prepared_block& b = src->block[i];
-            const bool in_arena = arena && b.address >= src->arena && b.address - src->arena < src->arena_size;
-            if (in_arena) {
-                if (b.size > src->arena_size - (b.address - src->arena)) continue;
-                place_block(host, arena, src->arena, src->arena_size, *src, b, 0, 0, named);
-            } else {
-                const elf::u64 at = b.address - src->base;
-                if (b.address < src->base || !w.holds(at, b.size)) {
-                    say(why, "a block of the prepared data lies outside the image's writable segments");
-                    if (arena) host->release(arena, src->arena_size, host->ctx);
-                    host->release(m->base, m->span, host->ctx);
-                    host->free(m, sizeof *m, host->ctx);
-                    return -1;
-                }
-                place_block(host, m->base, src->base, m->span, *src, b, relro_from, relro_to, named);
-            }
-        }
-    }
-    m->entry = v.eh->entry;
-    m->phnum = v.eh->phnum;
-    m->phentsize = v.eh->phentsize;
-    const elf::u64 phbytes = static_cast<elf::u64>(m->phentsize) * m->phnum;
-    for (unsigned k = 0; k < v.eh->phnum; ++k)
-        if (v.ph[k].type == elf::pt_load && v.eh->phoff >= v.ph[k].offset && v.eh->phoff + phbytes <= v.ph[k].offset + v.ph[k].filesz)
-            m->phdr = m->base + v.ph[k].vaddr + (v.eh->phoff - v.ph[k].offset);
-    // THE LOADER KEEPS NO POINTER INTO THE CALLER'S BYTES, which the caller may
-    // release once the image is loaded: program headers no segment holds are
-    // copied into the record, as the image states them.
-    if (!m->phdr) {
-        m->own_phdr = static_cast<unsigned char*>(host->alloc(phbytes, host->ctx));
-        if (!m->own_phdr) { say(why, "no memory for the image's program headers"); host->release(m->base, m->span, host->ctx); host->free(m, sizeof *m, host->ctx); return -1; }
-        copy(m->own_phdr, v.data + v.eh->phoff, phbytes);
-        m->phdr = m->own_phdr;
-    }
-
-    m->wide = v.wide;
-    m->symtab = m->base + v.dynamic(elf::dt_symtab);
-    m->strtab = reinterpret_cast<const char*>(m->base + v.dynamic(elf::dt_strtab));
-    m->strsz = v.dynamic(elf::dt_strsz);
-    if (const elf::u64 h = v.dynamic(elf::dt_hash, ~0ull); h != ~0ull) m->hash = reinterpret_cast<const elf::u32*>(m->base + h);
-    if (const elf::u64 h = v.dynamic(elf::dt_gnu_hash, ~0ull); h != ~0ull) m->gnu_hash = reinterpret_cast<const elf::u32*>(m->base + h);
-    m->init = v.dynamic(elf::dt_init); m->fini = v.dynamic(elf::dt_fini);
-    m->init_array = v.dynamic(elf::dt_init_array); m->init_arraysz = v.dynamic(elf::dt_init_arraysz);
-    m->fini_array = v.dynamic(elf::dt_fini_array); m->fini_arraysz = v.dynamic(elf::dt_fini_arraysz);
-    m->rela = v.dynamic(elf::dt_rela, ~0ull); m->relasz = v.dynamic(elf::dt_relasz);
-    m->jmprel = v.dynamic(elf::dt_jmprel, ~0ull); m->pltrelsz = v.dynamic(elf::dt_pltrelsz);
-    m->machine = v.eh->machine;
-
-    const applying what = !placed ? applying::all : src->snapshot ? applying::imports : applying::named;
-    if (relocate(m, v, host, w, what, why) != 0) { discard(m); return -1; }
-
-    // READ-ONLY AFTER RELOCATION (openkal 0.23): the addresses of functions and
-    // data relocation wrote, made read-only now, as a program of the
-    // environment's are by its loader --- for good where the image is never
-    // unloaded. The whole pages of the range: its first and last may share a
-    // page with data that is written.
-    if (host->seal && relro_to > relro_from) {
-        const elf::u64 lo = round_up(relro_from, g), hi = round_down(relro_to, g);
-        if (hi > lo) host->seal(m->base, lo, hi - lo, host->permanent, host->ctx);
-    }
+    attempt a;
+    if (!make_record(a, v, name, host, why)) return -1;
+    okld_module* m = a.m;
+    // THE SAME FILE IS THE SAME IMAGE, held once more; another of the same name
+    // is another image beside it.
+    if (okld_module* held = hold_content(m->contains)) { *out = held; return 0; }
+    const char* soname = v.string(v.dynamic(elf::dt_soname, ~0ull));
+    const loading self{ soname ? soname : m->name, before, m };
+    placing p{ .v = v, .bytes = bytes, .n = n, .host = host, .m = m, .why = why };
+    // PLACED BEFORE WHAT IT NEEDS IS LOADED: as that is bound, a program is asked
+    // for the names it has its own of.
+    if (!reserve_span(p, prepared) || !place_segments(p) || !place_data(p) || !record_headers(p)) return -1;
+    record_tables(m, v);
+    if (!load_needed(m, v, prepared, self, why)) return -1;
+    // The versions of what it needs are compared before a name is bound.
+    if (!read_nodes(v, m, why)) return -1;
+    const applying what = !p.src ? applying::all : p.src->snapshot ? applying::imports : applying::named;
+    if (!relocate(m, program_of(self), v, p.w, what, why)) return -1;
+    seal_relro(p);
     // A SNAPSHOT'S INITIALISERS HAVE RUN: what they made is its data.
-    if (placed && src->snapshot) m->initialised = true;
-
-    // Publish what executes and was copied; the rest stays writable. A segment
-    // that is the file's pages is executable already, and its bytes reached
-    // memory through the environment rather than through this loader's data
-    // path, so its instructions need no maintenance here either.
-    for (unsigned k = 0; k < v.eh->phnum; ++k) {
-        const auto& p = v.ph[k];
-        if (p.type != elf::pt_load || !(p.flags & elf::pf_x) || (k < 32 && mapped[k])) continue;
-        const elf::u64 from = round_down(p.vaddr, g), to = round_up(p.vaddr + p.memsz, g);
-        if (host->publish(m->base, from, to - from, host->ctx) != 0) {
-            say(why, "the environment refused to make the image's instructions executable");
-            discard(m);
-            return -1;
-        }
-        sync_instructions(m->base + p.vaddr, m->base + p.vaddr + p.memsz);
-    }
-
-    if (!announce(m, static_cast<const unsigned char*>(bytes), n, why)) {
-        for (okld_size k = m->needed_count; k > 0; --k) okld_unload(m->needed[k - 1]);
-        discard(m);
-        return -1;
-    }
-    lock();
-    m->next = g_modules;
-    g_modules = m;
-    unlock();
+    if (p.src && p.src->snapshot) m->initialised = true;
+    if (!publish_code(p) || !announce(m, static_cast<const unsigned char*>(bytes), n, why)) return -1;
+    enter_table(m);
+    a.m = nullptr;
     *out = m;
+    if (host->came) host->came(m, bytes, n, host->ctx);
     return 0;
 }
+
 }  // namespace
 
 extern "C" int okld_load(const void* bytes, okld_size n, const char* name, const okld_host* host,
                          okld_module** out, okld_why* why) {
-    return load_image(bytes, n, name, host, nullptr, out, why);
+    return load_image(bytes, n, name, host, nullptr, nullptr, out, why);
 }
 
 extern "C" int okld_load_prepared(const void* bytes, okld_size n, const char* name, const okld_host* host,
@@ -821,33 +1051,11 @@ extern "C" int okld_load_prepared(const void* bytes, okld_size n, const char* na
             say(why, "a block of the prepared copy lies beyond its file");
             return -1;
         }
-    return load_image(bytes, n, name, host, &src, out, why);
+    return load_image(bytes, n, name, host, &src, nullptr, out, why);
 }
-
-namespace {
-void run_init(okld_module* m, void (*call)(void*, void*), void* ctx) {
-    if (m->initialised) return;
-    m->initialised = true;
-    for (okld_size k = 0; k < m->needed_count; ++k) run_init(m->needed[k], call, ctx);
-    if (m->init) call(m->base + m->init, ctx);
-    const auto* arr = reinterpret_cast<void* const*>(m->base + m->init_array);
-    for (elf::u64 k = 0; m->init_array && k < m->init_arraysz / sizeof(void*); ++k)
-        if (arr[k] && arr[k] != reinterpret_cast<void*>(~0ull)) call(arr[k], ctx);
-}
-void run_fini(okld_module* m, void (*call)(void*, void*), void* ctx) {
-    if (m->finalised || !m->initialised) return;
-    m->finalised = true;
-    const auto* arr = reinterpret_cast<void* const*>(m->base + m->fini_array);
-    for (elf::u64 k = m->fini_array ? m->fini_arraysz / sizeof(void*) : 0; k > 0; --k)
-        if (arr[k - 1] && arr[k - 1] != reinterpret_cast<void*>(~0ull)) call(arr[k - 1], ctx);
-    if (m->fini) call(m->base + m->fini, ctx);
-    for (okld_size k = m->needed_count; k > 0; --k) run_fini(m->needed[k - 1], call, ctx);
-}
-}  // namespace
 
 extern "C" int okld_bound_imports(okld_module* m, int (*each)(void*, okld_u64, const char*, void*), void* ctx) {
     if (!m || !each) return 0;
-    const okld_host* host = m->host;
     const elf::u64 tables[2][2] = { { m->rela, m->relasz }, { m->jmprel, m->pltrelsz } };
     for (const auto& t : tables) {
         if (t[0] == ~0ull) continue;
@@ -859,10 +1067,7 @@ extern "C" int okld_bound_imports(okld_module* m, int (*each)(void*, okld_u64, c
             if (!imports(m, index)) continue;
             const auto sym = symbol_of(m, index);
             const char* name = sym.name < m->strsz ? m->strtab + sym.name : "";
-            elf::u64 value = 0;
-            if (void* p = host->resolve ? host->resolve(name, host->ctx) : nullptr) value = reinterpret_cast<elf::u64>(p);
-            for (okld_size n = 0; value == 0 && n < m->needed_count; ++n)
-                if (void* p = lookup(m->needed[n], name)) value = reinterpret_cast<elf::u64>(p);
+            auto value = reinterpret_cast<elf::u64>(import_address(m, okld_program(), index, name));
             // The addend counts where the relocation adds it: every type but
             // GLOB_DAT and JUMP_SLOT of x86-64 and of i386.
             const elf::u32 type = elf::r_type(r.info);
@@ -876,40 +1081,14 @@ extern "C" int okld_bound_imports(okld_module* m, int (*each)(void*, okld_u64, c
     return 0;
 }
 
-extern "C" void okld_initialise(okld_module* m, void (*call)(void*, void*), void* ctx) { run_init(m, call, ctx); }
-extern "C" void okld_finalise(okld_module* m, void (*call)(void*, void*), void* ctx) { run_fini(m, call, ctx); }
 extern "C" void* okld_symbol(okld_module* m, const char* name) { return lookup(m, name); }
+extern "C" void* okld_find(okld_module* m, const char* name) {
+    if (!m) return find_offered(name);
+    for (okld_size k = 0; k < m->scope_count; ++k)
+        if (void* p = lookup(m->scope[k], name)) return p;
+    return nullptr;
+}
+extern "C" okld_module* okld_needed(okld_module* m, okld_size index) { return index < m->needed_count ? m->scope[index + 1] : nullptr; }
 extern "C" void* okld_entry(okld_module* m) { return m->entry ? m->base + m->entry : nullptr; }
 extern "C" void* okld_base(okld_module* m) { return m->base; }
 extern "C" const char* okld_name(okld_module* m) { return m->name; }
-
-extern "C" void okld_unload(okld_module* m) {
-    if (!m) return;
-    lock();
-    if (--m->references > 0) { unlock(); return; }
-    for (okld_module** p = &g_modules; *p; p = &(*p)->next) if (*p == m) { *p = m->next; break; }
-    unlock();
-    withdraw(m);
-    for (okld_size k = 0; k < m->needed_count; ++k) okld_unload(m->needed[k]);
-    discard(m);
-}
-
-extern "C" int okld_iterate(int (*each)(void*, const void*, okld_u32, const char*, void*), void* ctx) {
-    lock();
-    okld_module* list[64];
-    int count = 0;
-    for (okld_module* m = g_modules; m && count < 64; m = m->next) list[count++] = m;
-    unlock();
-    for (int i = 0; i < count; ++i)
-        if (const int r = each(list[i]->base, list[i]->phdr, list[i]->phnum, list[i]->name, ctx)) return r;
-    return 0;
-}
-
-extern "C" okld_module* okld_containing(const void* address) {
-    const auto* a = static_cast<const unsigned char*>(address);
-    lock();
-    okld_module* found = nullptr;
-    for (okld_module* m = g_modules; m; m = m->next) if (a >= m->base && a < m->base + m->span) { found = m; break; }
-    unlock();
-    return found;
-}

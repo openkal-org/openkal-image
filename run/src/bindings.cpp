@@ -2,6 +2,7 @@
 // each presented in the image's convention (SPEC 12.3). Generated from the
 // specification's surface (surface.inc), so that no name can be missed.
 #include <openkal.h>
+#include <oki.h>
 #include <okrun.h>
 #include "later.inc"
 #include "image_abi.h"
@@ -12,14 +13,6 @@
 namespace okrun {
 
 namespace {
-
-// An implementation's function, entered in the image's convention. Where the
-// two conventions are one (every host but x86-64 Windows) this is a tail call.
-template <auto F> struct present;
-template <class R, class... A, R (*F)(A...)>
-struct present<F> {
-    OKRUN_IMAGE_ABI static R call(A... a) { return F(a...); }
-};
 
 // AN OPERATION A PATCH ADDED (build.mcpp's `later', 0.7.7): declared weak, it
 // is the implementation's where the implementation defines it, and refused as
@@ -82,37 +75,51 @@ struct waited<F, I, Counted> {
 // A function the image passes to be entered as a new context: it is the
 // image's, so it is entered in the image's convention through a box.
 using image_entry = void (OKRUN_IMAGE_ABI*)(void*);
-struct box { image_entry fn; void* arg; };
+struct box { image_entry fn; void* arg; oki_image* of; };
 
 // The context is the image's from its start, in the convention's
 // floating-point state (SPEC 12.2), and has a line of its own until it ends
 // (0.7): returning from its entry is the only way a context ends.
+//
+// IT HOLDS THE IMAGE ITS ENTRY IS OF UNTIL IT HAS RETURNED FROM IT (0.10). The
+// image cannot see to that itself: whatever it does last, it does in code that
+// leaves with it. Where nothing else holds it, it ends with the next image that is
+// opened or closed, and not here: a run-time waits there for the contexts it started,
+// and no context waits for itself.
+//
+// Before that, the run-time of another image the context called is told that it ends
+// (oki.h, `oki_at_end'): it keeps what it made for the context until then.
 void enter_image(void* p) {
     const box b = *static_cast<box*>(p);
     kal_free(p, sizeof(box), alignof(box));
     task_line* line = task_begin();
     okrun_fp_enter();
     b.fn(b.arg);
+    task_ends(b.of);
     task_end(line);
+    let_go_here(b.of);
 }
 
 #if OKRUN_HAS_TASK
-OKRUN_IMAGE_ABI int callback_kal_task_start(image_entry fn, void* arg, struct kal_task* out) {
+template <class Start>
+int start_task(image_entry fn, void* arg, Start&& start) {
     auto* b = static_cast<box*>(kal_alloc(sizeof(box), alignof(box)));
     if (!b) return kal_err_no_memory;
-    b->fn = fn; b->arg = arg;
-    const int rc = kal_task_start(&enter_image, b, out);
-    if (rc != kal_ok) kal_free(b, sizeof(box), alignof(box));
+    *b = { fn, arg, oki_containing(reinterpret_cast<const void*>(fn)) };
+    oki_hold(b->of);
+    const int rc = start(&enter_image, b);
+    if (rc == kal_ok) return rc;
+    oki_close(b->of);
+    kal_free(b, sizeof(box), alignof(box));
     return rc;
 }
 
+OKRUN_IMAGE_ABI int callback_kal_task_start(image_entry fn, void* arg, struct kal_task* out) {
+    return start_task(fn, arg, [&](void (*entry)(void*), void* b) { return kal_task_start(entry, b, out); });
+}
+
 OKRUN_IMAGE_ABI int callback_kal_task_start_sized(image_entry fn, void* arg, kal_uintptr size, struct kal_task* out) {
-    auto* b = static_cast<box*>(kal_alloc(sizeof(box), alignof(box)));
-    if (!b) return kal_err_no_memory;
-    b->fn = fn; b->arg = arg;
-    const int rc = kal_task_start_sized(&enter_image, b, size, out);
-    if (rc != kal_ok) kal_free(b, sizeof(box), alignof(box));
-    return rc;
+    return start_task(fn, arg, [&](void (*entry)(void*), void* b) { return kal_task_start_sized(entry, b, size, out); });
 }
 #endif  // OKRUN_HAS_TASK
 
@@ -237,18 +244,18 @@ OKRUN_IMAGE_ABI int own_kal_prof_touch_end(void) {
     return impl_prof_touch_end();
 }
 
-#define OKRUN_BIND(n, i)     { #n, reinterpret_cast<void*>(&present<&::n>::call) },
+#define OKRUN_BIND(n, i)     { #n, reinterpret_cast<void*>(&in_convention<&::n>::call) },
 #define OKRUN_OWN(n, i)      { #n, reinterpret_cast<void*>(&own_##n) },
 #define OKRUN_CALLBACK(n, i) { #n, reinterpret_cast<void*>(&callback_##n) },
 #define OKRUN_WAIT(n, i)     { #n, reinterpret_cast<void*>(&waited<&::n, i, false>::call) },
-#define OKRUN_LATER(n, i)    { #n, reinterpret_cast<void*>(&present<&later<&::n>::call>::call) },
-#define OKRUN_LATER_LENGTH(n, i) { #n, reinterpret_cast<void*>(&present<&later_length<&::n>::call>::call) },
+#define OKRUN_LATER(n, i)    { #n, reinterpret_cast<void*>(&in_convention<&later<&::n>::call>::call) },
+#define OKRUN_LATER_LENGTH(n, i) { #n, reinterpret_cast<void*>(&in_convention<&later_length<&::n>::call>::call) },
 // A name of an interface the implementation does not provide: listed, so that
 // every name keeps its position, and bound to nothing.
 #define OKRUN_ABSENT(n, i)   { #n, nullptr },
 // A replaced name, bound to its adapter (superseded.h), presented and, where
 // the call waits, recorded as any other.
-#define OKRUN_ADAPT(n, i)      { #n, reinterpret_cast<void*>(&present<&superseded::n>::call) },
+#define OKRUN_ADAPT(n, i)      { #n, reinterpret_cast<void*>(&in_convention<&superseded::n>::call) },
 #define OKRUN_ADAPT_WAIT(n, i) { #n, reinterpret_cast<void*>(&waited<&superseded::n, i, false>::call) },
 
 // At namespace scope, so that it is made once at start and no guard is asked
@@ -282,7 +289,7 @@ static_assert(sizeof g_table / sizeof g_table[0] <= kProfiledNames, "the call co
 #undef OKRUN_CALLBACK
 #undef OKRUN_WAIT
 #undef OKRUN_LATER
-#define OKRUN_BIND(n, i)     { #n, reinterpret_cast<void*>(&present<&::n>::call) },
+#define OKRUN_BIND(n, i)     { #n, reinterpret_cast<void*>(&in_convention<&::n>::call) },
 #define OKRUN_OWN(n, i)      OKRUN_BIND(n, i)
 #define OKRUN_CALLBACK(n, i) OKRUN_BIND(n, i)
 #define OKRUN_WAIT(n, i)     OKRUN_BIND(n, i)
@@ -329,14 +336,14 @@ kal_uintptr space_props() { return 0; }
 using namespace okrun;
 
 extern "C" const char* const* okrun_names(unsigned long* count) {
-    static const char* names[256];
+    static const char* names[512];
     static unsigned long n = 0;
     if (n == 0) {
         unsigned long k = 0;
         const binding* t = bindings(k);
-        for (unsigned long i = 0; i < k && n < 256; ++i) names[n++] = t[i].name;
+        for (unsigned long i = 0; i < k && n < 512; ++i) names[n++] = t[i].name;
         t = space_bindings(k);
-        for (unsigned long i = 0; t && i < k && n < 256; ++i) names[n++] = t[i].name;
+        for (unsigned long i = 0; t && i < k && n < 512; ++i) names[n++] = t[i].name;
     }
     if (count) *count = n;
     return names;
@@ -377,9 +384,14 @@ bool ledger_holds(const char* name) { return find(name) != nullptr; }
 }
 
 extern "C" void* okrun_resolve(const char* name) {
-    const binding* b = name ? find(name) : nullptr;
+    if (!name) return nullptr;
+    if (name[0] == 'o') return operation(name);   // the loader's own (oki.h, src/images.cpp)
+    const binding* b = name[0] == 'k' ? find(name) : nullptr;
     return b ? b->address : nullptr;
 }
 
-extern "C" unsigned long long okrun_call_enter(void) { return okrun_fp_enter(); }
+extern "C" unsigned long long okrun_call_enter(void) {
+    if constexpr (kNative) native_call();
+    return okrun_fp_enter();
+}
 extern "C" void okrun_call_leave(unsigned long long state) { okrun_fp_leave(state); }

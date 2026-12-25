@@ -1,0 +1,8 @@
+rows.h:42  rows_exact  [macos, windows]  it returns `long double', of which a program of this system has another form
+rows.h:52  rows_any  [every system]  it takes `...', and nothing says what follows
+rows.h:80  rows_watch  [windows]  `hooks' is `struct rows_hooks', whose field `changed' is a function
+rows.h:87  rows_weekday  [windows]  `day' is `struct tm', which this system lays out otherwise
+rows.h:88  rows_read  [every system]  `fd' is a file descriptor, which is of one side's C library
+rows.h:90  rows_print  [every system]  `to' is a `FILE', which is of one side's C library
+rows.h:94  rows_forgotten  [every system]  the image does not export it
+rows_windows.h  left out: 'windows.h' file not found

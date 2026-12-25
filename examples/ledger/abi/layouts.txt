@@ -1,0 +1,4 @@
+shapes::shape 16 8 width@8 height@12
+shapes::span_of<int> 16 8 first@0 count@8
+shapes::square 16 8 width@8 height@12
+shapes_box 16 4 x@0 y@4 width@8 height@12

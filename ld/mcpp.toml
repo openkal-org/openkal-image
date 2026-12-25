@@ -1,8 +1,8 @@
 [package]
 namespace   = "mcpplibs"
 name        = "openkal-ld"
-version     = "0.9.3"
-description = "libokld: the ok format (openkal image format) --- its definition, a reader of bytes, a checker, a signer, and a loader. Freestanding: no C library, no exceptions."
+version     = "0.10.0"
+description = "libokld: the ok format (openkal image format) --- its definition, a reader of bytes, a checker, a signer, and a loader, whose interface to the images it loads is oki.h. Freestanding: no C library, no exceptions."
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
 repo        = "https://github.com/openkal-org/openkal-image"
@@ -16,9 +16,23 @@ mcpplibs.mtest = "0.5.2"
 # mtest reaches mcpplibs.os, whose converged line (openkal 0.27) begins at 0.4.14.
 mcpplibs.os = "0.4.14"
 
+# WHO ASKS THE LOADER NEEDS NONE OF IT (0.10.0): what is compiled into an image --- a C library, a
+# run-time, a library of plugins --- calls the loader by the names of include/oki.h, which are bound
+# where the image is loaded. It takes this package with `default-features = false'.
+# WHAT `okld' ALONE ASKS OF AN IMAGE is `ledger': the reader of its names and relocations, which the
+# record of an interface is held to (docs/abi.md), and of what `okld debug-split' takes from it. A
+# program with a loader reads neither, so it asks for neither and carries neither.
+[features]
+default = ["loader"]
+loader  = { sources = ["src/*.cppm", "src/*.cpp"], description = "the format's code: without it the package is the interface of include/oki.h alone" }
+ledger  = { sources = ["src/ledger/*.cpp"], implies = ["loader"], description = "what the tool okld alone asks of an image: its names and relocations, and its parts for a debugger" }
+
+[test]
+features = ["ledger"]
+
 [build]
-sources = ["src/*.cppm", "src/*.cpp"]
 include_dirs = ["include"]
 flags = [
   { glob = "src/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti", "-fno-stack-protector"] },
+  { glob = "src/ledger/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti", "-fno-stack-protector"] },
 ]

@@ -1,0 +1,9 @@
+import std;
+import mcpp;
+
+int main() {
+    mcpp::rerun_if_env_changed("PLUGIN_VARIANT");
+    const std::string variant = mcpp::env_or("PLUGIN_VARIANT");
+    mcpp::source(("src/" + (variant.empty() ? std::string("v1") : variant) + ".cpp").c_str());
+    return 0;
+}

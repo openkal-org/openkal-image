@@ -56,7 +56,8 @@ def debug_file(path):
     bid = build_id(path)
     if not bid:
         return path
-    places = [os.path.dirname(path)] + [d for d in os.environ.get("OKGDB_DEBUG_DIR", "").split(os.pathsep) if d]
+    listed = [os.environ.get(name, "") for name in ("OKRUN_DEBUG_PATH", "OKGDB_DEBUG_DIR")]   # the second: before 0.10
+    places = [os.path.dirname(path)] + [d for value in listed for d in value.split(os.pathsep) if d]
     for d in places:
         candidate = os.path.join(d, ".build-id", bid[:2], bid[2:] + ".debug")
         if os.path.exists(candidate):

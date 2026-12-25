@@ -1,0 +1,25 @@
+# The tests that SQLiteCpp has of its own, compiled as they are with its interface and run against its image: whether
+# an interface is the library's is for the library's tests to say (docs/interface.md). CI lays the images and the
+# interfaces here (../lay.sh).
+[package]
+name    = "interface-own-tests"
+version = "0.1.0"
+
+[targets.interface-own-tests]
+kind = "bin"
+main = "src/main.cpp"
+
+[dependencies]
+openkal      = "^0.27.5"
+openkal-run  = { path = "../../../run", features = ["carried"] }
+compat.gtest = "1.17.0"
+
+[build]
+sources      = ["src/*.c", "src/*.cpp", "generated/*/src/*.c", "generated/*/src/*.cpp", "generated/sqlitecpp/test/*.cpp"]
+include_dirs = ["generated/sqlite3", "generated/sqlitecpp"]
+
+# GCC on PE emits a template's static member in each object that uses it, which GNU ld refuses.
+[profile.gnu-odr]
+opt     = 0
+debug   = true
+ldflags = ["-Wl,--allow-multiple-definition"]

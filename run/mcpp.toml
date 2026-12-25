@@ -1,7 +1,7 @@
 [package]
 namespace   = "mcpplibs"
 name        = "openkal-run"
-version     = "0.9.3"
+version     = "0.10.0"
 description = "libokrun: the runner's core --- an ok image's names bound to this process's one openkal implementation, in the image's calling convention, and its entry entered."
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
@@ -20,13 +20,26 @@ requires    = ["mcpp:kernel-abi=openkal"]
 kind = "lib"
 
 [dependencies]
-openkal = "^0.27.4"
+openkal = "^0.27.5"
 openkal-ld = { path = "../ld" }
+
+# A PROGRAM OF THIS SYSTEM THAT USES IMAGES (0.10, docs/native.md): the run-times of its images are
+# told of the end of its threads, and the images end with the program. It asks two things of the
+# program's own C library --- a thread's end, `atexit' --- which a program that runs an image, the
+# runner, does not need.
+#
+# `carried': mcpp composes that program (its SPEC-014 §6.1) and has put the images in one block, which this
+# feature reads; the program states nothing. `opened': it carries none, and opens what it uses; it
+# states nothing either. `carried' stands where a graph asks for both.
+[features]
+native      = { sources = ["src/native/*.cpp"], description = "for a program of this system that uses images: its threads and its end are told to them" }
+carried     = { implies = ["native"], description = "for such a program that mcpp composes: its images are those mcpp put in it" }
+opened      = { implies = ["native"], description = "for such a program that carries no image: its images are those it opens" }
 
 [defaults."mcpp:kernel-abi=openkal"]
 linux   = "openkal-linux@^0.28.10"
-macos   = "openkal-macos@^0.25.3"
-windows = "openkal-windows@^0.24.7"
+macos   = "openkal-macos@^0.25.7"
+windows = "openkal-windows@^0.24.8"
 'cfg(os = "freebsd")' = "openkal-freebsd@^0.3.1"
 
 # THE INTERFACES THE RUNNER ITSELF CALLS (0.6; 0.6.3 the core runner): an implementation that does
@@ -41,12 +54,13 @@ requires-interfaces = [
 
 [build]
 sources = ["src/okrun.cppm", "src/bindings.cpp", "src/adapters.cpp", "src/waits.cpp", "src/command.cpp",
-           "src/superseded.cpp", "src/admission.cpp"]
+           "src/superseded.cpp", "src/admission.cpp", "src/images.cpp"]
 include_dirs = ["include"]
 flags = [
   { glob = "src/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti"] },
   { glob = "src/full/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti"] },
   { glob = "src/core/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti"] },
+  { glob = "src/native/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti"] },
 ]
 
 # THE ROLE `okrun --prepare' STARTS THIS PROGRAM IN (0.9.1): openkal-linux has one, the helper a

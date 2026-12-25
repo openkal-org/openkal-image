@@ -82,6 +82,33 @@ struct Host {
         };
         api.debugger=debug;api.ctx=this;
     }
+    // What `okld debug-split' leaves of an image, as far as the loader tells: no section table.
+    static Bytes split(Bytes image) { std::memset(image.data()+40,0,8);std::memset(image.data()+60,0,4);return image; }
+    // The image `main' without what a debugger reads, whose debug file the host finds or takes another's for.
+    void apart(const Bytes& found,int asked,bool loaded,unsigned announced) {
+        static const Bytes* file;static unsigned lent;
+        file=&found;lent=0;api.debugger=asked;
+        api.debug_file=[](const char* name,const unsigned char* id,okld_u32 n,okld_size* size,void*)->const void* {
+            require(std::strcmp(name,"main.oke")==0 && id && n==20,"the debug file is asked for by the image's name and build-id");
+            ++lent;*size=file->size();return file->data();
+        };
+        const auto others=api.release_bytes;static decltype(api.release_bytes) of_images;of_images=others;
+        api.release_bytes=[](const void* p,okld_size n,void* c){ if(p==file->data() && n==file->size())--lent; else of_images(p,n,c); };
+        const Bytes image=split(good);okld_module* result=nullptr;okld_why why{};
+        const int rc=okld_load(image.data(),image.size(),"main.oke",&api,&result,&why);
+        require((rc==0)==loaded,why.text);
+        require(lent==0,"the debug file was not given back");
+        require(registrations()==announced,"what is announced of a split image");
+        if(rc==0){require(reinterpret_cast<int(*)()>(okld_entry(result))()==42,"a split image does not execute");okld_unload(result);}
+        clean();
+    }
+    // Asked for as far as it can be had: the image that cannot be described is loaded all the same.
+    void undescribed() {
+        api.debugger=2;okld_module* result=nullptr;okld_why why{};
+        require(okld_load(bad.data(),bad.size(),"main.oke",&api,&result,&why)==0,why.text);
+        require(modules()==3 && registrations()==2,"the images that can be described are, and the other is loaded");
+        okld_unload(result);clean();
+    }
     ~Host() {for(auto [p,n]:heap)std::free(p);for(auto [p,r]:regions)munmap(p,r.size);}
     void clean() {
         require(!bad_callback && source_stack.empty(),"callback identity mismatch");
@@ -107,7 +134,9 @@ struct Host {
         const int rc=okld_load(image.data(),image.size(),"main.oke",&api,&result,&why);
         require(rc!=0 && result==nullptr,"announcement failure did not refuse the image");
         require(std::strstr(why.text,failure==2?"debugger registration":failure==1?"debugger object":"retained link relocations"),"failure did not reach announcement");
-        const unsigned lookups=shared && !previous ? 3 : 2;
+        // An image the process has is used and not looked for (0.10.0): dep-a when it was loaded before, with it the
+        // dep-b that the shared one needs, and a dep-b that two of them need once.
+        const unsigned lookups=!previous ? 2 : shared ? 0 : 1;
         require(image==original && finds-before_finds==lookups && byte_releases-before_byte_releases==lookups,"input or source-release identity changed");
         if(heap.size()!=before_heap || regions.size()!=before_regions || modules()!=before_modules || registrations()!=before_reg)
             std::printf("ROLLBACK before_heap=%zu after_heap=%zu before_regions=%zu after_regions=%zu modules=%u registrations=%u\n",before_heap,heap.size(),before_regions,regions.size(),modules(),registrations());
@@ -132,7 +161,7 @@ struct Host {
 
 int main(int argc,char** argv) {
     const std::string which=argc==2?argv[1]:"all";
-    const std::vector<std::string> names={"ordinary-no-relocs","debugger-good","failed-main-fresh","failed-main-preloaded","failed-shared-subdependency","failed-preloaded-transitive-owner","copy-allocation-failure","entry-allocation-failure","repeated-failure"};
+    const std::vector<std::string> names={"ordinary-no-relocs","debugger-good","failed-main-fresh","failed-main-preloaded","failed-shared-subdependency","failed-preloaded-transitive-owner","copy-allocation-failure","entry-allocation-failure","repeated-failure","undescribed-is-loaded","split-with-its-debug-file","split-with-another-debug-file"};
     unsigned passed=0,failed=0;
     for(const auto& name:names) {
         if(which!="all" && which!=name)continue;
@@ -147,6 +176,9 @@ int main(int argc,char** argv) {
             if(name=="copy-allocation-failure"){Host host;host.fail(false,1);}
             if(name=="entry-allocation-failure"){Host host;host.fail(false,2);}
             if(name=="repeated-failure")for(unsigned n=0;n<20;++n){Host host;host.fail();}
+            if(name=="undescribed-is-loaded"){Host host;host.undescribed();}
+            if(name=="split-with-its-debug-file"){Host host;host.apart(host.good,1,true,3);}
+            if(name=="split-with-another-debug-file"){Host strict;strict.apart(strict.bad,1,false,0);Host host;host.apart(host.bad,2,true,2);}
             ++passed;std::printf("PASS %s\n",name.c_str());
         } catch(const std::exception& e){++failed;std::printf("FAIL %s: %s\n",name.c_str(),e.what());break;}
     }

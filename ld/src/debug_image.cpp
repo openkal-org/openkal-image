@@ -137,6 +137,20 @@ template <class C> bool relocations(const typename C::shdr& s) {
 }
 
 template <class C>
+bool holds_symbols(const unsigned char* bytes, okld_size n) {
+    if (n < sizeof(typename C::ehdr)) return false;
+    typename C::ehdr header{};
+    copy(&header, bytes, sizeof header);
+    typename C::shdr section{};
+    if (header.shentsize != sizeof section || !range(header.shoff, elf::u64(header.shnum) * sizeof section, n)) return false;
+    for (unsigned i = 0; i < header.shnum; ++i) {
+        copy(&section, bytes + header.shoff + i * sizeof section, sizeof section);
+        if (section.type == elf::sht_symtab) return true;
+    }
+    return false;
+}
+
+template <class C>
 bool build(const unsigned char* bytes, okld_size n, okld_u64 base,
            const okld_host* host, void** out, okld_size* out_size, okld_why* why) {
     using shdr = typename C::shdr;
@@ -301,10 +315,25 @@ bool debugger_image(const void* input, okld_size n, okld_u64 base,
     *out_size = 0;
     if (!input || !host || !host->alloc || !host->free || n < 16)
         return fail(why, "missing ELF bytes or allocation callbacks");
-    if (reinterpret_cast<okld_u64>(input) % alignof(elf::shdr))
-        return fail(why, "unaligned ELF storage");
+    // An image that lies in a program's own bytes may begin at any of them, and its tables are read where
+    // they are aligned.
+    if (reinterpret_cast<okld_u64>(input) % alignof(elf::shdr)) {
+        buffer aligned{ host, static_cast<unsigned char*>(host->alloc(n, host->ctx)), n };
+        if (!aligned.bytes) return fail(why, "no memory for the debugger object");
+        if (reinterpret_cast<okld_u64>(aligned.bytes) % alignof(elf::shdr)) return fail(why, "allocator returned unaligned ELF storage");
+        copy(aligned.bytes, input, n);
+        return debugger_image(aligned.bytes, n, base, host, out, out_size, why);
+    }
     const auto* bytes = static_cast<const unsigned char*>(input);
     if (bytes[4] == class32::ident) return build<class32>(bytes, n, base, host, out, out_size, why);
     return build<class64>(bytes, n, base, host, out, out_size, why);
 }
 } // namespace okld
+
+using namespace okld;
+
+extern "C" int okld_is_split(const void* input, okld_size n) {
+    const auto* bytes = static_cast<const unsigned char*>(input);
+    if (!bytes || n < 16) return 0;
+    return bytes[4] == class32::ident ? !holds_symbols<class32>(bytes, n) : !holds_symbols<class64>(bytes, n);
+}

@@ -10,7 +10,7 @@
 # base. Each image is given to gdb with its symbols at that base; where
 # `okld debug-split' took its debug information away, the debug file is found
 # by the image's build-id beside the image (`.build-id/xx/rest.debug') or in
-# OKGDB_DEBUG_DIR, as debuginfod lays one out.
+# OKRUN_DEBUG_PATH, as debuginfod lays one out.
 #
 # An image the runner copied rather than mapped (a system without
 # KAL_EXEC_PROP_FILE, or `okrun --debugger') is announced through the GDB JIT

@@ -1,0 +1,31 @@
+# The host of this example: one source for a program of openkal and for a program of Linux, macOS or Windows.
+[package]
+name    = "plugin-host"
+version = "1.0.0"
+
+[targets.plugin-host]
+kind = "bin"
+main = "src/main.cpp"
+
+[build]
+sources = []
+
+[dependencies]
+acme.filter    = { path = "../interface" }
+openkal-plugin = { path = "../../../plugin" }
+
+# The images are over the C library that tells the loader of a host's threads (openkal-musl 0.32.0), which the
+# platform's next version names.
+[target.'cfg(os = "openkal")']
+platform = "openkal-platform@0.33.14"
+
+[target.'cfg(os = "openkal")'.dependencies]
+openkal-musl         = { version = "0.32.0", override = true, default-features = false, features = ["posix", "malloc-mimalloc"] }
+openkal-llvm-runtime = { version = "0.23.0", override = true }
+openkal-ld           = { version = "0.10.0", override = true, default-features = false }
+openkal              = { version = "0.27.5", override = true }
+
+[target.'cfg(os = "openkal")'.tools]
+okld   = "openkal-tools@0.10.0"
+okrun  = "openkal-tools@0.10.0"
+okprof = "openkal-tools@0.10.0"

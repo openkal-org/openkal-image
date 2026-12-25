@@ -73,7 +73,8 @@ env:
   # From 0.9.1 the tools name the implementations they are released with
   # (tools/mcpp.toml), in place of the platform's: a published release builds over
   # the platform named here, and does not wait for the one that will hold it.
-  PLATFORM_VERSION: ${{ github.event.inputs.platform || '0.33.11' }}
+  # 0.10.0: 0.33.14, the newest platform that is released beside it.
+  PLATFORM_VERSION: ${{ github.event.inputs.platform || '0.33.14' }}
   XLINGS_VERSION: v2026.12.5.3
   XLINGS_NON_INTERACTIVE: '1'
 
@@ -181,7 +182,8 @@ jobs:
           # openkal's tools/unreleased.py: before a release, the versions of the branches of
           # this name are listed in this machine's index, as their releases will be.
           at="https://raw.githubusercontent.com/openkal-org/openkal/$GITHUB_HEAD_REF/tools/unreleased.py"
-          curl -fsSL "$at" -o "$RUNNER_TEMP/unreleased.py" || { echo "openkal has no branch of this name"; exit 0; }
+          git ls-remote --exit-code --heads https://github.com/openkal-org/openkal.git "$GITHUB_HEAD_REF" > /dev/null || { [ $? = 2 ] && echo "openkal has no branch of this name" && exit 0; exit 1; }
+          curl -fsSL --retry 5 --retry-all-errors "$at" -o "$RUNNER_TEMP/unreleased.py"
           python=python3; [ "$RUNNER_OS" = Windows ] && python=python
           "$python" "$RUNNER_TEMP/unreleased.py" "$GITHUB_HEAD_REF"
 
@@ -271,7 +273,7 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             sudo apt-get update -qq > /dev/null
             sudo apt-get install -y -qq dbus-daemon gnome-keyring > /dev/null
-            git clone --quiet --depth 1 --branch 0.27.5 https://github.com/openkal-org/openkal-linux.git "$RUNNER_TEMP/okl"
+            git clone --quiet --depth 1 --branch 0.28.10 https://github.com/openkal-org/openkal-linux.git "$RUNNER_TEMP/okl"
             eval "$(bash "$RUNNER_TEMP/okl/tools/scratch-secret-service.sh" start "$RUNNER_TEMP/secret-service")"
           fi
           out=$(OKRUN_SECRET_WRITES=1 "$PACKAGED_OKRUN_BIN" out-secret/secret.oke | tr -d '\r')
@@ -380,8 +382,8 @@ jobs:
           mkdir -p "$work"
           cd "$work"
           nm --defined-only "$PACKAGED_OKRUN_BIN" > symbols.log
-          grep -Eq ' [Tt] __jit_debug_register_code$' symbols.log
-          grep -Eq ' [BbDd] __jit_debug_descriptor$' symbols.log
+          grep -Eq ' [TtWw] __jit_debug_register_code$' symbols.log
+          grep -Eq ' [BbDdVv] __jit_debug_descriptor$' symbols.log
           cat > probe.c <<'C'
           __attribute__((visibility("default")))
           int ok_main(void) {

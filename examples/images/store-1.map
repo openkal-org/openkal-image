@@ -1,0 +1,1 @@
+STORE_1.0 { global: store_add; store_value; store_policy; store_asks; store_meaning; local: *; };

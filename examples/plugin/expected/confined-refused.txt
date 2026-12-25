@@ -1,0 +1,2 @@
+confined: v1.okso: `confined' asks that the plugin use the directories it is given and no others, and this system does not hold a program to that; open it `apart'
+done

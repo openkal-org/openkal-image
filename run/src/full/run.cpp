@@ -7,16 +7,18 @@
 // once or from bytes a program carries; one of a group of images in memory. The
 // images it needs are found by one search, in one order, whichever it was:
 //
-//   1. the group, or the archive --- this architecture's directory, then its root;
-//   2. beside the image (or the archive, or the program that carries it), then
-//      `lib/<arch>/' and `lib/' there;
+//   1. what the program carries: the group, or the archive --- this
+//      architecture's directory, then its root;
+//   2. beside the program (its image, the archive, or the program that carries
+//      it), then `lib/<arch>/' and `lib/' there;
 //   3. each directory of OKRUN_PATH, `<dir>/<arch>/' then `<dir>/'.
 //
-// A library (`okrun_open_library') is an image whose exports a program of this
-// system calls (part 2 design §8): found by the same search, beginning beside
-// the program.
+// An image opened later (oki.h: a program of this system opens a library, an
+// image another) is found by the same search, and what it needs is looked for
+// beside it first, or in its own archive.
 #include <openkal.h>
 #include <okld.h>
+#include <oki.h>
 #include <okrun.h>
 #include "../image_abi.h"
 #include "../runner.h"
@@ -239,6 +241,7 @@ bool is_archive(const void* bytes, unsigned long long size) {
 }
 
 // The directory part of a name, or "." when it has none.
+bool has_separator(const char* s) { for (; *s; ++s) if (separator(*s)) return true; return false; }
 void directory_of(const char* name, char* out, unsigned long cap) {
     unsigned long last = 0, k = 0;
     bool any = false;
@@ -286,22 +289,46 @@ bool admit(const void* bytes, unsigned long long size, const char* name, const o
 
 // --- where the images an image needs are found ----------------------------------
 
+// What was compared before of an archive's file (below, `memo_open').
+struct memo_place { kal_dir dir{}; bool usable = false; char key[65] = {}; char stamp[96] = {}; };
+
+// AN ARCHIVE OF IMAGES IN MEMORY: its bytes, its manifest, this architecture's
+// directory in it, and the file it lies in, where it lies in one.
+struct okb {
+    const unsigned char* bytes = nullptr;
+    unsigned long long   size = 0;
+    const void*          json = nullptr;
+    unsigned long long   json_size = 0;
+    char                 dir[64] = {};
+    char                 path[1024] = {};
+    // The member last admitted: the entry, when it is run (its digest is the
+    // manifest's).
+    char                 member[512] = {};
+    memo_place           memo{};
+    bool                 memo_opened = false;
+    bool holds(const void* p) const {
+        const auto* b = static_cast<const unsigned char*>(p);
+        return bytes && b >= bytes && b < bytes + size;
+    }
+};
+
 struct search {
     const okrun_options* options = nullptr;
-    // A group of images in memory.
+    // A group of images in memory, or an archive.
     const okrun_image* images = nullptr;
     unsigned long image_count = 0;
-    // An archive in memory, its manifest, and this architecture's directory in it.
-    const unsigned char* archive = nullptr;
-    unsigned long long archive_size = 0;
-    const void* json = nullptr;
-    unsigned long long json_size = 0;
-    char arch_dir[64] = {};
+    okb archive{};
     // The directory of the image, the archive, or the program that carries it.
     char directory[1024] = {};
     // Why the last image asked for was not given, when it was found and refused.
     char refusal[256] = {};
-    okld_host host{};
+    // Of an image opened: what the program carries, read again where the file
+    // it was run from was released (`carried').
+    okb        program{};
+    file_bytes program_file{};
+    // The bytes whoever opened an image gave, and may release once it is open.
+    const unsigned char* given = nullptr;
+    unsigned long long   given_size = 0;
     // THE FILES THIS SEARCH HOLDS, released once the loader is done with them
     // (it keeps no pointer into an image's bytes): the file run, and each file
     // read for an image another needs until the loader gives it back.
@@ -310,30 +337,39 @@ struct search {
     // The prepared copy of the entry image for this boot's base (0.4), held
     // while the loader maps its blocks.
     file_bytes prepared{};
-    // The member of the archive last admitted: the entry, when it is run (its
-    // digest is the manifest's).
-    char member[512] = {};
     // Where each was read from, for a measurement and openkal.debug (0.2):
-    // the file run (empty for bytes a program carries), and each needed file's
-    // path and the name it was needed by.
+    // the file run (empty for bytes a program carries), and each needed file.
     char ran_path[1024] = {};
     char needed_path[16][1024] = {};
-    char needed_name[16][256] = {};
     // A member of the archive expanded into a file of the cache (0.4): its
     // name in the archive, beside the file it is held in.
     char needed_member[16][256] = {};
+    // What `okld debug-split' kept apart from the image being announced (0.10).
+    file_bytes debug{};
 };
+
+extern search g_search;
 
 // The file a run's image or okb was read from, given back once the image is
 // loaded: its pages are no longer resident beside the image's own.
+//
+// WHAT A PROGRAM CARRIES IS WHAT ITS FILE HELD WHEN IT WAS STARTED, whatever lies
+// under the name since, so the program's okb stays open for the images it opens
+// later (`open_program_archive'); one that could not be mapped stays in memory.
 void release_ran(search& s) {
     if (s.prepared.data) release_file(s.prepared);
+    if (s.program_file.data) { release_bytes(s.program_file.data, s.program_file.size, 0); s.program_file = {}; s.program = okb{}; }
     // A member expanded for the entry, held until the image was loaded.
     for (unsigned k = 0; k < 16; ++k)
         if (s.needed[k].data && s.needed_member[k][0]) { release_file(s.needed[k]); s.needed_member[k][0] = 0; }
     if (!s.ran.data) return;
-    if (s.archive == s.ran.data) { s.archive = nullptr; s.archive_size = 0; s.json = nullptr; s.json_size = 0; }
-    release_file(s.ran);
+    if (s.archive.bytes != s.ran.data) { release_file(s.ran); return; }
+    const bool program = &s == &g_search;
+    if (program && s.ran.cap != 0) return;
+    s.archive.bytes = nullptr; s.archive.size = 0; s.archive.json = nullptr; s.archive.json_size = 0;
+    if (!program) { release_file(s.ran); return; }
+    release_bytes(s.ran.data, s.ran.size, 0);
+    s.ran.data = nullptr;
 }
 
 bool join(char* out, unsigned long cap, const char* a, const char* b, const char* c = nullptr) {
@@ -387,7 +423,6 @@ void in_parallel(void (*job)(okld_u64, void*), okld_u64 count, void* ctx, void*)
 // again. The record is in the user's own cache directory, which only the user
 // can write --- a party that could write a record could as well write the okb
 // it describes.
-struct memo_place { kal_dir dir{}; bool usable = false; char key[65] = {}; char stamp[96] = {}; };
 
 const char hex_digits[] = "0123456789abcdef";
 void to_hex(const unsigned char* b, int n, char* out) {
@@ -476,10 +511,13 @@ bool memo_directory(kal_dir& out) {
     return user_cache(below, 2, out);
 }
 
-void memo_open(search& s, memo_place& m) {
-    if (!s.ran_path[0] || !s.json) return;
+void memo_open(okb& a) {
+    memo_place& m = a.memo;
+    if (a.memo_opened) return;
+    a.memo_opened = true;
+    if (!a.path[0] || !a.json) return;
     kal_dir dir{}; const char* rest = nullptr;
-    if (!locate(s.ran_path, dir, rest)) return;
+    if (!locate(a.path, dir, rest)) return;
     kal_node_info info{};
     info.self_size = sizeof info;
     if (kal_fs_info(dir, rest, length(rest), 0, KAL_INFO_IDENTITY | KAL_INFO_SIZE | KAL_INFO_MODIFIED, &info) != kal_ok
@@ -487,7 +525,7 @@ void memo_open(search& s, memo_place& m) {
         return;
     if (!memo_directory(m.dir)) return;
     unsigned char digest[32];
-    okld_sha256(s.json, s.json_size, digest);
+    okld_sha256(a.json, a.json_size, digest);
     to_hex(digest, 32, m.key);
     char* o = m.stamp;
     o = put_number(o, info.identity[0]); *o++ = ' ';
@@ -533,44 +571,41 @@ void memo_record(const memo_place& m, const char* member) {
     kal_close(kal_handle{KAL_KIND_FILE, (f).h});
 }
 
-memo_place g_memo;
-bool g_memo_opened = false;
-
 // A member of the archive by name, admitted (stored, aligned, its stated content).
-const void* expanded_member(search& s, const okld_zip_member& m, const char* member, unsigned long long& size);
+const void* expanded_member(search& s, okb& a, const okld_zip_member& m, const char* member, unsigned long long& size);
 
-const void* archive_member(search& s, const char* member, unsigned long long& size) {
+const void* archive_member(search& s, okb& a, const char* member, unsigned long long& size) {
     okld_zip_member m{};
     okld_why why{};
-    if (okld_zip_find(s.archive, s.archive_size, member, &m, &why) != 0) return nullptr;
-    copy_text(s.member, sizeof s.member, member);
-    if (!g_memo_opened) { g_memo_opened = true; memo_open(s, g_memo); }
-    if (m.method == 8) return expanded_member(s, m, member, size);
-    if (memo_holds(g_memo, member)) {
+    if (okld_zip_find(a.bytes, a.size, member, &m, &why) != 0) return nullptr;
+    copy_text(a.member, sizeof a.member, member);
+    memo_open(a);
+    if (m.method == 8) return expanded_member(s, a, m, member, size);
+    if (memo_holds(a.memo, member)) {
         // Compared before, on this file as it is: its shape alone is asked,
         // and no byte of it is read (0.3.1: the CRC-32 the archive states was
         // computed here, a pass over the whole member on every start).
-        if (okld_okb_admit_layout(s.archive_size, &m, &why) != 0) {
+        if (okld_okb_admit_layout(a.size, &m, &why) != 0) {
             copy_text(s.refusal, sizeof s.refusal, why.text);
             return nullptr;
         }
     } else {
-        if (okld_okb_admit_chunked(s.archive, s.archive_size, &m, s.json, s.json_size, &in_parallel, nullptr, &why) != 0) {
+        if (okld_okb_admit_chunked(a.bytes, a.size, &m, a.json, a.json_size, &in_parallel, nullptr, &why) != 0) {
             copy_text(s.refusal, sizeof s.refusal, why.text);
             return nullptr;
         }
-        memo_record(g_memo, member);
+        memo_record(a.memo, member);
     }
     size = m.size;
-    return s.archive + m.data;
+    return a.bytes + m.data;
 }
 
-const void* archive_image(search& s, const char* name, unsigned long long& size) {
+const void* archive_image(search& s, okb& a, const char* name, unsigned long long& size) {
     char member[512];
-    if (s.arch_dir[0] && join(member, sizeof member, s.arch_dir, name))
-        if (const void* p = archive_member(s, member, size)) return p;
+    if (a.dir[0] && join(member, sizeof member, a.dir, name))
+        if (const void* p = archive_member(s, a, member, size)) return p;
     if (s.refusal[0]) return nullptr;
-    return archive_member(s, name, size);
+    return archive_member(s, a, name, size);
 }
 
 // The separator of OKRUN_PATH: the system's own, as its PATH is written.
@@ -580,27 +615,35 @@ char list_separator() {
     return (n == 7 && same_bytes(system, "windows", 7)) ? ';' : ':';
 }
 
-bool read_candidate(search& s, const char* path, file_bytes& f) {
+// An image found: its bytes, and where they lie.
+struct found_image {
+    const void*        bytes = nullptr;
+    unsigned long long size = 0;
+    file_bytes         file{};           // the file it is, which whoever found it releases
+    char               path[2048] = {};  // the file's name
+};
+
+bool try_file(found_image& f, const char* a, const char* b, const char* c = nullptr) {
     char why[8];
-    return read_all(path, f, why, sizeof why);
+    if (!join(f.path, sizeof f.path, a, b, c) || !read_all(f.path, f.file, why, sizeof why)) return false;
+    f.bytes = f.file.data;
+    f.size = f.file.size;
+    return true;
 }
 
-// The file search: beside, then `lib/<arch>/' and `lib/' there, then OKRUN_PATH.
-bool find_file(search& s, const char* name, file_bytes& f, char* found = nullptr, unsigned long found_cap = 0) {
-    char path[2048];
-    auto attempt = [&](const char* a, const char* b, const char* c) {
-        if (!join(path, sizeof path, a, b, c)) return false;
-        if (!read_candidate(s, path, f)) return false;
-        if (found) copy_text(found, found_cap, path);
-        return true;
-    };
+// Beside: in a directory, then in `lib/<arch>/' and `lib/' there.
+bool find_beside(const char* directory, const char* name, found_image& f) {
     char lib_arch[64];
     join(lib_arch, sizeof lib_arch, "lib", okrun_arch);
-    if (s.directory[0] && (attempt(s.directory, name, nullptr) || attempt(s.directory, lib_arch, name)
-                           || attempt(s.directory, "lib", name)))
-        return true;
+    return directory[0] && (try_file(f, directory, name) || try_file(f, directory, lib_arch, name)
+                            || try_file(f, directory, "lib", name));
+}
+
+// The directories a variable lists, in order, until `found' says that one has what is looked for.
+template <class Found>
+bool in_listed(const char* variable, Found&& found) {
     char list[4096];
-    const kal_intptr n = kal_env_var("OKRUN_PATH", 10, list, sizeof list - 1);
+    const kal_intptr n = kal_env_var(variable, length(variable), list, sizeof list - 1);
     if (n <= 0 || n >= static_cast<kal_intptr>(sizeof list)) return false;
     list[n] = 0;
     const char sep = list_separator();
@@ -609,72 +652,132 @@ bool find_file(search& s, const char* name, file_bytes& f, char* found = nullptr
         while (*end && *end != sep) ++end;
         const char was = *end;
         *end = 0;
-        if (*at && (attempt(at, okrun_arch, name) || attempt(at, name, nullptr))) return true;
+        if (*at && found(static_cast<const char*>(at))) return true;
         if (!was) break;
         at = end + 1;
     }
     return false;
 }
 
-// An image another needs (DT_NEEDED), by the search above. The bytes are the
-// archive's own, or the group's, or a file's read here; the loader keeps no
-// pointer into them (it places each segment), so a file's are released when
-// the loader gives them back.
+bool find_on_path(const char* name, found_image& f) {
+    return in_listed("OKRUN_PATH", [&](const char* directory) {
+        return try_file(f, directory, okrun_arch, name) || try_file(f, directory, name);
+    });
+}
+
+// A group's image, one a program of this system carries, or an archive's member.
+bool find_in_memory(search& s, const okrun_image* images, unsigned long count, okb& a, const char* name, found_image& f) {
+    if constexpr (kNative) if ((f.bytes = native_image(name, f.size))) return true;
+    const okrun_image* found = nullptr;
+    for (unsigned long i = 0; i < count && !found; ++i) if (same(images[i].name, name)) found = &images[i];
+    if (found) { f.bytes = found->bytes; f.size = found->size; return true; }
+    if (a.bytes) f.bytes = archive_image(s, a, name, f.size);
+    return f.bytes != nullptr;
+}
+
+// The archive the program was run from, for an image opened by it (below).
+void open_program_archive(search& s);
+void program_directory(char* out, unsigned long cap);
+
+// WHAT THE PROGRAM CARRIES, THEN BESIDE IT, THEN OKRUN_PATH: where an image is
+// looked for by its name alone.
+bool find_by_name(search& s, const char* name, found_image& f) {
+    if (&s != &g_search) {
+        open_program_archive(s);
+        if (find_in_memory(s, g_search.images, g_search.image_count, s.program, name, f)) return true;
+        char directory[1024];
+        program_directory(directory, sizeof directory);
+        return !s.refusal[0] && (find_beside(directory, name, f) || find_on_path(name, f));
+    }
+    return find_in_memory(s, s.images, s.image_count, s.archive, name, f)
+        || (!s.refusal[0] && (find_beside(s.directory, name, f) || find_on_path(name, f)));
+}
+
+// An image another needs (DT_NEEDED): one opened has its own archive and its own
+// directory, which are asked first.
+bool find_for(search& s, const char* name, found_image& f) {
+    if (&s != &g_search) {
+        if (find_in_memory(s, nullptr, 0, s.archive, name, f)) return true;
+        if (s.refusal[0]) return false;
+        if (find_beside(s.directory, name, f)) return true;
+    }
+    return find_by_name(s, name, f);
+}
+
+// The bytes are the archive's own, or the group's, or a file's read here; the
+// loader keeps no pointer into them (it places each segment), so a file's are
+// released when the loader gives them back.
 const void* find_needed(const char* name, okld_size* size, void* ctx) {
     auto& s = *static_cast<search*>(ctx);
     s.refusal[0] = 0;
-    const void* bytes = nullptr;
-    unsigned long long n = 0;
-    for (unsigned long i = 0; !bytes && i < s.image_count; ++i)
-        if (same(s.images[i].name, name)) { bytes = s.images[i].bytes; n = s.images[i].size; }
-    bool expanded = false;
-    if (!bytes && s.archive) {
-        bytes = archive_image(s, name, n);
-        if (!bytes && s.refusal[0]) return nullptr;
-        for (const auto& h : s.needed) expanded = expanded || (bytes && h.data == bytes);
-    }
-    file_bytes f;
-    char found[1024] = {};
-    if (!bytes && find_file(s, name, f, found, sizeof found)) { bytes = f.data; n = f.size; }
-    if (!bytes) return nullptr;
+    found_image f;
+    if (!find_for(s, name, f)) return nullptr;
     char why[256];
-    if (!admit(bytes, n, name, s.options, why, sizeof why)) {
+    if (!admit(f.bytes, f.size, name, s.options, why, sizeof why)) {
         copy_text(s.refusal, sizeof s.refusal, why);
-        if (f.data) release_file(f);
+        if (f.file.data) release_file(f.file);
         return nullptr;
     }
-    if (f.data) {
+    // A member that was expanded is held in its slot already.
+    if (f.file.data) {
         // Held until the loader gives the bytes back (`release_needed').
         file_bytes* slot = nullptr;
         unsigned k = 0;
         for (auto& h : s.needed) { if (!h.data) { slot = &h; break; } ++k; }
-        if (!slot) { release_file(f); copy_text(s.refusal, sizeof s.refusal, "more than sixteen files are needed at once"); return nullptr; }
-        *slot = f;
-        copy_text(s.needed_path[k], sizeof s.needed_path[k], found);
-        copy_text(s.needed_name[k], sizeof s.needed_name[k], name);
-    } else if (expanded) {
-        // Held in its slot, and named there, until the loader gives it back.
-    } else if (s.archive && bytes >= s.archive && bytes < s.archive + s.archive_size) {
-        profile_loaded(name, bytes, n, s.ran_path[0] ? s.ran_path : nullptr,
-                       static_cast<kal_u64>(static_cast<const unsigned char*>(bytes) - s.archive));
-    } else {
-        profile_loaded(name, bytes, n, nullptr, 0);
+        if (!slot) { release_file(f.file); copy_text(s.refusal, sizeof s.refusal, "more than sixteen files are needed at once"); return nullptr; }
+        *slot = f.file;
+        copy_text(s.needed_path[k], sizeof s.needed_path[k], f.path);
     }
-    *size = n;
-    return bytes;
+    *size = f.size;
+    return f.bytes;
+}
+
+// WHAT A DEBUGGER ALONE READS, KEPT APART BY `okld debug-split' (docs/debugging.md): the file
+// `.build-id/xx/rest.debug' of the image's build-id, in the directory of the image's own file, in the
+// program's, in those OKRUN_DEBUG_PATH lists.
+bool find_debug_file(const char* image, const unsigned char* id, okld_u32 id_size, found_image& f) {
+    constexpr okld_u32 kLongest = 32;
+    if (id_size < 2 || id_size > kLongest) return false;
+    char below[] = ".build-id/xx", hex[2 * kLongest + 1], name[2 * kLongest + 8], directory[1024];
+    to_hex(id, static_cast<int>(id_size), hex);
+    below[10] = hex[0]; below[11] = hex[1];
+    copy_text(name, sizeof name, hex + 2);
+    copy_text(name + length(name), 7, ".debug");
+    const auto in = [&](const char* where) { return try_file(f, where, below, name); };
+    if (image && has_separator(image)) {
+        directory_of(image, directory, sizeof directory);
+        if (in(directory)) return true;
+    }
+    program_directory(directory, sizeof directory);
+    return in(directory) || in_listed("OKRUN_DEBUG_PATH", in);
+}
+
+const void* debug_file(const char* image, const unsigned char* id, okld_u32 id_size, okld_size* size, void* ctx) {
+    auto& s = *static_cast<search*>(ctx);
+    found_image f;
+    if (s.debug.data || !find_debug_file(image, id, id_size, f)) return nullptr;
+    s.debug = f.file;
+    *size = f.size;
+    return f.bytes;
+}
+
+// What an image found for another is called: the file's name, by which
+// `dladdr' finds what lies beside it. A member of an archive has none.
+const char* needed_name(const void* bytes, void* ctx) {
+    const auto& s = *static_cast<search*>(ctx);
+    for (unsigned k = 0; k < 16; ++k)
+        if (s.needed[k].data == bytes && !s.needed_member[k][0]) return s.needed_path[k];
+    return nullptr;
 }
 
 // A file `find_needed' read is released with the size and capacity it was
 // read with; the archive's and the group's bytes are not this search's.
 void release_needed(const void* bytes, okld_size, void* ctx) {
     auto& s = *static_cast<search*>(ctx);
+    if (s.debug.data && s.debug.data == bytes) { release_file(s.debug); return; }
     for (unsigned k = 0; k < 16; ++k) {
         auto& h = s.needed[k];
         if (!h.data || h.data != bytes) continue;
-        // The image is loaded by now: a measurement reads its symbols while its
-        // bytes are at hand, and openkal.debug knows where to read them again.
-        profile_loaded(s.needed_name[k], h.data, h.size, s.needed_path[k], 0);
-        profile_settle();
         release_file(h);
         s.needed_member[k][0] = 0;
         return;
@@ -705,6 +808,8 @@ int map_part(void* region, okld_size offset, okld_size size, const void* bytes, 
         return kal_exec_map_part(region, offset, size, s.ran.file, at, how) == kal_ok ? 0 : -1;
     if (part_of(s.prepared, bytes, from, at))
         return kal_exec_map_part(region, offset, size, s.prepared.file, at, how) == kal_ok ? 0 : -1;
+    if (part_of(s.program_file, bytes, from, at))
+        return kal_exec_map_part(region, offset, size, s.program_file.file, at, how) == kal_ok ? 0 : -1;
     for (const auto& f : s.needed)
         if (part_of(f, bytes, from, at))
             return kal_exec_map_part(region, offset, size, f.file, at, how) == kal_ok ? 0 : -1;
@@ -765,16 +870,40 @@ int prefetching() {
     }
 }
 
-// `permanent': the modules loaded are never unloaded (a run's entry image and
-// those it needs), as against a library a program closes.
-void prepare_host(search& s, bool permanent) {
-    okld_host& host = s.host;
+// AN IMAGE HAS COME: where its bytes can be read again, for the names of its
+// addresses. In the file they were read from or expanded into, or in the okb that has
+// them as a member; those a program carries stay, and those that were given may not.
+void came(okld_module* m, const void* bytes, okld_size size, void* ctx) {
+    const auto& s = *static_cast<const search*>(ctx);
+    const auto* b = static_cast<const unsigned char*>(bytes);
+    const auto within = [b](const unsigned char* from, unsigned long long n) { return from && b >= from && b < from + n; };
+    const auto read_from = [&](const char* file, const unsigned char* start) {
+        profile_came(m, bytes, size, file, static_cast<kal_u64>(b - start), false);
+    };
+    for (unsigned k = 0; k < 16; ++k)
+        if (s.needed[k].data == b) return read_from(s.needed_path[k], b);
+    if (within(s.ran.data, s.ran.size)) return read_from(s.ran_path, s.ran.data);
+    if (within(s.program_file.data, s.program_file.size)) return read_from(s.program.path, s.program_file.data);
+    profile_came(m, bytes, size, nullptr, 0, !within(s.given, s.given_size));
+}
+
+// THE LOADER'S HOSTS: of the program and what it needs, which are never
+// unloaded, and of the images opened after it, which may be. A module keeps the
+// one it was loaded with, so each is the process's and `ctx' the search of the
+// load that runs.
+okld_host g_program_host{}, g_opened_host{};
+
+void prepare_host(okld_host& host, search& s, bool permanent) {
     host.reserve = &reserve; host.publish = &publish; host.release = &release; host.map = &map_part;
     host.granularity = &granularity; host.resolve = &resolve;
     host.alloc = &allocate; host.free = &deallocate;
     host.find_needed = &find_needed; host.release_bytes = &release_needed;
+    host.needed_name = &needed_name; host.call = &call_image;
     host.reserve_at = placing() ? &reserve_at : nullptr;
-    host.debugger = s.options ? s.options->debugger : 0;
+    host.debugger = announcing(s.options);
+    host.debug_file = &debug_file;
+    host.came = &came;
+    host.leaves = [](okld_module* m, void*) { profile_left(m); };
     host.ctx = &s;
     host.seal = &seal;
     host.permanent = permanent ? 1 : 0;
@@ -871,10 +1000,10 @@ bool write_whole(kal_dir dir, const char* name, const void* bytes, unsigned long
 // an image's own file is --- its instructions the file's pages. A later start
 // of the same okb file, whose admission is remembered, maps it again without
 // expanding. Held in a slot of `needed' until the image is loaded.
-const void* expanded_member(search& s, const okld_zip_member& m, const char* member, unsigned long long& size) {
+const void* expanded_member(search& s, okb& a, const okld_zip_member& m, const char* member, unsigned long long& size) {
     static const char* const below[] = { "okrun", "expanded" };
     owned_dir dir;
-    if (!s.json || !user_cache(below, 2, dir.d, &dir.own)) {
+    if (!a.json || !user_cache(below, 2, dir.d, &dir.own)) {
         copy_text(s.refusal, sizeof s.refusal, "a compressed member is expanded into the user's cache, which cannot be had");
         return nullptr;
     }
@@ -884,7 +1013,7 @@ const void* expanded_member(search& s, const okld_zip_member& m, const char* mem
     char name[96];
     {
         unsigned char j[32], d[32];
-        okld_sha256(s.json, s.json_size, j);
+        okld_sha256(a.json, a.json_size, j);
         okld_sha256(member, length(member), d);
         char hj[33], hd[33];
         to_hex(j, 16, hj);
@@ -902,17 +1031,17 @@ const void* expanded_member(search& s, const okld_zip_member& m, const char* mem
         s.needed[k] = fb;
         return true;
     };
-    bool held = memo_holds(g_memo, member) && map_expanded();
+    bool held = memo_holds(a.memo, member) && map_expanded();
     if (!held) {
         void* out = kal_alloc(m.original ? m.original : 1, 16);
         if (!out) { copy_text(s.refusal, sizeof s.refusal, "no memory to expand a compressed member"); return nullptr; }
         okld_why why{};
-        const bool good = okld_okb_expand(s.archive, s.archive_size, &m, s.json, s.json_size, out, m.original, &why) == 0
+        const bool good = okld_okb_expand(a.bytes, a.size, &m, a.json, a.json_size, out, m.original, &why) == 0
                        && write_whole(dir.d, name, out, m.original);
         if (!good) copy_text(s.refusal, sizeof s.refusal, why.text[0] ? why.text : "a compressed member could not be expanded");
         kal_free(out, m.original ? m.original : 1, 16);
         if (!good || !map_expanded()) return nullptr;
-        memo_record(g_memo, member);
+        memo_record(a.memo, member);
         profile_note("okb", "a compressed member expanded into the cache", m.original);
     }
     // Where the expanded file is, for a measurement and openkal.debug.
@@ -925,7 +1054,6 @@ const void* expanded_member(search& s, const okld_zip_member& m, const char* mem
         else t << name;
     }
     copy_text(s.needed_path[k], sizeof s.needed_path[k], where);
-    copy_text(s.needed_name[k], sizeof s.needed_name[k], member);
     copy_text(s.needed_member[k], sizeof s.needed_member[k], member);
     size = m.original;
     return s.needed[k].data;
@@ -980,11 +1108,11 @@ bool boot_slide(kal_dir dir, unsigned long long& slide) {
 // and remembered by the file's identity, length and time, as an admission is.
 bool image_digest(search& s, const void* bytes, unsigned long long size, unsigned char out[32]) {
     const auto* b = static_cast<const unsigned char*>(bytes);
-    if (s.json && s.archive && b >= s.archive && b < s.archive + s.archive_size && s.member[0])
-        return okld_okb_digest(s.json, s.json_size, s.member, out) == 1;
-    for (unsigned k = 0; s.json && k < 16; ++k)
+    const okb& a = s.archive;
+    if (a.json && a.holds(b) && a.member[0]) return okld_okb_digest(a.json, a.json_size, a.member, out) == 1;
+    for (unsigned k = 0; a.json && k < 16; ++k)
         if (s.needed[k].data == b && s.needed_member[k][0])
-            return okld_okb_digest(s.json, s.json_size, s.needed_member[k], out) == 1;
+            return okld_okb_digest(a.json, a.json_size, s.needed_member[k], out) == 1;
     if (!s.ran_path[0] || !s.ran.data || b < s.ran.data || b >= s.ran.data + s.ran.size) return false;
     kal_dir dir{};
     const char* rest = nullptr;
@@ -1055,7 +1183,7 @@ const char* placementless() {
 }
 
 bool local_place_of(search& s, const void* bytes, unsigned long long size, local_place& lp) {
-    if (placement_policy() != policy::local || !s.host.reserve_at) return false;
+    if (placement_policy() != policy::local || !g_program_host.reserve_at) return false;
     okld_u64 sealed = 0; okld_u32 count = 0;
     if (okld_placement(bytes, size, &sealed, &count) != 1 || count == 0) return false;
     if (!image_digest(s, bytes, size, lp.digest)) return false;
@@ -1289,15 +1417,7 @@ void start_making(const local_place& lp) {
     kal_close(kal_handle{KAL_KIND_PROCESS, (p).h});
 }
 
-using image_function = void (OKRUN_IMAGE_ABI*)(void);
 using image_main = int (OKRUN_IMAGE_ABI*)(void);
-// An initialiser or finaliser, in the image's floating-point state and then the
-// caller's again: a library's are called on a thread of the program that opens it.
-void call_image(void* fn, void*) {
-    const unsigned long long state = okrun_fp_enter();
-    reinterpret_cast<image_function>(fn)();
-    okrun_fp_leave(state);
-}
 
 // --- the runner that makes a snapshot ------------------------------------------------
 
@@ -1465,12 +1585,14 @@ void make_room(const local_place& lp, kal_u64 bytes) {
     if (!local_place_of(s, bytes, size, lp)) seal_refused("the image is not placed at a base of this boot");
     g_making = &lp;
     if (!prepare_local(s, bytes, size, lp)) seal_refused("its data for this boot's base cannot be prepared");
-    s.host.resolve = [](const char* n, void*) { return seal_resolve(n); };
-    s.host.debugger = 0;
-    s.host.prefetch = 0;
+    okld_host& host = g_program_host;
+    seal_image(bytes, size);
+    host.resolve = [](const char* n, void*) { return seal_resolve(n); };
+    host.debugger = 0;
+    host.prefetch = 0;
     okld_module* m = nullptr;
     okld_why reason{};
-    if (okld_load_prepared(bytes, size, name, &s.host, s.prepared.data, s.prepared.size, &m, &reason) != 0)
+    if (okld_load_prepared(bytes, size, name, &host, s.prepared.data, s.prepared.size, &m, &reason) != 0)
         seal_refused(reason.text);
     release_ran(s);
     int modules = 0;
@@ -1590,12 +1712,13 @@ int enter(search& s, const void* bytes, unsigned long long size, const char* nam
     state().carried = s.options && s.options->carried;
     state().loader = s.options ? s.options->loader : nullptr;
     state().started = true;
-    prepare_host(s, true);
+    okld_host& host = g_program_host;
+    prepare_host(host, s, true);
     const snapshotting snapshot = snapshot_mode();
     if (snapshot == snapshotting::make) make_snapshot(s, bytes, size, name);
     profile_phase("admitted");
-    profile_note("prefetch", s.host.prefetch == 2 ? "the touched pages and the data"
-                             : s.host.prefetch == 1 ? "the touched pages" : "nothing", 0);
+    profile_note("prefetch", host.prefetch == 2 ? "the touched pages and the data"
+                             : host.prefetch == 1 ? "the touched pages" : "nothing", 0);
     okld_module* m = nullptr;
     okld_why reason{};
     // FROM THE SNAPSHOT OF THIS BOOT'S BASE, where there is one; at that base
@@ -1607,7 +1730,7 @@ int enter(search& s, const void* bytes, unsigned long long size, const char* nam
     local_place lp;
     const bool local = local_place_of(s, bytes, size, lp);
     if (local && snapshot == snapshotting::use && snapshot_found(s, lp, snap)) {
-        loaded = okld_load_prepared(bytes, size, name, &s.host, s.prepared.data, s.prepared.size, &m, &reason);
+        loaded = okld_load_prepared(bytes, size, name, &host, s.prepared.data, s.prepared.size, &m, &reason);
         if (loaded == 0) from_snapshot = true;
         else {
             static char why_not[sizeof reason.text + 32];
@@ -1618,12 +1741,12 @@ int enter(search& s, const void* bytes, unsigned long long size, const char* nam
         }
     }
     if (loaded != 0 && local && prepare_local(s, bytes, size, lp)) {
-        loaded = okld_load_prepared(bytes, size, name, &s.host, s.prepared.data, s.prepared.size, &m, &reason);
+        loaded = okld_load_prepared(bytes, size, name, &host, s.prepared.data, s.prepared.size, &m, &reason);
         if (loaded != 0) { release_file(s.prepared); reason = okld_why{}; }
     }
     if (loaded != 0) {
         profile_note("placement", local ? "this boot's base could not be had" : placementless(), 0);
-        loaded = okld_load(bytes, size, name, &s.host, &m, &reason);
+        loaded = okld_load(bytes, size, name, &host, &m, &reason);
     }
     if (loaded != 0) {
         if (s.refusal[0]) text(why, cap) << name << ": " << s.refusal;
@@ -1632,23 +1755,12 @@ int enter(search& s, const void* bytes, unsigned long long size, const char* nam
     }
     void* entry = okld_entry(m);
     if (!entry) { text(why, cap) << name << ": the image has no entry"; return -1; }
+    okld_set_program(m);
     // The requests to end are the runner's from here, where the start can no
     // longer be refused, and one writes the call each task of the image waits
     // in (0.7, src/waits.cpp; 0.7.1: not before the image is loaded).
     watch_requests();
-    // Where the entry image's bytes can be read again (0.2): the file run, at
-    // the image's offset in it, or nowhere for bytes a program carries, which
-    // stay where they are.
-    {
-        const auto* b = static_cast<const unsigned char*>(bytes);
-        const bool fromRan = s.ran.data && b >= s.ran.data && b < s.ran.data + s.ran.size;
-        const char* expanded = nullptr;
-        for (unsigned k = 0; k < 16; ++k) if (s.needed[k].data == b && s.needed_member[k][0]) expanded = s.needed_path[k];
-        profile_loaded(name, bytes, size, expanded ? expanded : fromRan && s.ran_path[0] ? s.ran_path : nullptr,
-                       fromRan ? static_cast<kal_u64>(b - s.ran.data) : 0);
-    }
     profile_phase("loaded");
-    profile_settle();
     release_ran(s);
     // An image whose C library takes part, at this boot's base and without a
     // snapshot, has one made for the starts after this one.
@@ -1674,15 +1786,16 @@ int enter(search& s, const void* bytes, unsigned long long size, const char* nam
     profile_phase("initialised");
     const int status = reinterpret_cast<image_main>(entry)();
     profile_phase("main");
-    okld_finalise(m, &call_image, nullptr);
-    // The program ends with the image's tasks alone (0.7.1, src/waits.cpp).
-    stop_watching();
-    profile_finish();
-    kal_exit(status);
+    // What the program left open ends with it, the last started first; and the
+    // program with the image's tasks alone (0.7.1, src/waits.cpp).
+    oki_exit(status);
+    return -1;
 }
 
-// The directory a carried image's needs are found beside: the program's.
+// The directory of the program: of the image that was run, or of the program of
+// this system that carries one or opens a library.
 void program_directory(char* out, unsigned long cap) {
+    if (state().started && !state().carried) { copy_text(out, cap, g_search.directory); return; }
     char self[1024];
     const kal_intptr n = kal_env_image(self, sizeof self - 1);
     if (n <= 0 || n >= static_cast<kal_intptr>(sizeof self)) { copy_text(out, cap, "."); return; }
@@ -1691,70 +1804,102 @@ void program_directory(char* out, unsigned long cap) {
 }
 
 // An archive of images in memory: its manifest (when it has one), checked and,
-// where asked, its signature; this architecture's directory; the entry.
-int run_archive(search& s, const char* entry, const char* name, int argc, const char* const* argv,
-                char* why, unsigned long long cap) {
+// where asked, its signature; and this architecture's directory. `entry'
+// receives the image the manifest enters.
+bool open_archive(okb& a, const char* name, const okrun_options* options, char (&entry)[128],
+                  char* why, unsigned long long cap) {
     okld_why reason{};
     okld_zip_member json{};
-    const int has_json = okld_zip_find(s.archive, s.archive_size, "okb.json", &json, &reason);
-    if (has_json < 0) { text(why, cap) << name << ": " << reason.text; return -1; }
+    entry[0] = 0;
+    const int has_json = okld_zip_find(a.bytes, a.size, "okb.json", &json, &reason);
+    if (has_json < 0) { text(why, cap) << name << ": " << reason.text; return false; }
+    copy_text(a.dir, sizeof a.dir, okrun_arch);
+    if (has_json != 0) return true;
     okld_okb_manifest manifest{};
-    if (has_json == 0) {
-        if (okld_okb_admit(s.archive, s.archive_size, &json, nullptr, 0, &reason) != 0
-            || okld_okb_read_manifest(s.archive + json.data, json.size, &manifest, &reason) != 0) {
-            text(why, cap) << name << ": " << reason.text;
-            return -1;
-        }
-        s.json = s.archive + json.data;
-        s.json_size = json.size;
-        // THE MANIFEST'S SIGNATURE covers every member's digest, so with each
-        // image's own it is what `require_signature' asks of the whole okb.
-        if (signature_required(s.options)) {
-            okld_zip_member sig{};
-            if (okld_zip_find(s.archive, s.archive_size, "okb.sig", &sig, &reason) != 0 || sig.size != 96
-                || okld_okb_admit(s.archive, s.archive_size, &sig, nullptr, 0, &reason) != 0) {
-                text(why, cap) << name << ": its okb.json is not signed (okb.sig), and a signature is required";
-                return -1;
-            }
-            const unsigned char* k = s.archive + sig.data;
-            if (okld_verify_message(k, s.json, s.json_size, k + 32) != 1) { text(why, cap) << name << ": the signature of its okb.json does not hold"; return -1; }
-            if (!key_is_trusted(s.options, k)) { text(why, cap) << name << ": its okb.json is signed by a key that is not trusted"; return -1; }
-        }
-        const okld_okb_arch* mine = nullptr;
-        for (okld_u32 i = 0; i < manifest.arch_count; ++i)
-            if (same(manifest.archs[i].name, okrun_arch)) mine = &manifest.archs[i];
-        if (!mine) {
-            text t(why, cap);
-            t << name << " holds no image for " << okrun_arch << " (it holds";
-            for (okld_u32 i = 0; i < manifest.arch_count; ++i) t << " " << manifest.archs[i].name;
-            t << ")";
-            return -1;
-        }
-        copy_text(s.arch_dir, sizeof s.arch_dir, mine->dir);
-        if (!entry) entry = mine->entry;
-    } else {
-        copy_text(s.arch_dir, sizeof s.arch_dir, okrun_arch);
+    if (okld_okb_admit(a.bytes, a.size, &json, nullptr, 0, &reason) != 0
+        || okld_okb_read_manifest(a.bytes + json.data, json.size, &manifest, &reason) != 0) {
+        text(why, cap) << name << ": " << reason.text;
+        return false;
     }
-    if (!entry || !*entry) { text(why, cap) << name << ": no entry is named, and it has no okb.json that names one"; return -1; }
-    unsigned long long size = 0;
-    s.refusal[0] = 0;
-    const void* bytes = archive_image(s, entry, size);
-    if (!bytes) {
-        // A refusal names the member; the archive is named before it when it
-        // has a name of its own (a file).
+    a.json = a.bytes + json.data;
+    a.json_size = json.size;
+    // THE MANIFEST'S SIGNATURE covers every member's digest, so with each
+    // image's own it is what `require_signature' asks of the whole okb.
+    if (signature_required(options)) {
+        okld_zip_member sig{};
+        if (okld_zip_find(a.bytes, a.size, "okb.sig", &sig, &reason) != 0 || sig.size != 96
+            || okld_okb_admit(a.bytes, a.size, &sig, nullptr, 0, &reason) != 0) {
+            text(why, cap) << name << ": its okb.json is not signed (okb.sig), and a signature is required";
+            return false;
+        }
+        const unsigned char* k = a.bytes + sig.data;
+        if (okld_verify_message(k, a.json, a.json_size, k + 32) != 1) { text(why, cap) << name << ": the signature of its okb.json does not hold"; return false; }
+        if (!key_is_trusted(options, k)) { text(why, cap) << name << ": its okb.json is signed by a key that is not trusted"; return false; }
+    }
+    const okld_okb_arch* mine = nullptr;
+    for (okld_u32 i = 0; i < manifest.arch_count; ++i)
+        if (same(manifest.archs[i].name, okrun_arch)) mine = &manifest.archs[i];
+    if (!mine) {
         text t(why, cap);
-        if (!same(name, entry)) t << name << ": ";
-        if (s.refusal[0]) t << s.refusal;
-        else t << "no member " << entry << " (in " << s.arch_dir << "/ or at the root)";
-        return -1;
+        t << name << " holds no image for " << okrun_arch << " (it holds";
+        for (okld_u32 i = 0; i < manifest.arch_count; ++i) t << " " << manifest.archs[i].name;
+        t << ")";
+        return false;
     }
+    copy_text(a.dir, sizeof a.dir, mine->dir);
+    copy_text(entry, sizeof entry, mine->entry);
+    return true;
+}
+
+// The image an archive is entered by, or opened for.
+const void* archive_entry(search& s, okb& a, const char* entry, const char* name, unsigned long long& size,
+                          char* why, unsigned long long cap) {
+    if (!*entry) { text(why, cap) << name << ": no entry is named, and it has no okb.json that names one"; return nullptr; }
+    s.refusal[0] = 0;
+    if (const void* bytes = archive_image(s, a, entry, size)) return bytes;
+    // A refusal names the member; the archive is named before it when it
+    // has a name of its own (a file).
+    text t(why, cap);
+    if (!same(name, entry)) t << name << ": ";
+    if (s.refusal[0]) t << s.refusal;
+    else t << "no member " << entry << " (in " << a.dir << "/ or at the root)";
+    return nullptr;
+}
+
+int run_archive(search& s, const char* entry, const char* name, int argc, const char* const* argv,
+                char* why, unsigned long long cap) {
+    char stated[128];
+    if (!open_archive(s.archive, name, s.options, stated, why, cap)) return -1;
+    if (!entry) entry = stated;
+    unsigned long long size = 0;
+    const void* bytes = archive_entry(s, s.archive, entry, name, size, why, cap);
+    if (!bytes) return -1;
     const bool carried = s.options && s.options->carried;
     return enter(s, bytes, size, carried ? entry : name, argc, argv, why, cap);
 }
 
-// The search's state outlives the image: it is static for a run, which never
-// returns, and allocated for a library, which is closed.
+// THE PROGRAM'S SEARCH, which outlives its start: what the program carries, and
+// where it lies, is where the images it opens are looked for (find_by_name).
 search g_search;
+
+// The archive the program was run from: the bytes it carries, or its file again,
+// which stayed open (`release_ran').
+void open_program_archive(search& s) {
+    if (s.program.bytes) return;
+    const okb& a = g_search.archive;
+    if (a.bytes) { s.program = a; return; }
+    char why[8], entry[128];
+    if (!a.path[0] || !g_search.ran.open || !map_all(g_search.ran.file, s.program_file)) return;
+    s.program.bytes = s.program_file.data;
+    s.program.size = s.program_file.size;
+    copy_text(s.program.path, sizeof s.program.path, a.path);
+    if (!is_archive(s.program.bytes, s.program.size)
+        || !open_archive(s.program, a.path, g_search.options, entry, why, sizeof why)) {
+        release_bytes(s.program_file.data, s.program_file.size, 0);
+        s.program_file = {};
+        s.program = okb{};
+    }
+}
 
 }  // namespace
 
@@ -2106,8 +2251,9 @@ extern "C" int okrun_run_bytes(const void* bytes, unsigned long long size, const
     if (options && options->carried) program_directory(s.directory, sizeof s.directory);
     else directory_of(name, s.directory, sizeof s.directory);
     if (is_archive(bytes, size)) {
-        s.archive = static_cast<const unsigned char*>(bytes);
-        s.archive_size = size;
+        s.archive.bytes = static_cast<const unsigned char*>(bytes);
+        s.archive.size = size;
+        if (bytes == s.ran.data) copy_text(s.archive.path, sizeof s.archive.path, s.ran_path);
         return run_archive(s, nullptr, name, argc, argv, why, cap);
     }
     return enter(s, bytes, size, name, argc, argv, why, cap);
@@ -2119,7 +2265,6 @@ extern "C" int okrun_run_file(const char* path, int argc, const char* const* arg
     file_bytes f;
     if (!read_all(path, f, why, cap)) return -1;
     g_search.ran = f;
-    copy_text(g_search.ran_path, sizeof g_search.ran_path, path);
     // THE IMAGE'S NAME IS ABSOLUTE (0.7.1), as a program's of the system is
     // (kal_env_image): a name relative to where the runner was started stops
     // naming the image once the program works elsewhere, and an image starts
@@ -2132,6 +2277,7 @@ extern "C" int okrun_run_file(const char* path, int argc, const char* const* arg
         const kal_intptr n = kal_fs_resolved_name(dir, rest, length(rest), named, sizeof named - 1);
         if (n > 0 && n < static_cast<kal_intptr>(sizeof named - 1)) { named[n] = 0; name = named; }
     }
+    copy_text(g_search.ran_path, sizeof g_search.ran_path, name);
     const int status = okrun_run_bytes(f.data, f.size, name, argc, argv, options, why, cap);
     release_ran(g_search);
     return status;
@@ -2144,8 +2290,8 @@ extern "C" int okrun_run_okb_bytes(const void* bytes, unsigned long long size, c
     search& s = g_search;
     s.options = options;
     if (!is_archive(bytes, size)) { text(why, cap) << "the bytes are not an archive of images (docs/okb.md)"; return -1; }
-    s.archive = static_cast<const unsigned char*>(bytes);
-    s.archive_size = size;
+    s.archive.bytes = static_cast<const unsigned char*>(bytes);
+    s.archive.size = size;
     if (options && options->carried) program_directory(s.directory, sizeof s.directory);
     else if (argc > 0 && argv && argv[0]) directory_of(argv[0], s.directory, sizeof s.directory);
     else copy_text(s.directory, sizeof s.directory, ".");
@@ -2250,97 +2396,115 @@ extern "C" unsigned long long okrun_cache_reclaim(int all) {
     return bytes;
 }
 
-// --- libraries ------------------------------------------------------------------
+// --- opening an image (oki.h, 0.10) -------------------------------------------------
 
-struct okrun_library {
-    okld_module*  module = nullptr;
-    search        s;                  // `s.ran': the file it was read from, until it is loaded
-};
-
+namespace okrun {
 namespace {
 
-okrun_library* open_loaded(okrun_library* lib, const void* bytes, unsigned long long size, const char* name,
-                           char* why, unsigned long long cap) {
-    if (!admit(bytes, size, name, lib->s.options, why, cap)) return nullptr;
-    prepare_host(lib->s, false);
-    okld_why reason{};
-    if (okld_load(bytes, size, name, &lib->s.host, &lib->module, &reason) != 0) {
-        if (lib->s.refusal[0]) text(why, cap) << name << ": " << lib->s.refusal;
-        else text(why, cap) << name << ": " << reason.text;
-        return nullptr;
+// The search of one opening, and the files it holds, for as long as it takes.
+struct opening {
+    search* s;
+    explicit opening(const okrun_options* options) : s(static_cast<search*>(kal_alloc(sizeof(search), 16))) {
+        if (!s) return;
+        auto* b = reinterpret_cast<unsigned char*>(s);
+        for (unsigned long i = 0; i < sizeof(search); ++i) b[i] = 0;
+        s->options = options ? options : g_search.options;
     }
-    okld_initialise(lib->module, &call_image, nullptr);
-    // The file a library was read from is released once it is loaded.
-    release_ran(lib->s);
-    return lib;
-}
+    opening(const opening&) = delete;
+    opening& operator=(const opening&) = delete;
+    ~opening() {
+        if (!s) return;
+        release_ran(*s);
+        kal_free(s, sizeof(search), 16);
+    }
+};
 
-okrun_library* new_library(const okrun_options* options) {
-    auto* lib = static_cast<okrun_library*>(kal_alloc(sizeof(okrun_library), 16));
-    if (!lib) return nullptr;
-    auto* b = reinterpret_cast<unsigned char*>(lib);
-    for (unsigned long i = 0; i < sizeof(okrun_library); ++i) b[i] = 0;
-    lib->s.options = options;
-    return lib;
+// The bytes of an image opened by its name; the file they are in is the search's.
+bool find_opened(search& s, const char* name, found_image& f, char* why, unsigned long long cap) {
+    if (has_separator(name)) {
+        copy_text(f.path, sizeof f.path, name);
+        if (!read_all(name, f.file, why, cap)) return false;
+        f.bytes = f.file.data;
+        f.size = f.file.size;
+        return true;
+    }
+    if (find_by_name(s, name, f)) return true;
+    if (s.refusal[0]) { text(why, cap) << name << ": " << s.refusal; return false; }
+    char beside[1024];
+    program_directory(beside, sizeof beside);
+    text(why, cap) << name << " is not beside the program (" << beside << "), in its lib/" << okrun_arch
+                   << "/ or lib/, or in OKRUN_PATH";
+    return false;
 }
-
-void free_library(okrun_library* lib) {
-    if (!lib) return;
-    release_ran(lib->s);
-    kal_free(lib, sizeof(okrun_library), 16);
-}
-
-bool has_separator(const char* s) { for (; *s; ++s) if (separator(*s)) return true; return false; }
 
 }  // namespace
 
+void with_debug_file(const void* bytes, kal_u64 size, const char* name,
+                     void (*use)(const void* bytes, kal_u64 size, void* ctx), void* ctx) {
+    const unsigned char *id = nullptr, *its = nullptr;
+    okld_u32 length = 0, other = 0;
+    found_image f;
+    if (okld_build_id(bytes, size, &id, &length, nullptr) != 0 || !find_debug_file(name, id, length, f)) return;
+    if (okld_build_id(f.bytes, f.size, &its, &other, nullptr) == 0 && other == length && same_bytes(its, id, length))
+        use(f.bytes, f.size, ctx);
+    release_file(f.file);
+}
 
+okld_module* open_image(const char* name, const void* bytes, unsigned long long size, const okrun_options* options,
+                        unsigned flags, char* why, unsigned long long cap) {
+    const exclusive only;
+    if constexpr (kNative) if (!native_ready(why, cap)) return nullptr;
+    if (!bytes && !has_separator(name)) {
+        if (okld_module* held = okld_hold_named(name)) return opened(held, flags);
+        if (flags & OKI_HELD) { text(why, cap) << "the process holds no image " << name; return nullptr; }
+    }
+    const opening one(options);
+    if (!one.s) { text(why, cap) << "no memory to open " << name; return nullptr; }
+    search& s = *one.s;
+    found_image f;
+    f.bytes = bytes;
+    f.size = size;
+    s.given = static_cast<const unsigned char*>(bytes);
+    s.given_size = size;
+    if (!bytes && !find_opened(s, name, f, why, cap)) return nullptr;
+    // What it needs is looked for beside it.
+    if (f.path[0]) directory_of(f.path, s.directory, sizeof s.directory);
+    s.ran = f.file;
+    copy_text(s.ran_path, sizeof s.ran_path, f.path);
+    // An okb is opened as the image it names for this architecture.
+    if (is_archive(f.bytes, f.size)) {
+        s.archive.bytes = static_cast<const unsigned char*>(f.bytes);
+        s.archive.size = f.size;
+        copy_text(s.archive.path, sizeof s.archive.path, f.path);
+        char entry[128];
+        if (!open_archive(s.archive, name, s.options, entry, why, cap)
+            || !(f.bytes = archive_entry(s, s.archive, entry, name, f.size, why, cap))) return nullptr;
+    }
+    if (okld_module* held = okld_hold_content(f.bytes, f.size)) return opened(held, flags);
+    if (flags & OKI_HELD) { text(why, cap) << "the process does not hold " << name; return nullptr; }
+    if (!admit(f.bytes, f.size, name, s.options, why, cap)) return nullptr;
+    prepare_host(g_opened_host, s, false);
+    okld_module* m = nullptr;
+    okld_why reason{};
+    const char* called = f.path[0] ? f.path : name;
+    const int loaded = okld_load(f.bytes, f.size, called, &g_opened_host, &m, &reason);
+    g_opened_host.ctx = nullptr;
+    if (loaded != 0) {
+        text(why, cap) << name << ": " << (s.refusal[0] ? s.refusal : reason.text);
+        return nullptr;
+    }
+    return opened(m, flags);
+}
+
+}  // namespace okrun
+
+// A library of a program of this system, as it was before oki.h: the handle is
+// the image.
 extern "C" okrun_library* okrun_open_library(const char* path, const okrun_options* options,
                                              char* why, unsigned long long cap) {
-    okrun_library* lib = new_library(options);
-    if (!lib) { text(why, cap) << "no memory for a library"; return nullptr; }
-    file_bytes f;
-    char found[2048];
-    if (has_separator(path)) {
-        if (!read_all(path, f, why, cap)) { free_library(lib); return nullptr; }
-        copy_text(found, sizeof found, path);
-    } else {
-        // A bare name is the program's: beside it, then `lib/<arch>/', `lib/',
-        // OKRUN_PATH.
-        program_directory(lib->s.directory, sizeof lib->s.directory);
-        if (!find_file(lib->s, path, f, found, sizeof found)) {
-            text(why, cap) << path << " is not beside the program (" << lib->s.directory << "), in its lib/" << okrun_arch
-                           << "/ or lib/, or in OKRUN_PATH";
-            free_library(lib);
-            return nullptr;
-        }
-    }
-    directory_of(found, lib->s.directory, sizeof lib->s.directory);
-    lib->s.ran = f;
-    copy_text(lib->s.ran_path, sizeof lib->s.ran_path, found);
-    if (!open_loaded(lib, f.data, f.size, found, why, cap)) { free_library(lib); return nullptr; }
-    return lib;
+    return reinterpret_cast<okrun_library*>(open_image(path, nullptr, 0, options, 0, why, cap));
 }
-
 extern "C" okrun_library* okrun_open_library_bytes(const void* bytes, unsigned long long size, const char* name,
                                                    const okrun_options* options, char* why, unsigned long long cap) {
-    okrun_library* lib = new_library(options);
-    if (!lib) { text(why, cap) << "no memory for a library"; return nullptr; }
-    program_directory(lib->s.directory, sizeof lib->s.directory);
-    if (!open_loaded(lib, bytes, size, name, why, cap)) { free_library(lib); return nullptr; }
-    return lib;
+    return reinterpret_cast<okrun_library*>(open_image(name, bytes, size, options, 0, why, cap));
 }
-
-extern "C" void* okrun_symbol(okrun_library* lib, const char* name) {
-    return lib && lib->module ? okld_symbol(lib->module, name) : nullptr;
-}
-
-extern "C" void okrun_close(okrun_library* lib) {
-    if (!lib) return;
-    if (lib->module) {
-        okld_finalise(lib->module, &call_image, nullptr);
-        okld_unload(lib->module);
-    }
-    free_library(lib);
-}
-

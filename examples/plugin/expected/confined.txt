@@ -1,0 +1,64 @@
+name: blur #1
+  log: applying (on the calling thread; asked back: 4)
+  log: applying, said by a thread of the plugin's (on another thread; asked back: 4)
+applied: 4x1 10 15 25 35
+add: 5
+invalid_argument: a strength is not negative
+Failed: acme::Busy@acme.filter: a strength above one is too much
+  log: applying (on the calling thread; asked back: 4)
+  log: applying, said by a thread of the plugin's (on another thread; asked back: 4)
+applied: 4x1 10 15 25 35
+add: 5
+invalid_argument: a strength is not negative
+Failed: acme::Busy@acme.filter: a strength above one is too much
+buffer: 254 253 252 251, made 1
+again: blur #1
+held by a buffer: 254 253 252 251
+held by a failure
+let go
+after its thread: 7
+first: blur #1
+second: blur #1
+  log: applying (on the calling thread; asked back: 4)
+  log: applying, said by a thread of the plugin's (on another thread; asked back: 4)
+applied: 4x1 10 15 25 35
+add: 5
+invalid_argument: a strength is not negative
+Failed: acme::Busy@acme.filter: a strength above one is too much
+first still: blur #1
+parameter.okso was built for another form of this interface
+  acme::Filter
+    this program   2 acme::Image apply(const acme::Image&, double, acme::Log&)
+    the plugin     2 acme::Image apply(const acme::Image&, float, acme::Log&)
+order.okso was built for another form of this interface
+  acme::Filter
+    this program   1 std::string name() const
+    the plugin     1 acme::Image apply(const acme::Image&, double, acme::Log&)
+field.okso was built for another form of this interface
+  acme::Image
+    this program   std::int32_t height
+    the plugin     std::int32_t depth
+result.okso was built for another form of this interface
+  acme::Filter
+    this program   3 std::int32_t add(std::int32_t, std::int32_t) const
+    the plugin     3 std::int64_t add(std::int32_t, std::int32_t) const
+two.okso was built for another form of this interface
+  acme::Filter
+    this program   3 std::int32_t add(std::int32_t, std::int32_t) const
+    the plugin     3 std::int64_t add(std::int64_t, std::int64_t) const
+a crash: v1.okso: the plugin's program crashed
+and after: v1.okso: the plugin's program crashed
+an exit: v1.okso: the plugin's program ended with status 3
+and after: v1.okso: the plugin's program ended with status 3
+memory: v1.okso: the plugin's program used more than its 268435456 bytes
+and after: v1.okso: the plugin's program used more than its 268435456 bytes
+a call without end: v1.okso: a call took longer than 10 s; the plugin's program was ended
+and after: v1.okso: a call took longer than 10 s; the plugin's program was ended
+opened again: blur #1
+a buffer after a crash: 254 253 252 251
+reading outside: refused
+reading what was given: read
+writing beside the plugin: refused
+writing where it may: written
+the network: refused
+done

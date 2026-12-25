@@ -1,0 +1,13 @@
+atlas/atlas.hpp:103  atlas::sheet::append  [every system]  it uses `atlas::sheet::title_', whose bytes are the library's
+atlas/atlas.hpp:109  atlas::sheet::editable_title  [every system]  it returns a variable of a type of the C++ library, whose bytes are each side's own
+atlas/atlas.hpp:175  atlas::watcher  [every system]  a class with virtual functions, from which a class of the program cannot derive
+atlas/atlas.hpp:227  atlas::shared_title  [every system]  it returns a variable of a type of the C++ library, whose bytes are each side's own
+atlas/atlas.hpp:228  atlas::attach  [every system]  `extra' is a type of the C++ library that has no form at the boundary
+atlas/atlas.hpp:229  atlas::print  [every system]  `to' is a `FILE', which is of one side's C library
+atlas/atlas.hpp:230  atlas::log  [every system]  it takes `...', and nothing says what follows
+atlas/atlas.hpp:231  atlas::fill  [every system]  `into' is the address of an object of the C++ library, whose bytes are each side's own
+atlas/atlas.hpp:232  atlas::borrow  [every system]  `s' is a reference to an owner that stays the program's
+atlas/atlas.hpp:233  atlas::converted  [every system]  a template that the headers do not define
+atlas/atlas.hpp:234  atlas::precise  [macos, windows]  it returns a `long double', of which a program of this system has another form
+atlas/atlas.hpp:235  atlas::never_defined  [every system]  the image does not export it
+atlas/atlas.hpp:241  atlas::route::name  [every system]  a member of a type of the C++ library, whose bytes are each side's own

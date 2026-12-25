@@ -4,6 +4,7 @@
 #include <openkal.h>
 #include <okld.h>
 #include "runner.h"
+#include "version.inc"
 
 namespace okrun {
 
@@ -24,14 +25,21 @@ struct sentence {
     }
 };
 
-// The first name of the specification's an image requires that the ledger this
-// runner binds does not hold: one a later version declared. `kal_' is the
-// specification's prefix (clause 9).
-struct newer { const char* name = nullptr; };
+bool begins(const char* name, const char* prefix) {
+    for (; *prefix; ++name, ++prefix) if (*name != *prefix) return false;
+    return true;
+}
+
+// The first name an image requires that this runner does not have: one a later
+// version declared, of the specification (`kal_', its prefix; clause 9) or of
+// the loader (`oki_', oki.h).
+struct newer { const char* name = nullptr; bool loader = false; };
 void look(const char* name, void* ctx) {
     auto& found = *static_cast<newer*>(ctx);
-    if (found.name || name[0] != 'k' || name[1] != 'a' || name[2] != 'l' || name[3] != '_') return;
-    if (!ledger_holds(name)) found.name = name;
+    if (found.name) return;
+    const bool loader = begins(name, "oki_");
+    if (loader ? operation(name) != nullptr : !begins(name, "kal_") || ledger_holds(name)) return;
+    found = { name, loader };
 }
 
 // An interface by its position; 20 is 11's (clause 12.5).
@@ -57,6 +65,11 @@ bool admit_requirements(const void* bytes, unsigned long long size, const char* 
     okld_required_imports(bytes, size, &look, &found);
     if (found.name) {
         sentence s(why, cap);
+        if (found.loader) {
+            s << name << " needs a later okrun than this one, " << kRunnerVersion << " (" << found.name
+              << ")\n       update it: xlings install okrun";
+            return false;
+        }
         const kal_u64 stated = KAL_VERSION_MAKE(info.required_major, info.required_minor, info.required_patch);
         s << name << " needs ";
         if (stated > KAL_VERSION) {

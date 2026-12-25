@@ -69,7 +69,7 @@ with tempfile.TemporaryDirectory(prefix='okld-debugger-contract-', dir=os.enviro
         list(pool.map(dependency, ['dep-a', 'dep-b']))
     for name, retained in [('main-no-relocs', False), ('main-good', True)]:
         command = [args.cxx, *fixture_flags, '-g', str(source / 'main.cpp'), note,
-                   '-L', str(work / 'fixtures'), '-Wl,-e,program,--no-as-needed', *common_link]
+                   '-L', str(work / 'fixtures'), '-Wl,-e,program,--no-as-needed,--build-id=sha1', *common_link]
         if retained:
             command += ['-Wl,--emit-relocs']
         command += ['-l:dep-a.oke', '-l:dep-b.oke', '-o', str(work / 'fixtures' / (name + '.oke'))]

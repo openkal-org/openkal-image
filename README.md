@@ -10,8 +10,9 @@ okrun app.oke arguments...        # runs an image, or an okb: images of several 
 | Package | What it is |
 |---|---|
 | `openkal-tools` | `okrun`, which runs an image; `okld`, which checks, marks, signs and bundles one; `okprof`, which measures one |
-| `openkal-run` | `libokrun`, the runner as a library |
+| `openkal-run` | `libokrun`, the runner as a library, for a program that runs images or [uses them](docs/native.md) |
 | `openkal-ld` | `libokld`, the format: a reader, a checker, a signer and a loader, freestanding |
+| `openkal-interface` | the interface by which programs of Linux, macOS and Windows use a library in an image, made from its headers or modules ([docs](docs/interface.md)) |
 | `openkal-bind` | a build plugin: a library in an image, called from a program of any system ([docs](docs/bind.md)) |
 
 An image that a release of `okrun` runs, every later release runs. An older one refuses an image it cannot run
@@ -38,6 +39,8 @@ system that lets no ordinary program use a namespace it makes, an administrator 
 sudo okrun --prepare
 ```
 
-[Design notes](docs/design.md) | [the okb format](docs/okb.md) | [names](docs/names.md) |
-[debugging](docs/debugging.md) | [snapshots](docs/snapshot.md) |
+[Design notes](docs/design.md) | [the okb format](docs/okb.md) | [the images of a process](docs/images.md) |
+[a program of the system that uses images](docs/native.md) | [plugins](docs/plugin.md) |
+[interfaces that outlive a build](docs/abi.md) | [names](docs/names.md) | [debugging](docs/debugging.md) |
+[snapshots](docs/snapshot.md) |
 [the format itself](https://github.com/openkal-org/openkal/blob/main/SPEC.md) (SPEC clause 12). Apache-2.0.

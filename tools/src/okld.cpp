@@ -19,14 +19,16 @@
 //                                  reports `okrun --prof=touch' writes; a loader reads
 //                                  them in with their part. Before `okld sign'.
 //   okld debug-split <image> [-o <directory>]
-//                                  the image without what only a debugger reads (its
-//                                  section table and the sections it alone names), and
+//                                  the image without what only a debugger reads (the
+//                                  sections outside its segments; those within keep
+//                                  their table, which a linker reads a library by), and
 //                                  the whole of it as <directory>/.build-id/xx/rest.debug,
 //                                  named by the image's build-id as debuginfod names one
 //                                  (okgdb.py and oklldb.py look there). Before `okld note'.
 //   okld sign <image> <seed-file>  the signature note filled (Ed25519); prints the key
 //   okld keygen <seed-file>        a new seed, written; prints its public key
-//   okld inspect <image>           what the image is, and what a runner of it has to be
+//   okld inspect <image>           what the image is, what a runner of it has to be, and, of a plugin, a line
+//                                  `provides      <interface>' for each it states
 //   okld note-source               the assembly that lays down the five notes, for the link
 //   okld bundle <out.okb> [--name <n>] [--version <v>] [--entry <image>] [--sign <seed-file>] <image>...
 //                                  an okb (docs/okb.md): the images, by architecture, and
@@ -38,11 +40,16 @@
 //                                  image aligned, every digest, signature and image of the
 //                                  okb; one line per violation
 //
+//   okld abi list|check|update|exports
+//                                  the ledger of an interface that outlives a build
+//                                  (docs/abi.md; abi.cppm)
+//
 // It does not link: an image is linked by an ordinary linker (`ld.lld -shared').
 #include <zlib.h>
 import std;
 import openkal.ld;
 import openkal.run;
+import okld.abi;
 
 namespace {
 
@@ -99,6 +106,8 @@ struct needs {
     std::string by;         // a name first declared by `openkal'
     std::string replaced;   // a replaced name among them, or empty
     std::string unknown;    // a name the ledger does not hold, or empty
+    release loader{ 0, 0, 0 };   // the okrun that first had every operation of the loader among them (oki.h)
+    std::string loader_by;       // one first in it, or empty
 };
 
 const std::map<std::string_view, const okrun_name*>& ledger() {
@@ -116,6 +125,12 @@ needs needs_of(const std::vector<unsigned char>& image) {
     needs out;
     okld_required_imports(image.data(), image.size(), [](const char* name, void* c) {
         auto& n = *static_cast<needs*>(c);
+        if (std::string_view(name).starts_with("oki_")) {
+            const auto* own = std::ranges::find(kLoaderNames, std::string_view(name), [](const loader_name& l) { return std::string_view(l.name); });
+            if (own == std::end(kLoaderNames)) { if (n.unknown.empty()) n.unknown = name; }
+            else if (own->okrun > n.loader) { n.loader = own->okrun; n.loader_by = name; }
+            return;
+        }
         const auto it = ledger().find(name);
         if (it == ledger().end()) {
             n.interfaces |= okld_interface_of(name);
@@ -139,14 +154,85 @@ std::string text(const release& v) { return std::format("{}.{}.{}", v.major, v.m
 std::optional<release> runner_for(const needs& n) {
     for (const auto& r : kRunners) {
         if (r.openkal < n.openkal) continue;
-        if (!n.replaced.empty() && r.okrun < kAdaptingRunner) return kAdaptingRunner;
-        return r.okrun;
+        return std::max({ r.okrun, n.loader, n.replaced.empty() ? release{ 0, 0, 0 } : kAdaptingRunner });
     }
     return std::nullopt;
 }
 
+// The version nodes an image offers, or those it needs of others (docs/abi.md, "The
+// nodes"), each library's in the order of its versions.
+std::string nodes_of(const std::vector<unsigned char>& image, bool offered) {
+    struct order {
+        static std::tuple<std::string_view, unsigned long, unsigned long> of(std::string_view node) {
+            const auto at = node.rfind('_');
+            unsigned long major = 0, minor = 0;
+            if (at != std::string_view::npos) {
+                const auto [end, error] = std::from_chars(node.data() + at + 1, node.data() + node.size(), major);
+                if (error == std::errc{} && end != node.data() + node.size()) std::from_chars(end + 1, node.data() + node.size(), minor);
+            }
+            return { node.substr(0, at), major, minor };
+        }
+        bool operator()(std::string_view a, std::string_view b) const {
+            return std::tuple(of(a), a) < std::tuple(of(b), b);
+        }
+    };
+    struct { std::set<std::string, order> nodes; bool offered; } of{ {}, offered };
+    okld_why why{};
+    okld_dynamic_symbols(image.data(), image.size(), [](const okld_symbol_entry* s, void* c) {
+        auto& o = *static_cast<decltype(of)*>(c);
+        if (s->version && (s->defined != 0) == o.offered) o.nodes.insert(s->version);
+    }, &of, &why);
+    std::string out;
+    for (const auto& node : of.nodes) out += (out.empty() ? "" : " ") + node;
+    return out;
+}
+
+// What made the version what it is: the name of the specification, and the
+// loader's where the image asks for one.
+std::string reasons(const needs& n) {
+    return n.by + (n.loader_by.empty() ? "" : (n.by.empty() ? "" : ", ") + n.loader_by);
+}
+
 // The names the images given with `--with' export.
 std::set<std::string> g_elsewhere;
+
+// Which of them such an image gives under a version node, with the node and the
+// image's file, and which one of them gives under none.
+std::map<std::string, std::pair<std::string, std::string>> g_versioned;
+std::set<std::string> g_bare;
+
+bool given_by(const std::string& file, const std::vector<unsigned char>& image) {
+    okld_exports(image.data(), image.size(), [](const char* n, void*) { g_elsewhere.insert(n); }, nullptr);
+    okld_why why{};
+    const std::string name = std::filesystem::path(file).filename().string();
+    const int read = okld_dynamic_symbols(image.data(), image.size(), [](const okld_symbol_entry* s, void* c) {
+        if (!s->defined || s->hidden) return;
+        if (!s->version) g_bare.insert(s->name);
+        else g_versioned.try_emplace(s->name, s->version, *static_cast<const std::string*>(c));
+    }, const_cast<std::string*>(&name), &why);
+    if (read < 0) std::println(std::cerr, "okld: {}: {}", file, why.text);
+    return read >= 0;
+}
+
+// The names an image imports without a version that an image it needs gives
+// under one: its link could not read the versions there, and a loader binds the
+// name to whatever the other image offers by default at the time.
+int unversioned(const std::vector<unsigned char>& image) {
+    int found = 0;
+    okld_why why{};
+    if (okld_dynamic_symbols(image.data(), image.size(), [](const okld_symbol_entry* s, void* c) {
+            if (s->defined || s->version || surface().contains(s->name) || g_bare.contains(s->name)) return;
+            const auto it = g_versioned.find(s->name);
+            if (it == g_versioned.end()) return;
+            std::println(std::cerr, "okld: imports '{}' of {} without its version ({}): the library was linked where its versions could not be read",
+                         s->name, it->second.second, it->second.first);
+            ++*static_cast<int*>(c);
+        }, &found, &why) < 0) {
+        std::println(std::cerr, "okld: {}", why.text);
+        ++found;
+    }
+    return found;
+}
 
 int check(const std::vector<unsigned char>& image) {
     int failures = okld_check(image.data(), image.size(),
@@ -155,6 +241,7 @@ int check(const std::vector<unsigned char>& image) {
         [](const char* s, void*) { std::println(std::cerr, "okld: {}", s); }, nullptr);
     failures += okld_check_placement(image.data(), image.size(),
         [](const char* s, void*) { std::println(std::cerr, "okld: {}", s); }, nullptr);
+    if (!g_versioned.empty()) failures += unversioned(image);
     return failures == 0 ? 0 : 1;
 }
 
@@ -746,54 +833,39 @@ int debug_split(const std::vector<std::string>& args) {
         return 2;
     }
     auto image = read_file(args[1]);
-    if (!image || image->size() < 64) { std::println(std::cerr, "okld: {} cannot be read", args[1]); return 1; }
-    auto& b = *image;
-    std::uint64_t phoff = 0, shoff = 0; std::uint16_t phnum = 0;
-    std::memcpy(&phoff, b.data() + 32, 8); std::memcpy(&shoff, b.data() + 40, 8); std::memcpy(&phnum, b.data() + 56, 2);
-    if (shoff == 0) { std::println(std::cerr, "okld: {} has no section table: it is split already", args[1]); return 1; }
-    // The build-id: the GNU note of type 3 in a note segment.
-    std::string id;
-    std::uint64_t end = phoff + static_cast<std::uint64_t>(phnum) * 56;
-    for (unsigned i = 0; i < phnum; ++i) {
-        const auto* ph = b.data() + phoff + i * 56;
-        std::uint32_t type = 0; std::uint64_t off = 0, fs = 0;
-        std::memcpy(&type, ph, 4); std::memcpy(&off, ph + 8, 8); std::memcpy(&fs, ph + 32, 8);
-        if (off + fs > end) end = off + fs;
-        if (type != 4 /* PT_NOTE */) continue;
-        for (std::uint64_t at = off; at + 12 <= off + fs;) {
-            std::uint32_t namesz = 0, descsz = 0, ntype = 0;
-            std::memcpy(&namesz, b.data() + at, 4); std::memcpy(&descsz, b.data() + at + 4, 4); std::memcpy(&ntype, b.data() + at + 8, 4);
-            const std::uint64_t desc = at + 12 + ((namesz + 3u) & ~3u);
-            if (namesz == 4 && std::memcmp(b.data() + at + 12, "GNU", 4) == 0 && ntype == 3)
-                id = hex(b.data() + desc, descsz);
-            at = desc + ((descsz + 3u) & ~3u);
-        }
+    if (!image) { std::println(std::cerr, "okld: {} cannot be read", args[1]); return 1; }
+    const auto b = *image;   // the whole of it, for the debug file
+    okld_why why{};
+    const okld_u64 keep = okld_strip_sections(b.data(), b.size(), nullptr, 0, &why);
+    if (keep != 0) {
+        image->resize(keep);
+        okld_strip_sections(b.data(), b.size(), image->data(), keep, &why);
     }
-    if (id.size() < 4) {
-        std::println(std::cerr, "okld: {} has no build-id (link with --build-id)", args[1]);
+    const unsigned char* note = nullptr;
+    okld_u32 note_size = 0;
+    if (keep == 0 || okld_build_id(b.data(), b.size(), &note, &note_size, &why) != 0) {
+        std::println(std::cerr, "okld: {}: {}", args[1], why.text);
         return 1;
     }
+    const std::string id = hex(note, note_size);
+    if (id.size() < 4) { std::println(std::cerr, "okld: {}: its build-id is too short to name a file", args[1]); return 1; }
     const std::filesystem::path dir = args.size() == 4 ? std::filesystem::path(args[3]) : std::filesystem::path(args[1]).parent_path();
     const auto debug = dir / ".build-id" / id.substr(0, 2) / (id.substr(2) + ".debug");
     std::error_code ec;
     std::filesystem::create_directories(debug.parent_path(), ec);
     if (!write_file(debug.string(), b)) return 1;
-    // The image: its segments and what precedes them, no section table.
-    std::vector<unsigned char> kept(b.begin(), b.begin() + static_cast<std::ptrdiff_t>(std::min<std::uint64_t>(end, b.size())));
-    const std::uint64_t zero8 = 0; const std::uint16_t zero2 = 0;
-    std::memcpy(kept.data() + 40, &zero8, 8);   // e_shoff
-    std::memcpy(kept.data() + 60, &zero2, 2);   // e_shnum
-    std::memcpy(kept.data() + 62, &zero2, 2);   // e_shstrndx
-    if (!write_file(args[1], kept)) return 1;
-    std::println("{}: {} bytes kept; {} bytes for the debugger in {}", args[1], kept.size(), b.size(), debug.string());
+    // The image: its segments, what precedes them, and their sections' table.
+    if (!write_file(args[1], *image)) return 1;
+    std::println("{}: {} bytes kept; {} bytes for the debugger in {}", args[1], image->size(), b.size(), debug.string());
     return 0;
 }
 
 int main(int argc, char** argv) {
     const std::vector<std::string> args(argv + 1, argv + argc);
-    auto usage = [] { std::println(std::cerr, "usage: okld check|note|place|inspect <image> | touch <image> <report>... | debug-split <image> | sign <image> <seed-file> | keygen <seed-file> | note-source | bundle <out.okb> <image>... | bundle check <file.okb>"); return 2; };
+    auto usage = [] { std::println(std::cerr, "usage: okld check|note|place|inspect <image> | touch <image> <report>... | debug-split <image> | sign <image> <seed-file> | abi list|check|update|exports ... | keygen <seed-file> | note-source | bundle <out.okb> <image>... | bundle check <file.okb>"); return 2; };
     if (args.empty()) return usage();
     const auto& verb = args[0];
+    if (verb == "abi") return okld_abi::run(args);
 
     if (verb == "note-source") {
         std::print("{}",
@@ -839,7 +911,7 @@ int main(int argc, char** argv) {
             if (args[i] != "--with") return usage();
             auto other = read_file(args[i + 1]);
             if (!other) { std::println(std::cerr, "okld: {} cannot be read", args[i + 1]); return 1; }
-            okld_exports(other->data(), other->size(), [](const char* n, void*) { g_elsewhere.insert(n); }, nullptr);
+            if (!given_by(args[i + 1], *other)) return 1;
         }
         return check(*image);
     }
@@ -858,9 +930,9 @@ int main(int argc, char** argv) {
         if (!n.unknown.empty()) {
             std::println(std::cerr, "okld: {}: {} is not in this okld's ledger, so the image states no openkal version; "
                          "note it with a later okld", args[1], n.unknown);
-        } else if (!n.by.empty()) {
+        } else if (!reasons(n).empty()) {
             const auto runner = runner_for(n);
-            std::println("{}: needs openkal {} ({}), {}{}", args[1], text(n.openkal), n.by,
+            std::println("{}: needs openkal {} ({}), {}{}", args[1], text(n.openkal), reasons(n),
                          runner ? "okrun " + text(*runner) + " or later" : std::string("an okrun later than this okld knows"),
                          n.replaced.empty() ? std::string() : std::format("; {} is a replaced name", n.replaced));
         }
@@ -899,9 +971,16 @@ int main(int argc, char** argv) {
         okld_why why{};
         if (okld_read(image->data(), image->size(), &info, &why) != 0) { std::println(std::cerr, "okld: {}", why.text); return 1; }
         const char* arch = okld_okb_arch_of(info.machine);
+        okld_u32 length = 0;
+        if (const char* stated = okld_package(image->data(), image->size(), &length)) {
+            json_value package;
+            json_reader r{ std::string_view(stated, length) };
+            if (r.value(package)) std::println("package       {} {}", package.str("name"), package.str("version"));
+        }
         std::println("architecture  {}", arch ? arch : "other");
         std::println("format        {}", info.has_requirements ? std::format("{}.{}", info.format_major, info.format_minor) : std::string("no requirements note"));
         std::println("requires      {}", interfaces(info.interfaces));
+        for (const auto& one : okld_abi::provided_by(*image)) std::println("provides      {}", one.name);
         {
             const needs n = needs_of(*image);
             const release stated{ info.required_major, info.required_minor, info.required_patch };
@@ -910,15 +989,18 @@ int main(int argc, char** argv) {
                 std::println("openkal       {} ({} is not in this okld's ledger)",
                              stated > n.openkal ? text(stated) + " stated" : std::string("later than this okld knows"), n.unknown);
                 std::println("okrun         later than this okld knows");
-            } else if (n.by.empty()) {
+            } else if (reasons(n).empty()) {
                 std::println("openkal       none");
                 std::println("okrun         any");
             } else {
-                std::println("openkal       {} ({})", text(n.openkal), n.by);
-                std::println("okrun         {}{}", runner ? ">=" + text(*runner) : std::string("later than this okld knows"),
+                std::println("openkal       {}", n.by.empty() ? std::string("none") : std::format("{} ({})", text(n.openkal), n.by));
+                std::println("okrun         {}{}{}", runner ? ">=" + text(*runner) : std::string("later than this okld knows"),
+                             n.loader_by.empty() ? std::string() : std::format(" ({})", n.loader_by),
                              n.replaced.empty() ? std::string() : std::format(" ({} is a replaced name)", n.replaced));
             }
         }
+        if (const auto nodes = nodes_of(*image, true); !nodes.empty()) std::println("offers        {}", nodes);
+        if (const auto nodes = nodes_of(*image, false); !nodes.empty()) std::println("nodes         {}", nodes);
         unsigned char key[32];
         const int v = okld_verify(image->data(), image->size(), key);
         std::println("signature     {}", v == 1 ? "valid, by " + hex(key, 32) : v == 0 ? std::string("none") : std::string("PRESENT AND WRONG"));

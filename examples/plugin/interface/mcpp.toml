@@ -1,0 +1,20 @@
+# The interface of this example, a package of its own: its declarations (idl/) and what openidl-gen generated from
+# them beside each, which a build takes without a compiler that has reflection. PLUGIN_VARIANT selects a later or
+# another form of the interface, for the tests of what a host accepts (docs/plugin.md). `two' is version 2: a change
+# that is no addition, whose compat/ answers for the plugins of version 1.
+[package]
+namespace = "acme"
+name      = "filter"
+version   = "1.0.0"
+
+[build]
+sources = []
+
+[targets.filter]
+kind = "lib"
+
+[dependencies]
+openlifa.openidl = "^0.2.1"
+
+[build-dependencies]
+openlifa.openidl-gen = "^0.2.1"

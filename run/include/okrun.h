@@ -15,7 +15,10 @@ struct okrun_options {
     int                   require_signature;
     const unsigned char*  trusted;
     unsigned              trusted_count;
-    /* Announce the image to a debugger (GDB JIT interface). */
+    /* Announce each image to a debugger (GDB JIT interface, docs/debugging.md).
+     * 1: one that cannot be described to it is not loaded, and the reason is given;
+     * 2 (0.10): it is loaded without. 0: as OKRUN_DEBUGGER says, and in a program of
+     * this system as 2 while a debugger holds the process. */
     int                   debugger;
     /* The image is carried inside the program that runs it (a self-contained
      * program, M3): the image's own name (kal_env_image) is that program's,
@@ -111,6 +114,12 @@ struct okrun_library* okrun_open_library_bytes(const void* bytes, unsigned long 
                                                char* why, unsigned long long why_cap);
 /* The address of a name the library exports, or null. */
 void* okrun_symbol(struct okrun_library* library, const char* name);
+/* The same of the library and the images it needs, nearest first: what the C
+ * library of an image offers, where that is an image of its own (0.10). */
+void* okrun_find(struct okrun_library* library, const char* name);
+/* Whether an address lies in an image: a function that does is of the image's
+ * convention, whoever holds its address (0.10). */
+int   okrun_in_image(const void* address);
 /* Runs the library's finalisers and unloads it, and the images it needed that
  * nothing else holds. */
 void  okrun_close(struct okrun_library* library);
@@ -121,6 +130,39 @@ void  okrun_close(struct okrun_library* library);
  * each call between the two. */
 unsigned long long okrun_call_enter(void);
 void okrun_call_leave(unsigned long long state);
+
+/* --- a program of this system that uses images (0.10, the feature `native') --
+ *
+ * A PROGRAM THAT IS NOT AN IMAGE and calls the functions of some: a library
+ * published as one, used by a program of Linux, macOS or Windows
+ * (docs/native.md). With the feature `native' of this package its threads and
+ * its end are told to the images:
+ *
+ *   - a thread that has called an image (`okrun_call_enter') ends in the
+ *     images' run-times as well (oki.h, `oki_at_end');
+ *   - the images end where the program does (`exit', a return from main), after
+ *     every object of the program's that was made later than the first of them
+ *     was opened: their objects are destroyed, their streams flushed;
+ *   - an image that calls its `exit' ends the program as the program's own does.
+ *
+ * WHOEVER COMPOSES THE PROGRAM DEFINES TWO NAMES IN IT, facts of the link and
+ * not arranged as it runs, so that an object of the program made before main may
+ * use an image already:
+ *
+ *   okrun_program_images    the images the program carries, which are found by
+ *                           their names before any file; of none, where they are
+ *                           beside it;
+ *   openkal_process_lent    (openkal/process.h) 1 where openkal is in the
+ *                           program for its images alone: the process stays as the
+ *                           program arranged it (openkal clause 10.2).
+ *
+ * A program that mcpp composes defines neither: the feature `carried' of this package
+ * reads the images where mcpp has put them. */
+struct okrun_carried {
+    const struct okrun_image* images;
+    unsigned long             count;
+};
+extern const struct okrun_carried okrun_program_images;
 
 /* --- a measurement (0.2) --------------------------------------------------- */
 

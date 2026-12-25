@@ -32,6 +32,10 @@ inline void fill(void* d, unsigned char v, size n) {
 inline bool equal(const char* a, const char* b) {
     for (;; ++a, ++b) { if (*a != *b) return false; if (!*a) return true; }
 }
+inline bool equal(const unsigned char* a, const unsigned char* b, size n) {
+    for (size i = 0; i < n; ++i) if (a[i] != b[i]) return false;
+    return true;
+}
 inline bool starts(const char* a, const char* prefix) {
     for (; *prefix; ++a, ++prefix) if (*a != *prefix) return false;
     return true;

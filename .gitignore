@@ -4,3 +4,6 @@ mcpp.lock
 examples/bind/mathlib/lib/
 __pycache__/
 okprof-*.json
+examples/interface/*/library/
+examples/interface/*/images/
+examples/interface/*/generated/

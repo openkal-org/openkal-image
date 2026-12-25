@@ -1,0 +1,47 @@
+[package]
+namespace   = "mcpplibs"
+name        = "openkal-plugin"
+version     = "0.10.0"
+description = "openkal.plugin: plugins of C and C++ programs. A plugin is an image that provides an interface described by openidl; its host reads the description before any of the image has run."
+license     = "Apache-2.0"
+authors     = ["mcpplibs"]
+repo        = "https://github.com/openkal-org/openkal-image"
+# okplug's, the program it brings along.
+mcpp        = ">=2026.12.26.1"
+
+[targets.openkal-plugin]
+kind = "lib"
+
+# A program of Linux, macOS or Windows states two facts of its link (openkal-run's docs/native.md): `opened'
+# states them for a program that opens its plugins and carries no image. One that lists images of
+# its own switches it off by `default-features = false' and states them itself.
+[features]
+default = ["opened"]
+opened  = { forward = ["openkal-run/opened"] }
+
+[dependencies]
+openlifa.openidl = "^0.2.0"
+openkal = "^0.27.5"
+# The program a plugin runs in apart from its host: built for the host's target and put beside it.
+openkal-plugin-okplug = { path = "okplug", artifacts = ["okplug"] }
+
+# A program of Linux, macOS or Windows carries the loader, and tells it of its threads and its end.
+[target.'cfg(not(os = "openkal"))'.dependencies]
+openkal-run = { path = "../run", features = ["native"] }
+
+[build]
+sources      = ["src/*.cppm", "src/*.cpp"]
+# The names of the loader (../ld/include/oki.h) are bound where an image is loaded: the header is all this package
+# needs of openkal-ld. A dependency on that package would put two versions of it in an image whose C library carries
+# a loader of its own.
+include_dirs = ["include", "../ld/include"]
+
+# What an image and a program of this system do differently: how a call enters an image, and that
+# only an image provides an interface.
+[target.'cfg(os = "openkal")'.build]
+sources = ["src/image/*.cpp"]
+# What only a plugin apart needs is imported weakly in an image (src/optional.h).
+cxxflags = ["-DOPENKAL_PLUGIN_IMAGE=1"]
+
+[target.'cfg(not(os = "openkal"))'.build]
+sources = ["src/native/*.cpp"]

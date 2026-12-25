@@ -1,7 +1,7 @@
 [package]
 namespace   = "mcpplibs"
 name        = "openkal-tools"
-version     = "0.9.3"
+version     = "0.10.0"
 description = "okrun, which runs an ok image on this system, and okld, the format's tool on a build machine (check, note, sign, inspect)."
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
@@ -9,7 +9,7 @@ repo        = "https://github.com/openkal-org/openkal-image"
 
 [dependencies]
 openkal-run = { path = "../run" }
-openkal-ld  = { path = "../ld" }
+openkal-ld  = { path = "../ld", features = ["ledger"] }
 # The specification whose ledger the runner binds and the implementations it is
 # released with, where these tools are the root (the programs of a release). A
 # platform names one of each for its whole group and is released after the runner
@@ -20,10 +20,10 @@ openkal     = { version = "0.27.5", override = true }
 openkal-linux = { version = "0.28.10", override = true }
 
 [target.'cfg(os = "macos")'.dependencies]
-openkal-macos = { version = "0.25.3", override = true }
+openkal-macos = { version = "0.25.7", override = true }
 
 [target.'cfg(os = "windows")'.dependencies]
-openkal-windows = { version = "0.24.7", override = true }
+openkal-windows = { version = "0.24.8", override = true }
 
 # The compressor of `okld bundle --compress' (0.4): zlib's DEFLATE. The runner
 # expands with libokld's own (freestanding) reader.
@@ -43,8 +43,10 @@ main = "src/okld.cpp"
 kind = "bin"
 main = "src/okprof.cpp"
 
+# The modules of the package: `okld abi' (okld.abi) and how these programs
+# start another (openkal.tools.start).
 [build]
-sources = []
+sources = ["src/*.cppm"]
 
 # THE IMAGE'S MAIN THREAD IS THE RUNNER'S (0.5.2): an image is entered on okrun's
 # main thread, whose stack on Windows is the executable's reservation, 1 MiB by
@@ -60,3 +62,17 @@ ldflags = ["-Wl,/STACK:8650752"]
 
 [target.'cfg(all(windows, env = "gnu"))'.build]
 ldflags = ["-Wl,--stack,8650752"]
+
+# A PROGRAM HOLDS WHAT IT CALLS. The package's three programs link one build of
+# libokld, with the feature `ledger' that only okld calls, and one build of the
+# package's modules, `okld abi' among them; code is compiled a function to a
+# section, so okrun holds none of what it does not call where the linker is asked
+# to drop what nothing refers to. Not asked on Windows: GNU ld for PE drops the
+# default of a weak definition with it. The debugger's information of the
+# standard library's members that `okld abi' names is dropped too: okrun is
+# packed unstripped, for the symbols a debugger finds it by.
+[target.'cfg(os = "linux")'.build]
+ldflags = ["-Wl,--gc-sections", "-Wl,--strip-debug"]
+
+[target.'cfg(os = "macos")'.build]
+ldflags = ["-Wl,-dead_strip"]

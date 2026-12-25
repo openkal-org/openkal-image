@@ -19,9 +19,16 @@ struct dyn  { i64 tag; u64 val; };
 struct sym  { u32 name; u8 info, other; u16 shndx; u64 value, size; };
 struct rela { u64 offset, info; i64 addend; };
 struct nhdr { u32 namesz, descsz, type; };
+// The versions of names, of both classes: the nodes an image defines, and those
+// it uses of each image it needs. `next' and `aux' are distances from the record.
+struct verdef  { u16 version, flags, number, count; u32 hash, aux, next; };
+struct verdaux { u32 name, next; };
+struct verneed { u16 version, count; u32 file, aux, next; };
+struct vernaux { u32 hash; u16 flags, number; u32 name, next; };
 
 static_assert(sizeof(ehdr) == 64 && sizeof(phdr) == 56 && sizeof(shdr) == 64);
 static_assert(sizeof(dyn) == 16 && sizeof(sym) == 24 && sizeof(rela) == 24);
+static_assert(sizeof(verdef) == 20 && sizeof(verdaux) == 8 && sizeof(verneed) == 16 && sizeof(vernaux) == 16);
 
 // THE THIRTY-TWO BIT CLASS (ELFCLASS32), an i386 image's (SPEC 5.5, 12.2). A view
 // widens its header, program headers and dynamic table into the forms above when
@@ -55,7 +62,11 @@ enum : i64 {
     dt_init_array = 25, dt_fini_array = 26, dt_init_arraysz = 27, dt_fini_arraysz = 28,
     dt_flags = 30, dt_relrsz = 35, dt_relr = 36, dt_relrent = 37,
     dt_gnu_hash = 0x6ffffef5,
+    dt_versym = 0x6ffffff0, dt_verdef = 0x6ffffffc, dt_verdefnum = 0x6ffffffd,
+    dt_verneed = 0x6ffffffe, dt_verneednum = 0x6fffffff,
 };
+// Of a node: the image's own name rather than a version; and a use the image may do without.
+enum : u16 { ver_base = 1, ver_weak = 2 };
 enum : u64 { df_textrel = 0x4 };
 enum : u8 { stb_local = 0, stb_global = 1, stb_weak = 2 };
 enum : u16 { shn_undef = 0, shn_abs = 0xfff1 };

@@ -1,6 +1,7 @@
 // Reading and checking an image: bytes only, nothing mapped (clause 12.2,
 // 12.4). A tool on any build machine reads images through this.
 #include <okld.h>
+#include <oki_names.h>
 #include "image.h"
 
 namespace okld {
@@ -103,7 +104,8 @@ bool open(const void* bytes, size n, view& v, char* why, size cap) {
     return true;
 }
 
-unsigned char* find_note(const view& v, unsigned char* writable, elf::u32 type, elf::u32* descsz) {
+unsigned char* find_note(const view& v, unsigned char* writable, elf::u32 type, elf::u32* descsz, const char* owner) {
+    const size namesz = length(owner) + 1;
     for (unsigned i = 0; i < v.eh->phnum; ++i) {
         const auto& p = v.ph[i];
         if (p.type != elf::pt_note) continue;
@@ -115,7 +117,7 @@ unsigned char* find_note(const view& v, unsigned char* writable, elf::u32 type, 
             const elf::u64 desc_at = name_at + ((n->namesz + 3u) & ~3u);
             const elf::u64 next = desc_at + ((n->descsz + 3u) & ~3u);
             if (next > end || next > v.len) break;
-            if (n->namesz == 8 && equal(reinterpret_cast<const char*>(v.data + name_at), "OPENKAL") && n->type == type) {
+            if (n->type == type && n->namesz == namesz && equal(reinterpret_cast<const char*>(v.data + name_at), owner)) {
                 if (descsz) *descsz = n->descsz;
                 return writable ? writable + desc_at : const_cast<unsigned char*>(v.data + desc_at);
             }
@@ -182,6 +184,21 @@ extern "C" int okld_read(const void* bytes, okld_size n, okld_info* out, okld_wh
     return 0;
 }
 
+extern "C" int okld_build_id(const void* bytes, okld_size length_, const unsigned char** id, okld_u32* id_size,
+                             okld_why* why) {
+    view v;
+    if (!open(bytes, length_, v, why ? why->text : nullptr, why ? sizeof why->text : 0)) return -1;
+    elf::u32 n = 0;
+    const auto* found = find_note(v, nullptr, 3 /* NT_GNU_BUILD_ID */, &n, "GNU");
+    if (!found || n == 0) {
+        if (why) sentence(why->text, sizeof why->text) << "it has no build-id (link with --build-id)";
+        return -1;
+    }
+    *id = found;
+    *id_size = n;
+    return 0;
+}
+
 namespace {
 void each_import(const void* bytes, okld_size n, bool weak_too, void (*each)(const char*, void*), void* ctx) {
     view v;
@@ -214,7 +231,26 @@ extern "C" void okld_exports(const void* bytes, okld_size n, void (*each)(const 
             if (const char* name = v.string(s.name); name && *name) each(name, ctx);
 }
 
+// WHAT THE LOADER OFFERS OF ITSELF (oki.h), in the order of its declarations.
+extern "C" const char* const* okld_loader_names(okld_size* count) {
+    static const char* const names[] = {
+#define NAME(n) #n,
+        OKI_NAMES(NAME)
+#undef NAME
+    };
+    if (count) *count = sizeof names / sizeof names[0];
+    return names;
+}
+
 namespace {
+bool loader_has(const char* name) {
+    if (!starts(name, "oki_")) return false;
+    okld_size n = 0;
+    const char* const* names = okld_loader_names(&n);
+    while (n > 0) if (equal(names[--n], name)) return true;
+    return false;
+}
+
 struct checker {
     okld_report report; void* ctx; int failures = 0;
     void fail(const char* s) { ++failures; if (report) report(s, ctx); }
@@ -335,7 +371,8 @@ extern "C" int okld_check(const void* bytes, okld_size n, okld_name_test known_k
     types(elf::dt_rela, elf::dt_relasz);
     types(elf::dt_jmprel, elf::dt_pltrelsz);
 
-    // Imports: kal_* that the specification declares, or another image's.
+    // Imports: kal_* that the specification declares, the loader's own names
+    // (oki.h), or another image's.
     const auto count = v.symbol_count();
     elf::sym sk{};
     for (size k = 1; k < count && v.symbol(k, sk); ++k) {
@@ -344,9 +381,9 @@ extern "C" int okld_check(const void* bytes, okld_size n, okld_name_test known_k
         if (!name || !*name) continue;
         const bool kal = starts(name, "kal_") && (!known_kal || known_kal(name, ctx));
         const bool other = exported_elsewhere && exported_elsewhere(name, ctx);
-        if (!kal && !other && elf::st_bind(sk.info) != elf::stb_weak) {
+        if (!kal && !other && !loader_has(name) && elf::st_bind(sk.info) != elf::stb_weak) {
             sentence s(why, sizeof why);
-            s << "imports '" << name << "', which is neither a name openkal declares nor one another image exports (SPEC 12.2)";
+            s << "imports '" << name << "', which is neither a name openkal declares, nor the loader's, nor one another image exports (SPEC 12.2)";
             c.fail(why);
         }
     }

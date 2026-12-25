@@ -6,7 +6,10 @@
 // OKRUN_HAS_<INTERFACE> and OKRUN_COMPILED_INTERFACES (build.mcpp, 0.6).
 #include "provided.inc"
 struct okrun_options;   // okrun.h
+struct okrun_image;
 struct okld_info;       // okld.h
+struct okld_module;
+struct oki_image;       // oki.h
 
 // ONE INTERFACE, TWO RUNNERS (0.6.3). This header, bindings.cpp and adapters.cpp are both
 // runners'. The full runner (full/) reads images from files, keeps a cache of their placements and
@@ -41,6 +44,70 @@ bool ledger_holds(const char* name);
 bool admit_requirements(const void* bytes, unsigned long long size, const char* name, const okld_info& info,
                         char* why, unsigned long long cap);
 
+// --- the images of the process (0.10, oki.h, src/images.cpp) ---------------
+//
+// While it is held, no other task opens, starts or ends an image.
+struct exclusive {
+    exclusive();
+    exclusive(const exclusive&) = delete;
+    exclusive& operator=(const exclusive&) = delete;
+    ~exclusive();
+};
+// Enters an initialiser or a finaliser of an image (okld_initialise's `call').
+void call_image(void* fn, void*);
+// Tells whoever asked (oki.h, `oki_at_end'), the last started first: the calling
+// task uses the images no more, or the program ends.
+enum class ended { task, program };
+void tell_ends(ended what);
+// A task the runner started for an image has returned from its entry: the run-times of other images, which
+// cannot see that, are told. `own' is the image the entry is of.
+void task_ends(oki_image* own);
+// One holder of an image fewer, where the image may not end: the last goes with the
+// next image that is opened or closed.
+void let_go_here(oki_image* image);
+// The images end where they lie: who asked is told, then each image ends, the
+// last started first. A second call finds nothing left to do.
+void end_images();
+// An image found by its name, or in `bytes' where they are given, held once
+// more or loaded, and what `flags' ask of it done (OKI_*); null, with the reason
+// in `why'. `options': null for those the process runs its images by. Each
+// runner's own (full/, core/).
+okld_module* open_image(const char* name, const void* bytes, unsigned long long size, const okrun_options* options,
+                        unsigned flags, char* why, unsigned long long cap);
+// What `flags' ask of an image that is loaded: offered to the others, started.
+okld_module* opened(okld_module* m, unsigned flags);
+// The loader's operations as an image is given them: all, and one by its name.
+const binding* operations(unsigned long& count);
+void* operation(const char* name);
+
+// --- a program of this system that uses images (0.10, the feature `native', src/native/) ---
+#if defined(MCPP_FEATURE_NATIVE)
+inline constexpr bool kNative = true;
+#else
+inline constexpr bool kNative = false;
+#endif
+// What the process has to have before an image of it is started; false with the reason.
+bool native_ready(char* why, unsigned long long cap);
+// The calling thread uses an image: its end will be told to those who asked.
+void native_call();
+// Whether the system tells of this thread's end now, under a lock of its own.
+bool native_may_not_wait();
+// The program's own exit, which ends the images; returns where it is under way already.
+void native_exit(int status);
+// The bytes of an image the program carries, by its name; null where it carries none.
+const void* native_image(const char* name, unsigned long long& size);
+// Whether a debugger holds this process now (src/native/debugger_*.cpp).
+bool native_traced();
+// How images are announced to a debugger (okld_host::debugger): as the options say, else OKRUN_DEBUGGER,
+// else, in such a program, as far as they can be while a debugger holds it (src/images.cpp).
+int announcing(const okrun_options* options);
+
+inline void say(char* why, unsigned long long cap, const char* s) {
+    unsigned long long i = 0;
+    for (; cap && s[i] && i + 1 < cap; ++i) why[i] = s[i];
+    if (cap) why[i] = 0;
+}
+
 // --- a measurement, and the names of addresses (0.2, src/prof.cpp) ---------
 //
 // What OKRUN_PROF (or `okrun --prof') asks for, read once: `calls' binds each
@@ -66,14 +133,17 @@ void record_call(unsigned long index, kal_u64 ns);
 int  profile_counter(const char* name, kal_uintptr len, const volatile kal_u64* cell);
 void profile_mark(const char* name, kal_uintptr len, int begin);
 void profile_finish();
-// An image's bytes, while they are at hand, for the symbols a measurement and
-// openkal.debug name (`source' and `offset' say where they can be read again:
-// a file the image is read from, at an offset; null for bytes that stay where
-// they are --- an image a program carries).
-void profile_loaded(const char* name, const void* bytes, kal_u64 size,
-                    const char* source, kal_u64 offset);
-void profile_settle();
+// AN IMAGE HAS COME, AND LEFT (okld_host), for the names of its addresses, which a
+// measurement and openkal.debug ask for. Its bytes are at hand while the first is
+// called; they are read again from `file', at `offset', or `stay' where they are.
+void profile_came(okld_module* m, const void* bytes, kal_u64 size, const char* file, kal_u64 offset, bool stay);
+void profile_left(okld_module* m);
 kal_intptr symbolize(kal_uintptr address, char* out, kal_uintptr cap, kal_uintptr* start);
+// WHAT `okld debug-split' KEPT APART FROM AN IMAGE (docs/debugging.md, src/full/run.cpp): the file named
+// by the image's build-id, given to `use' where one is found --- beside the image (`name' is that of
+// its file, or a name alone), beside the program, in a directory of OKRUN_DEBUG_PATH.
+void with_debug_file(const void* bytes, kal_u64 size, const char* name,
+                     void (*use)(const void* bytes, kal_u64 size, void* ctx), void* ctx);
 // A name as openkal names things: the supplied directory that is the longest
 // prefix of it, and the rest (src/run.cpp).
 bool locate_path(const char* path, kal_dir& dir, const char*& rest);
@@ -145,6 +215,8 @@ const kal_u32* requests_taken();
 // snapshot with the name it was asked (`seal_refused', src/run.cpp).
 inline constexpr kal_uintptr kSealContext = static_cast<kal_uintptr>(0x5ea1ed0000000001ull);
 [[noreturn]] void seal_refused(const char* what);
+// The image a snapshot is made of: which of the loader's operations it requires.
+void    seal_image(const void* bytes, unsigned long long size);
 void    seal_begin(kal_u64 image_end);
 // The arena's addresses, [lo, hi): all the environment gave it.
 void    seal_arena(kal_u64& lo, kal_u64& hi);
