@@ -133,11 +133,9 @@ openidl::Buffer Link::get_buffer(openidl::Reader& in) {
         throw openidl::Malformed("openidl: a buffer that is nowhere");
     const kal_file file{ arrived.handles[arrived.next].h };
     arrived.handles[arrived.next++].h = 0;
-    // The other program states the size; a file shorter than it would fault where it is read.
-    kal_u64 length = 0;
-    std::shared_ptr<std::byte> memory;
-    if (kal_fs_seek(file, 0, KAL_SEEK_END, &length) == kal_ok && length >= size)
-        memory = mapped(file, static_cast<std::size_t>(size));
+    // The other program states the size. A mapping longer than its file is refused by the call (openkal, map.h), and the
+    // file is asked nothing else: where such memory is reached by mapping only, it has no position (clause 7.23).
+    std::shared_ptr<std::byte> memory = mapped(file, static_cast<std::size_t>(size));
     if (!memory) {
         kal_close(kal_handle{ KAL_KIND_FILE, file.h });
         throw openidl::Malformed("openidl: a buffer that is not of its size");

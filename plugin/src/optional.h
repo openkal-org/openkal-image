@@ -12,7 +12,6 @@
 #pragma weak kal_fs_preopen
 #pragma weak kal_fs_preopen_count
 #pragma weak kal_fs_props
-#pragma weak kal_fs_seek
 #pragma weak kal_fs_truncate
 #pragma weak kal_map_file
 #pragma weak kal_map_release
