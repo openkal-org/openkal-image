@@ -84,9 +84,10 @@ zero where there is no run-time type information). A function is written by its 
 its class (`area()const`), so a class that overrides what its base declares fills the slot with the same
 entry, and a changed order, an inserted or a removed function changes the line. A destructor is `~`, the one
 that also releases `~deleting`, a pure function `pure`, a deleted one `deleted`, the type information
-`typeinfo`, and a thunk `thunk:` and its function. A function the image holds no name for is `?`: an image
-that has been split for the debugger names only what it offers, and `check` and `update` say so where a
-table is to be held, rather than pass.
+`typeinfo`, and a thunk `thunk:` and its function. A function the image holds no name for is `?`, and
+`check` and `update` say so where a table is to be held, rather than pass. An image that `okld debug-split`
+wrote names only what it offers; the names of its hidden functions are in the debug file, and `--debug
+<directory>`, the directory `debug-split` was given, reads them from `<directory>/.build-id/xx/rest.debug`.
 
 ### Layouts and constants
 
@@ -162,6 +163,7 @@ okld abi exports <ledger> --library <LIB>                 the linker's version s
                  [--open] [--arch <arch>]
 
 <measured>:      --headers <dir or header>... [--type <type>]... -- <compiler> <flag>...
+--debug <directory>  of list, check and update: the debug files of a split image
 ```
 
 Without `<measured>`, layouts and constants are neither listed, checked nor added.

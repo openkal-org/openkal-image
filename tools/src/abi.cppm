@@ -6,6 +6,7 @@
 //   okld abi exports <ledger> --library <LIB> [--open] [--arch <arch>]
 //
 //   <measured>: --headers <dir or header>... [--type <type>]... -- <compiler> <flag>...
+//   --debug <directory>: the debug files `okld debug-split' wrote, for the names of its image.
 //
 // An image is read by libokld (okld_dynamic_symbols), never here. A header is
 // compiled, never parsed: what it states of a type or a constant is what the
@@ -424,6 +425,26 @@ void gather(const fs::path& at, std::vector<fs::path>& files) {
 
 std::string including(const fs::path& file) { return std::format("#include \"{}\"\n", file.generic_string()); }
 
+// The lines, counted from one, of a source of `#include' lines whose header an
+// error of `diagnostics' is in: clang names the line by which a file is reached
+// before the errors in it.
+std::set<std::size_t> failing_includes(const std::string& diagnostics) {
+    std::set<std::size_t> out;
+    std::size_t from = 0;
+    const auto line_after = [](const std::string& text, std::string_view key) {
+        return text.starts_with(key) ? std::strtoull(text.c_str() + key.size(), nullptr, 10) : 0ull;
+    };
+    for (const auto& line : split_lines(diagnostics)) {
+        if (const auto at = line_after(line, "In file included from <stdin>:")) from = at;
+        else if (line.find(": note:") != std::string::npos) from = 0;
+        else if (line.find("error:") != std::string::npos) {
+            const auto at = line_after(line, "<stdin>:");
+            if (at || from) out.insert(at ? at : from);
+        }
+    }
+    return out;
+}
+
 headers headers_of(const std::vector<std::string>& named, const compiler& cc) {
     headers out;
     for (const auto& name : named) {
@@ -435,16 +456,28 @@ headers headers_of(const std::vector<std::string>& named, const compiler& cc) {
     }
     std::ranges::sort(out.files);
     out.files.erase(std::ranges::unique(out.files).begin(), out.files.end());
-    for (const auto& f : out.files) out.prelude += including(f);
-    const auto compiles = [&](const std::string& source) { return cc.run({ "-fsyntax-only" }, source).ok; };
-    if (out.files.empty() || compiles(out.prelude)) return out;
-    // One at a time, so that one that does not compile is left out by name.
-    std::string prelude;
+    const auto left_out = [](const fs::path& f) {
+        std::println(stderr, "okld: {} does not compile after the headers before it: it is measured as far as they include it",
+                     f.string());
+    };
+    const auto compiles = [&](const std::string& source) { return cc.run({ "-fsyntax-only" }, source); };
+    // All at once, without those an error is in, until what is left compiles.
+    for (auto kept = out.files;;) {
+        std::string prelude;
+        for (const auto& f : kept) prelude += including(f);
+        const auto done = kept.empty() ? captured{ true, true, {}, {}, {} } : compiles(prelude);
+        if (done.ok) { out.prelude = std::move(prelude); return out; }
+        const auto failing = failing_includes(done.err);
+        if (failing.empty() || *failing.rbegin() > kept.size()) break;
+        for (auto it = failing.rbegin(); it != failing.rend(); ++it) {
+            left_out(kept[*it - 1]);
+            kept.erase(kept.begin() + static_cast<std::ptrdiff_t>(*it - 1));
+        }
+    }
+    // Where an error names no line that includes: one header at a time.
     for (const auto& f : out.files)
-        if (compiles(prelude + including(f))) prelude += including(f);
-        else std::println(stderr, "okld: {} does not compile after the headers before it: it is measured as far as they include it",
-                          f.string());
-    out.prelude = std::move(prelude);
+        if (compiles(out.prelude + including(f)).ok) out.prelude += including(f);
+        else left_out(f);
     return out;
 }
 
@@ -816,7 +849,10 @@ std::string entry_of(const std::string& name) {
 
 // Each virtual table the image offers: `<table> <entry>...'. An entry whose
 // function has no name in the image is `?', which holds nothing.
-std::map<std::string, std::string> tables_of(const std::string& path) {
+// The names are those of the file's symbol table, where it has one, those it
+// offers, and, for an image `okld debug-split' wrote, those of its debug file
+// below `debug'.
+std::map<std::string, std::string> tables_of(const std::string& path, const std::string& debug) {
     const auto bytes = bytes_of(path);
     if (!bytes) throw cannot{ std::format("{} cannot be read", path) };
     struct table { std::string name; std::uint64_t value, size; const unsigned char* data; };
@@ -831,10 +867,25 @@ std::map<std::string, std::string> tables_of(const std::string& path) {
         }
     } r;
     okld_why why{};
-    // The names of the file's symbol table, where it has one, and those it offers.
-    okld_symbols(bytes->data(), bytes->size(), [](okld_u64 value, okld_u64, const char* name, void* c) {
-        static_cast<read*>(c)->called(value, name);
-    }, &r);
+    const auto names = [&r](const auto& of) {
+        okld_symbols(of.data(), of.size(), [](okld_u64 value, okld_u64, const char* name, void* c) {
+            static_cast<read*>(c)->called(value, name);
+        }, &r);
+    };
+    names(*bytes);
+    if (!debug.empty()) {
+        const unsigned char* id = nullptr;
+        okld_u32 length = 0;
+        if (okld_build_id(bytes->data(), bytes->size(), &id, &length, &why) != 0 || length < 2)
+            throw cannot{ std::format("{}: no build-id names its debug file", path) };
+        std::string digits;
+        for (okld_u32 i = 0; i < length; ++i) digits += std::format("{:02x}", id[i]);
+        const auto file = fs::path(debug) / ".build-id" / digits.substr(0, 2) / (digits.substr(2) + ".debug");
+        const auto whole = bytes_of(file.string());
+        if (!whole) throw cannot{ std::format("{} cannot be read: it is where `okld debug-split' writes the debug file of {}",
+                                              file.string(), path) };
+        names(*whole);
+    }
     int status = okld_dynamic_symbols(bytes->data(), bytes->size(), [](const okld_symbol_entry* s, void* c) {
         auto& into = *static_cast<read*>(c);
         if (!s->defined) return;
@@ -967,13 +1018,14 @@ constexpr std::string_view kUsage =
     "       okld abi check <ledger> [<image>] [<measured>] [--since <earlier ledger>]\n"
     "       okld abi update <ledger> <image> [<measured>] --version <x.y.z> [--group <word>] [--per-arch]\n"
     "       okld abi exports <ledger> --library <LIB> [--open] [--arch <arch>]\n"
-    "       <measured>: --headers <dir>... [--type <type>]... -- <compiler> <flag>...";
+    "       <measured>: --headers <dir>... [--type <type>]... -- <compiler> <flag>...\n"
+    "       --debug <directory>, of list, check and update: where `okld debug-split' wrote the image's names";
 
 command command_of(const std::vector<std::string>& args) {
     static const std::map<std::string, std::pair<std::set<std::string>, std::set<std::string>>> takes = {
-        { "list", { {}, {} } },
-        { "check", { { "--since" }, {} } },
-        { "update", { { "--version", "--group" }, { "--per-arch" } } },
+        { "list", { { "--debug" }, {} } },
+        { "check", { { "--since", "--debug" }, {} } },
+        { "update", { { "--version", "--group", "--debug" }, { "--per-arch" } } },
         { "exports", { { "--library", "--arch" }, { "--open" } } },
     };
     command out;
@@ -1072,6 +1124,11 @@ bool unnamed(const std::string& line) {
 }
 
 // The facts a ledger states that are no longer so. What is new is free.
+std::string unnamed_slot(const std::string& table, const std::string& line) {
+    return std::format("{}: a slot of the table has no name in the image, and cannot be held: `{}' (an image `okld "
+                       "debug-split' wrote has these names in its debug file: --debug <directory>)", table, line);
+}
+
 std::vector<std::string> facts_against(const ledger& l, const std::string& list,
                                        const std::map<std::string, std::string>& now) {
     std::vector<std::string> out;
@@ -1087,7 +1144,7 @@ std::vector<std::string> facts_against(const ledger& l, const std::string& list,
                 out.push_back(std::format("{}: {} states `{}', and the headers declare no such {}", key, name, s.text,
                                           list == "layouts" ? "type" : "integer constant"));
         } else if (list == "tables" && unnamed(it->second)) {
-            out.push_back(std::format("{}: a slot of the table has no name in the image, and cannot be held: `{}'", key, it->second));
+            out.push_back(unnamed_slot(key, it->second));
         } else if (it->second != s.text) {
             out.push_back(std::format("{}: {} states `{}', and it is `{}'", key, name, s.text, it->second));
         }
@@ -1117,7 +1174,7 @@ void write_list(const fs::path& file, const std::string& list, const std::map<st
 int list(const command& c) {
     if (c.paths.size() != 1) throw cannot{ std::string(kUsage) };
     const auto image = image_at(c.paths[0]);
-    const auto tables = tables_of(c.paths[0]);
+    const auto tables = tables_of(c.paths[0], c.value("--debug"));
     const auto facts = measure(c, image.arch, nullptr);
     std::println("# names");
     for (const auto& o : image.names)
@@ -1148,7 +1205,7 @@ int check_ledger(const command& c) {
         std::ranges::move(names_against(n, *image), std::back_inserter(out));
         std::ranges::move(requires_against(l, *image), std::back_inserter(out));
         if (const auto file = l.file_of("tables"); !file.empty() && fs::exists(file))
-            std::ranges::move(facts_against(l, "tables", tables_of(c.paths[1])), std::back_inserter(out));
+            std::ranges::move(facts_against(l, "tables", tables_of(c.paths[1], c.value("--debug"))), std::back_inserter(out));
         if (const auto facts = measure(c, image->arch, &l)) {
             std::ranges::move(facts_against(l, "layouts", facts->layouts), std::back_inserter(out));
             std::ranges::move(facts_against(l, "constants", facts->constants), std::back_inserter(out));
@@ -1259,10 +1316,10 @@ int update(const command& c) {
     need_measured(c, l);
     std::map<std::string, std::map<std::string, std::string>> lists;
     if (l.directory) {
-        lists.emplace("tables", tables_of(c.paths[1]));
+        lists.emplace("tables", tables_of(c.paths[1], c.value("--debug")));
         for (const auto& [name, line] : lists["tables"])
             if (unnamed(line))
-                u.refused.push_back(std::format("{}: a slot of the table has no name in the image, and cannot be held: `{}'", name, line));
+                u.refused.push_back(unnamed_slot(name, line));
         if (auto facts = measure(c, image.arch, &l)) {
             lists.emplace("layouts", std::move(facts->layouts));
             lists.emplace("constants", std::move(facts->constants));

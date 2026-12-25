@@ -11,7 +11,10 @@ is examples/ledger/abi. The cases:
   - each change a major version may not make is named, one at a time: a name, an
     import, a field, a constant, the order of a virtual table's entries; a
     class's own definition of an entry it had is no change;
-  - a table whose entries the image holds no name for is not passed;
+  - a table whose entries the image holds no name for is not passed; those of a
+    split image are read from its debug file with --debug;
+  - a header that does not compile after the others is named and left out, and
+    the rest are measured;
   - a new link does not find a withdrawn name, and with --okrun a program built
     against 1.0 runs with 1.1;
   - a ledger without an image is checked alone, and against an earlier one;
@@ -240,8 +243,12 @@ with tempfile.TemporaryDirectory() as scratch:
                             ['--undefined-version', '--build-id'], split=True)
     done = abi('check', committed, split_unnamed, *measured('CHANGE_UNNAMED'))
     holds('a table with an entry that has no name is not passed',
-          done.returncode == 1 and '_ZTVN6shapes5shapeE: a slot of the table has no name in the image' in done.stdout,
-          done.stdout + done.stderr)
+          done.returncode == 1 and '_ZTVN6shapes5shapeE: a slot of the table has no name in the image' in done.stdout
+          and '--debug <directory>' in done.stdout, done.stdout + done.stderr)
+    done = abi('list', split_unnamed, '--debug', split_unnamed.parent / 'debug')
+    tables = done.stdout.partition('# tables.txt\n')[2]
+    holds("the debug file of a split image names its table's entries",
+          done.returncode == 0 and '_ZTVN6shapes5shapeE ' in tables and '?' not in tables, done.stdout + done.stderr)
 
     # A withdrawn name: not for a new link, and still there for what was built.
     program = [compile(example / 'app.c', ['SHAPES_1_0']), compile(note, [])]
@@ -269,6 +276,21 @@ with tempfile.TemporaryDirectory() as scratch:
         ran = run([args.okrun.resolve(), late], cwd=work)
         holds('one linked against 1.1 all the same is not run', ran.returncode != 0 and 'shapes_scale' in ran.stderr,
               ran.stdout + ran.stderr)
+
+    # Headers of which one does not compile: the error is in what it includes.
+    mixed = work / 'mixed'
+    (mixed / 'bits').mkdir(parents=True)
+    (mixed / 'a.h').write_text('struct mixed_a { int first; };\n')
+    (mixed / 'broken.h').write_text('#include "bits/inner.h"\n')
+    (mixed / 'bits' / 'inner.h').write_text('#error "not for this target"\n')
+    (mixed / 'z.h').write_text('struct mixed_z { long last; };\n')
+    done = abi('list', current, '--headers', mixed, '--', args.clang, '--no-default-config', '-x', 'c',
+               f'--target={args.arch}-unknown-none-elf', '-ffreestanding', '-nostdlibinc')
+    holds('a header that does not compile is named, and the others are measured',
+          done.returncode == 0 and f'{mixed.resolve() / "broken.h"} does not compile' in done.stderr
+          and 'a.h does not' not in done.stderr and 'z.h does not' not in done.stderr
+          and '\nstruct mixed_a 4 4 first@0\n' in done.stdout and '\nstruct mixed_z 8 8 last@0\n' in done.stdout,
+          done.stdout + done.stderr)
 
     # A library split for the debugger, and one without its section table.
     split = library(work / 'split', '1.1', script=script(committed, 'split.ver'), more=['--build-id'], split=True)
