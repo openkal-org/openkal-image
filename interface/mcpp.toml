@@ -8,10 +8,13 @@ authors     = ["mcpplibs"]
 repo        = "https://github.com/openkal-org/openkal-image"
 mcpp        = ">=2026.12.13.1"
 
-# What reads the headers and writes the interface, as modules: the program below and the build plugin
-# mcpplibs.openkal-bind are made of them.
+# What reads the headers and writes the interface, as the module `openkal.interface': the program below
+# and the build plugin mcpplibs.openkal-bind are made of it.
 [targets.okinterface]
 kind = "lib"
+
+[lib]
+path = "src/interface.cppm"
 
 # The program a platform names for its library packages, which `mcpp pack' runs (docs/interface.md).
 # It knows the engine by the two files between them and by nothing else.

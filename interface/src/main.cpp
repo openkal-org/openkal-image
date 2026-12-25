@@ -4,13 +4,7 @@
 // files between them are mcpp's SPEC-014 §6.1.
 import std;
 import nlohmann.json;
-import openkal.interface.c;
-import openkal.interface.cxx;
-import openkal.interface.image;
-import openkal.interface.reader;
-import openkal.interface.result;
-import openkal.interface.run;
-import openkal.interface.units;
+import openkal.interface;
 
 #define OKB_WORDS(x) #x
 #define OKB_TEXT(x) OKB_WORDS(x)

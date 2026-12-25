@@ -65,11 +65,7 @@ int bind(const library& lib);
 
 module :private;
 
-import openkal.interface.c;
-import openkal.interface.image;
-import openkal.interface.reader;
-import openkal.interface.result;
-import openkal.interface.run;
+import openkal.interface;
 
 namespace mcpp::mcpplibs::openkal_bind::detail {
 
