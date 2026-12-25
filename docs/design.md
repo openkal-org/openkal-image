@@ -343,7 +343,7 @@ as needing a later openkal.
 
 **The runner's version.** `okrun --version` states the runner's release, the openkal version of
 its ledger and the format version it loads; `--format json` states the same as one object,
-`{"okrun": "0.9.2", "openkal": "0.27.4", "format": "1.1"}`. Given an image, `--version` is the
+`{"okrun": "0.9.3", "openkal": "0.27.4", "format": "1.1"}`. Given an image, `--version` is the
 image's argument, as every argument after the image is.
 
 **What holds it.** `.github/scripts/compat.py` runs, on each of the four hosts, published images
