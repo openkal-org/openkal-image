@@ -13,7 +13,7 @@ result. Who uses the package needs neither this program nor clang.
 interface = ["openkal-interface", "{request}"]
 
 [platform.tools]
-openkal-interface = "openkal-interface@0.10.0"
+openkal-interface = "openkal-interface@0.10.2"
 ```
 
 [`examples/interface`](../examples/interface) has a library of C and one of C++ with a declaration for each rule below,
@@ -144,7 +144,9 @@ template of the headers can use what is.
 
 ## What a package states
 
-In `[package.metadata.interface]` of the library's package, where the headers do not say it:
+In `[package.metadata.interface]` of the library's package, where the headers do not say it. A package of an index
+writes the table in the `openkal` block of its descriptor, `openkal = { metadata = { interface = {…} } }`
+(mcpp 2026.12.26.1):
 
 | Key | Meaning |
 |---|---|

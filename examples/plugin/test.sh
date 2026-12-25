@@ -54,6 +54,10 @@ mkdir -p "$beside" "$environment/blur"
 cp "$plugins/grown.okso" "$beside/beside.okso"
 cp "$plugins/v1.okso" "$environment/blur/blur.okso"
 cp "$plugins/v1.okso" "$plugins/parameter.okso" "$environment/"
+# The run-time of a plugin's directory, where an installed package has it.
+for d in "$beside" "$environment" "$environment/blur"; do
+  mkdir -p "$d/lib/$(basename "$plugins")" && cp "$plugins/libokrt.okso" "$d/lib/$(basename "$plugins")/"
+done
 find_mode "$@"
 rm -rf "$beside"
 diff "$work/found" "$here/expected/find.txt" || { cat "$work/err"; echo "find: differs" >&2; exit 1; }

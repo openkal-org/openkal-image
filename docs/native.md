@@ -7,7 +7,7 @@ its threads and in its end:
 
 ```toml
 [dependencies]
-openkal-run = { version = "0.10.0", features = ["native"] }
+openkal-run = { version = "0.10.2", features = ["native"] }
 ```
 
 The feature refers to two things of the program's own C library: the end of a thread and `atexit`. `okrun`, a
@@ -32,11 +32,14 @@ extern "C" const int openkal_process_lent = 1;
 | `okrun_program_images` | the images the program carries in its own bytes; of none where they lie beside it. They are found by their names, by `okrun_open_library` and by the images that need them, before any file |
 | `openkal_process_lent` | the process is the program's: openkal is in the program for its images alone (openkal, clause 10.2) |
 
+A library image built for openkal with the platform's defaults takes the run-time of the C and C++ libraries,
+`libokrt.okso`: a program that composes its images itself carries it in the table too, or has it beside the program.
+
 **A program that mcpp composes states neither.** mcpp puts the images of the library packages it uses into the program
 as one block (mcpp SPEC-014 §6.1), which the feature `carried` of `openkal-run` reads; the process is the program's.
 
 ```toml
-openkal-run = { version = "0.10.0", features = ["carried"] }
+openkal-run = { version = "0.10.2", features = ["carried"] }
 ```
 
 A program that carries no image and only opens them states neither as well: the feature `opened` of `openkal-run`
