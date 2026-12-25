@@ -755,6 +755,10 @@ jobs:
       # THE PROCESS STAYS THE PROGRAM'S (0.10.0, docs/native.md): programs of this
       # system that carry two images, their threads and their end; and the system's
       # own debugger and profiler over them (docs/debugging.md).
+      # LLVM's LLDB of the runner's Windows is linked with this Python, which the runner has not.
+      - if: runner.os == 'Windows'
+        uses: actions/setup-python@v5
+        with: { python-version: '3.10' }
       - name: A program of this system that uses images (0.10.0)
         run: |
           mkdir -p examples/native/images
@@ -769,6 +773,8 @@ jobs:
           esac
           "$DEBUGGER" --version
           (cd examples/native && mcpp test)
+          # The other ABI of Windows, whose debugger is GDB.
+          [ "$RUNNER_OS" != Windows ] || (cd examples/native && DEBUGGER=gdb mcpp test --target x86_64-windows-gnu --profile gnu-odr)
       # Of C and of C++, by their headers and by modules; and one held to the tests it has of its own.
       - name: Libraries used by the interfaces made of theirs (0.10.0, docs/interface.md)
         timeout-minutes: 20

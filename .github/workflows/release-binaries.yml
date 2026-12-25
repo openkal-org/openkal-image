@@ -382,8 +382,8 @@ jobs:
           mkdir -p "$work"
           cd "$work"
           nm --defined-only "$PACKAGED_OKRUN_BIN" > symbols.log
-          grep -Eq ' [Tt] __jit_debug_register_code$' symbols.log
-          grep -Eq ' [BbDd] __jit_debug_descriptor$' symbols.log
+          grep -Eq ' [TtWw] __jit_debug_register_code$' symbols.log
+          grep -Eq ' [BbDdVv] __jit_debug_descriptor$' symbols.log
           cat > probe.c <<'C'
           __attribute__((visibility("default")))
           int ok_main(void) {

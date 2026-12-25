@@ -43,6 +43,10 @@ Breakpoint 1, sums_work (n=4) at image/sums.c:14
 
 LLDB takes the announcements once it is told to: `settings set plugin.jit-loader.gdb.enable on`, before `run`.
 
+On Windows a debugger writes its breakpoints into memory of the process's own and is refused by the code of a mapped
+file. A program that a debugger starts has its images in such memory (openkal-windows 0.24.8). A debugger attached
+later shows the images, which `OKRUN_DEBUGGER=1` announces, and stops in them at a hardware breakpoint alone.
+
 | Named value | What it states |
 |---|---|
 | `OKRUN_DEBUGGER` | `1`: announce the images, whoever runs them, and refuse one that cannot be described, with the reason; `0`: do not. Without it, `okrun` does as `--debugger` says, and a program of the system announces them, as far as each can be described, while a debugger holds it. A debugger that is to be attached later needs `1` |
@@ -70,6 +74,10 @@ The names of an image whose debug information is kept apart are those of its deb
 |---|---|---|---|
 | Linux x86-64 | GDB 18.1 | yes, from the released packages | yes |
 | Linux x86-64 | LLDB of CLion 2026.1.5.2 | yes | — |
+| Linux aarch64 | GDB 15.0 | — | yes |
+| macOS arm64 | LLDB 1700 | — | yes |
+| Windows x86-64, MSVC's ABI | LLDB 20.1.8, with the Python 3.10 it is linked with | — | yes; the frames of a program without a PDB are addresses |
+| Windows x86-64, MinGW | GDB 16.2 and 17.1 | — | yes; LLDB 20.1.8 does not find the announcements there |
 
 `examples/native` holds the program and its tests: the source line and the variables of an image that holds its
 debug information and of one whose debug file lies apart, and the profiler's names of both.

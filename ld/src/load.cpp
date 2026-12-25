@@ -13,9 +13,21 @@ using namespace okld;
 // A debugger sets a breakpoint on `__jit_debug_register_code' and reads the
 // descriptor; each entry is an object file whose addresses are where the image
 // is. gdb and lldb both read it (lldb: `settings set plugin.jit-loader.gdb.enable on').
+//
+// It finds the two by their names. A program of Windows exports them, since its
+// own symbols lie in a file that not every debugger reads. Elsewhere what else
+// makes code in the program may define them as well, LLVM's just-in-time
+// compiler for one: then there is one definition, and it serves both.
+#if defined(_WIN32)
+#define OKLD_FOR_DEBUGGERS __declspec(dllexport)
+#else
+#define OKLD_FOR_DEBUGGERS __attribute__((weak))
+#endif
 extern "C" {
 struct jit_code_entry { jit_code_entry* next; jit_code_entry* prev; const char* symfile_addr; unsigned long long symfile_size; };
 struct jit_descriptor { unsigned version; unsigned action_flag; jit_code_entry* relevant_entry; jit_code_entry* first_entry; };
+OKLD_FOR_DEBUGGERS extern jit_descriptor __jit_debug_descriptor;
+OKLD_FOR_DEBUGGERS void __jit_debug_register_code();
 [[gnu::used]] jit_descriptor __jit_debug_descriptor = { 1, 0, nullptr, nullptr };
 [[gnu::noinline, gnu::used]] void __jit_debug_register_code() { __asm__ __volatile__("" ::: "memory"); }
 }
