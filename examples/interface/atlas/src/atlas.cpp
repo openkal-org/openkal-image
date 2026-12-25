@@ -109,6 +109,10 @@ int chosen(long long) { return 88; }
 int chosen(int) { return 4; }
 int wide(std::int64_t) { return 64; }
 int wide(long long) { return 64; }
+int both(long a, std::int64_t b) { return static_cast<int>(a + b); }
+int both(long a, long long b) { return static_cast<int>(a + b); }
+int first_of(const long* all) { return static_cast<int>(*all); }
+int first_of(const long long* all) { return static_cast<int>(*all); }
 void fail(int how) {
     struct inside : std::invalid_argument { using std::invalid_argument::invalid_argument; };
     if (how == 0) throw unknown_place("Atlantis was not found", 42);

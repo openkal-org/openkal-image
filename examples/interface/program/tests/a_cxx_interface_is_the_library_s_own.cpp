@@ -205,6 +205,8 @@ UTest derived_from{"a class of the program derives from one of the library's", [
 UTest widths{"a long has the library's width", [] {
     expect(atlas::total(-(1LL << 40), 2) == -(1LL << 40) + 2);
     expect(atlas::chosen(1) == 4 && atlas::chosen(1LL) == 88 && atlas::chosen(1L) == 8 && atlas::wide(std::int64_t{ 1 }) == 64);
+    const long long several[] = { 7, 8 };
+    expect(atlas::both(2L, 3LL) == 5 && atlas::both(2L, std::int64_t{ 4 }) == 6 && atlas::first_of(several) == 7);
 }};
 
 UTest refused{"what cannot cross is refused where it is used", [] {

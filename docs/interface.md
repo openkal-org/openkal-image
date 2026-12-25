@@ -119,8 +119,9 @@ which its handlers see as what it derives from, and arrives as the object that w
 C++ library, a result that is a reference a program could change such an object by, a member of such a type that is
 public, a type without a form above, a template whose definition is not in the headers, a class with a virtual base.
 
-On Windows a `long` of the image and a `long long` are one type. Of two functions that differ by it alone, the one
-written with `long` takes the program's `long`, and one written with `int64_t` is absent there.
+On Windows a `long` of the image and a `long long` are one type, and so are, on macOS too, `int64_t` and a `long long`.
+Of two functions that differ by it alone, one that takes a `long` as a value takes the program's `long`, and one written
+with `int64_t`, or with a pointer to a `long`, is absent there.
 
 ### Modules
 

@@ -195,8 +195,12 @@ long total(long a, unsigned long b);
 int chosen(long);                                           // one of two that are one type on Windows
 int chosen(long long);
 int chosen(int);
-int wide(std::int64_t);                                      // the same, by the name of a width
+int wide(std::int64_t);                                      // the same, by the name of a width, and on macOS too
 int wide(long long);
+int both(long, std::int64_t);                                // the same, beside a `long' that does not tell them apart
+int both(long, long long);
+int first_of(const long* all);                               // the same behind a pointer, which cannot be widened
+int first_of(const long long* all);
 void fail(int how);
 const char* kept_text(const std::string& text);             // the library keeps the address of the characters
 inline int next_number() { static int n = 0; return ++n; }  // its state is the library's

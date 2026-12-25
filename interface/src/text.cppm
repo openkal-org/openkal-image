@@ -86,6 +86,9 @@ std::size_t statement_end(std::string_view text, const std::vector<token>& token
 // `text' as a literal of C.
 std::string c_string(std::string_view text);
 
+// Whether the compiler builds for one of `systems', as `#if' asks it.
+std::string on_one_of(const std::vector<std::string>& systems);
+
 }  // namespace okb
 
 module :private;
@@ -393,6 +396,12 @@ std::string c_string(std::string_view s) {
         else out += std::format("\\{:03o}", static_cast<unsigned char>(c));
     }
     return out + '"';
+}
+
+std::string on_one_of(const std::vector<std::string>& systems) {
+    std::string out;
+    for (const auto& s : systems) out += std::format("{}defined({})", out.empty() ? "" : " || ", s == "windows" ? "_WIN32" : s == "macos" ? "__APPLE__" : "__linux__");
+    return out;
 }
 
 }  // namespace okb

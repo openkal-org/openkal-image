@@ -90,7 +90,7 @@ struct routine_facts {
     std::vector<long> verdicts;           // of the result, then of each parameter
     bool copied = false;                  // it returns a constant reference to what crosses as a value
     bool own_long = false;                // its `long' is the program's, and is widened on the way
-    bool one_on_windows = false;          // the same as another there
+    std::vector<std::string> one_on;      // the systems of which another is the same function
 };
 
 // A constructor a class has from its base by `using base::base'.
@@ -411,35 +411,66 @@ struct cxx_side {
     }
     std::map<std::string, long> answered;
 
-    // TWO FUNCTIONS THAT ARE ONE ON WINDOWS. A `long' of the image has 64 bits, which `long long' has there. Where
-    // both are taken by functions of one name, the program's own `long' is the parameter of the one that says so,
-    // and is widened on the way; one that says `int64_t' is the other there.
-    void told_apart() {
-        std::map<std::string, std::vector<const routine*>> all;
+    // FUNCTIONS THAT ARE ONE ELSEWHERE. The names of a width of 64 bits stand for `long' in an image. On Windows they
+    // stand for `long long', which the image's `long' is there too, and on macOS some of them do. Of functions of one
+    // name that a system does not tell apart, those that take a `long' as a value take the program's own, widened on
+    // the way. Those that this leaves alike are one there, and the one that says the least of such words stays.
+    struct width { std::string_view name, windows, macos; };
+    static constexpr std::array<width, 14> widths{ {
+        { "okb_long", "long long", "long" },           { "okb_ulong", "unsigned long long", "unsigned long" },
+        { "int64_t", "long long", "long long" },       { "uint64_t", "unsigned long long", "unsigned long long" },
+        { "int_least64_t", "long long", "long long" }, { "uint_least64_t", "unsigned long long", "unsigned long long" },
+        { "int_fast64_t", "long long", "long long" },  { "uint_fast64_t", "unsigned long long", "unsigned long long" },
+        { "intmax_t", "long long", "long" },           { "uintmax_t", "unsigned long long", "unsigned long" },
+        { "intptr_t", "long long", "long" },           { "uintptr_t", "unsigned long long", "unsigned long" },
+        { "ptrdiff_t", "long long", "long" },          { "size_t", "unsigned long long", "unsigned long" },
+    } };
+    static const width* width_of(std::string_view word) {
+        const auto at = std::ranges::find_if(widths, [&](const width& w) { return w.name == word; });
+        return at == widths.end() ? nullptr : &*at;
+    }
+    static bool says_long(std::string_view type) { const auto t = with_widths(type, {}); return t.contains("okb_long") || t.contains("okb_ulong"); }
+    static bool widened(std::string_view type) { return says_long(type) && !type.contains('*') && (!type.ends_with('&') || type.contains("const")); }
+    static long says_such(const routine* u) {
+        return std::ranges::count_if(u->parameters, [](std::string_view p) { return says_long(p) || std::ranges::any_of(tokens_of(p), [&](const token& t) { return width_of(word_at(p, t)); }); });
+    }
+
+    // The parameters as the system's compiler has them, a `long' being the program's own or the image's.
+    static std::string parameters_on(const std::string& system, const routine& u, bool own_long) {
+        std::string out;
+        for (std::string_view type : u.parameters) {
+            if (type.starts_with("const ") && !type.ends_with('&') && !type.ends_with('*')) type.remove_prefix(6);
+            out += (out.empty() ? "" : ", ") + on_system(system, own_long && widened(type) ? std::string(type) : with_widths(type, {}));
+        }
+        return out;
+    }
+    static std::string on_system(const std::string& system, const std::string& type) {
+        std::string out;
+        for (const auto& t : tokens_of(type)) {
+            const auto* w = width_of(word_at(type, t));
+            if (w && out.ends_with("std::")) out.resize(out.size() - 5);
+            out += w ? (system == "windows" ? w->windows : w->macos) : std::string_view(type).substr(t.at, t.size);
+        }
+        return out;
+    }
+
+    void told_apart(const std::string& system) {
+        std::map<std::string, std::map<std::string, std::vector<const routine*>>> all;      // by the image's `long', then by the program's
         for (const auto& u : e.routines) {
             if (u->templated || u->deleted || !u->understood) continue;
-            std::string key = u->path() + "(";
-            for (const auto& p : u->parameters) key += on_windows(p) + ",";
-            all[key + ")" + u->qualifiers].push_back(u.get());
+            const auto name = std::format("{} {} ", u->path(), u->qualifiers);
+            all[name + parameters_on(system, *u, false)][parameters_on(system, *u, true)].push_back(u.get());
         }
-        for (const auto& [key, same] : all) {
-            if (same.size() < 2) continue;
-            for (const auto* u : same) {
-                const auto states = [&](std::string_view p) { return with_widths(p, {}) != p; };
-                if (std::ranges::any_of(u->parameters, states)) of_routine[u].own_long = true;
-                else if (std::ranges::any_of(u->parameters, [](const auto& p) { return p.contains("int64_t") || p.contains("size_t") || p.contains("ptr"); })) of_routine[u].one_on_windows = true;
-            }
-        }
+        for (const auto& [_, by_own_long] : all) one_of_each(system, by_own_long);
     }
-    static std::string on_windows(std::string_view type) {
-        auto t = with_widths(type.starts_with("const ") && !type.ends_with('&') && !type.ends_with('*') ? type.substr(6) : type, {});
-        for (const auto& [word, stands] : { std::pair<std::string_view, std::string_view>{ "okb_long", "long long" }, { "okb_ulong", "unsigned long long" }, { "std::int64_t", "long long" }, { "std::uint64_t", "unsigned long long" },
-                                            { "int64_t", "long long" }, { "uint64_t", "unsigned long long" }, { "std::size_t", "unsigned long long" }, { "size_t", "unsigned long long" }, { "std::ptrdiff_t", "long long" }, { "ptrdiff_t", "long long" } })
-            for (auto at = t.find(word); at != std::string::npos; at = t.find(word, at + stands.size())) {
-                const bool alone = (at == 0 || !(std::isalnum(static_cast<unsigned char>(t[at - 1])) || t[at - 1] == '_' || t[at - 1] == ':')) && (at + word.size() == t.size() || !(std::isalnum(static_cast<unsigned char>(t[at + word.size()])) || t[at + word.size()] == '_'));
-                if (alone) t.replace(at, word.size(), stands);
+    void one_of_each(const std::string& system, const std::map<std::string, std::vector<const routine*>>& by_own_long) {
+        for (const auto& [_, same] : by_own_long) {
+            const auto* stays = *std::ranges::min_element(same, [](const routine* a, const routine* b) { return says_such(a) < says_such(b); });
+            for (const auto* u : same) {
+                if (by_own_long.size() > 1 && std::ranges::any_of(u->parameters, widened)) of_routine[u].own_long = true;
+                if (u != stays) of_routine[u].one_on.push_back(system);
             }
-        return t;
+        }
     }
 
     // --- what becomes of each function -------------------------------------------------------------
@@ -886,13 +917,13 @@ struct cxx_side {
         std::map<int, std::vector<part>> kept;
         for (const auto& u : e.routines) {
             const auto& f = of_routine.at(u.get());
-            if (!f.own_long && !f.one_on_windows) continue;
+            if (!f.own_long && f.one_on.empty()) continue;
             for (const auto* n : u->all) {
                 if (n->at.header < 0) continue;
                 auto& h = in(n->at);
-                if (f.own_long) for (const auto& i : n->inner) if (i.is("ParmVarDecl")) kept[n->at.header].emplace_back(i.at.begin, i.at.end);
-                if (!f.one_on_windows) continue;
-                h.made.insert(with_export(h, n->at.begin), "\n#if !defined(_WIN32)\n");
+                if (f.own_long) for (const auto& i : n->inner) if (i.is("ParmVarDecl") && widened(i.type)) kept[n->at.header].emplace_back(i.at.begin, i.at.end);
+                if (f.one_on.empty()) continue;
+                h.made.insert(with_export(h, n->at.begin), std::format("\n#if !({})\n", on_one_of(f.one_on)));
                 h.made.insert(gathered_body(*n) && f.to == fate::stays ? n->at.end : statement_end(h.text, h.tokens, n->at.begin), "\n#endif\n");
             }
         }
@@ -1082,9 +1113,10 @@ struct cxx_side {
             const auto a = std::format("a{}", i + 1);
             const std::string comma = i ? ", " : "";
             const bool stays = types[i].ends_with('&') && !types[i].ends_with("&&");
-            w.declared += comma + (own_long ? stands_before(types[i]) : before(types[i])) + a;
+            const auto type = own_long && widened(types[i]) ? types[i] : with_widths(types[i], {});
+            w.declared += comma + stands_before(type) + a;
             w.there += comma + stands_before(types[i]) + a;
-            w.types += ", " + (own_long ? types[i] : with_widths(types[i], {}));
+            w.types += ", " + type;
             w.names += ", " + a;
             w.given += comma + (stays ? a : std::format("std::move({})", a));
         }
@@ -1242,7 +1274,9 @@ struct cxx_side {
             }
             if (f.to != fate::passed) continue;
             function_text(one, *u);
-            take(std::move(one), at, std::format("// {}\n", named(r, at)), f.against && f.against->systems.size() > 1 ? "!defined(_WIN32) && !defined(__APPLE__)" : f.against || f.one_on_windows ? "!defined(_WIN32)" : "");
+            auto absent = f.one_on;
+            if (f.against) std::ranges::copy_if(f.against->systems, std::back_inserter(absent), [&](const auto& system) { return !std::ranges::contains(f.one_on, system); });
+            take(std::move(one), at, std::format("// {}\n", named(r, at)), absent.empty() ? "" : std::format("!({})", on_one_of(absent)));
         }
         for (const auto& k : e.classes) {
             const auto& f = of_class.at(k.get());
@@ -1327,7 +1361,7 @@ std::expected<product, std::string> cxx_interface(const cxx_question& q) {
     if (auto done = s.classes(); !done) return std::unexpected(done.error());
     s.kinds();
     if (auto done = s.crossings(); !done) return std::unexpected(done.error());
-    s.told_apart();
+    for (const auto& system : kWindowsAndMacos) s.told_apart(system);
     s.fates();
     s.constructors_taken_over();
     s.variables();

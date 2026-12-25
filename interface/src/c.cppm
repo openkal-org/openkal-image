@@ -455,12 +455,6 @@ struct c_side {
         const auto& h = r.headers[static_cast<std::size_t>(at.header)];
         return statement_end(h.text, h.tokens, at.begin);
     }
-    static std::string condition(const std::vector<std::string>& systems) {
-        std::string out;
-        for (const auto& s : systems) out += std::format("{}defined({})", out.empty() ? "" : " || ", s == "windows" ? "_WIN32" : s == "macos" ? "__APPLE__" : "__linux__");
-        return out;
-    }
-
     std::string variables_text;           // what defines them, for the source
     int variable_number = 0;
 
@@ -530,7 +524,7 @@ struct c_side {
             const auto end = end_of(n->at);
             const auto says = std::format(" __attribute__((unavailable({})))", c_string(std::format("{}: {}", a.name, a.why)));
             if (a.systems.empty()) h.made.insert(end - 1, says);
-            else h.made.insert(end - 1, std::format("\n#if {}\n{}\n#endif\n", condition(a.systems), says));
+            else h.made.insert(end - 1, std::format("\n#if {}\n{}\n#endif\n", on_one_of(a.systems), says));
         }
         for (std::size_t i = 0; i < r.headers.size(); ++i) {
             auto& h = r.headers[i];
@@ -772,7 +766,7 @@ struct c_side {
         for (const auto& f : passed) {
             const auto m = marked.find(f.declared);
             const auto body = std::format("/* {} */\n{}", named(r, f.declared->at), function_text(f));
-            bodies += m == marked.end() || m->second.systems.empty() ? body : std::format("#if !({})\n{}#endif\n\n", condition(m->second.systems), body);
+            bodies += m == marked.end() || m->second.systems.empty() ? body : std::format("#if !({})\n{}#endif\n\n", on_one_of(m->second.systems), body);
         }
         for (std::size_t i = 0; i < callbacks.size(); ++i) o += callback_text(static_cast<int>(i));
         for (std::size_t i = 0; i < lents.size(); ++i) o += lent_text(static_cast<int>(i));
