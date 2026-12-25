@@ -90,7 +90,8 @@ okld_u64 okld_symbols(const void* bytes, okld_size size,
                       void* ctx);
 
 /* THE NAMES AND THE RELOCATIONS OF AN IMAGE, for a tool that holds it to a
- * record of its interface (docs/abi.md). The image's bytes are read as a
+ * record of its interface (docs/abi.md): defined by the package's feature
+ * `ledger', which a program that only loads images does not ask for. The image's bytes are read as a
  * stranger's: every offset and count is held to the size, and one that is not
  * ends the walk with a negative value and `why' filled, never with fewer
  * entries. Every string and `data' point into `bytes'. */

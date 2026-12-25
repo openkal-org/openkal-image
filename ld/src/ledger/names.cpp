@@ -3,10 +3,10 @@
 // every offset and count is held to its size, and one that is not ends the walk
 // with an error, never with fewer entries.
 //
-// A file of its own, so that a program that reads images to load them or to say
-// what they are (okrun) holds none of it.
+// Of the package's feature `ledger', which the tool `okld' alone asks for: a
+// program that reads images to load them holds none of it.
 #include <okld.h>
-#include "image.h"
+#include "../image.h"
 
 namespace {
 

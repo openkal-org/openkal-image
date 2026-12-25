@@ -9,7 +9,7 @@ repo        = "https://github.com/openkal-org/openkal-image"
 
 [dependencies]
 openkal-run = { path = "../run" }
-openkal-ld  = { path = "../ld" }
+openkal-ld  = { path = "../ld", features = ["ledger"] }
 # The specification whose ledger the runner binds and the implementations it is
 # released with, where these tools are the root (the programs of a release). A
 # platform names one of each for its whole group and is released after the runner
@@ -59,13 +59,13 @@ sources = []
 ldflags = ["-Wl,/STACK:8650752"]
 
 [target.'cfg(all(windows, env = "gnu"))'.build]
-ldflags = ["-Wl,--stack,8650752", "-Wl,--gc-sections"]
+ldflags = ["-Wl,--stack,8650752"]
 
-# A PROGRAM HOLDS WHAT IT CALLS. libokld is one library for the programs that
-# load an image and for the one that says what an image is, and its code is
-# compiled a function to a section, so the reader of names and relocations that
-# only `okld abi' calls is not part of okrun. The MSVC ABI's linker drops an
-# unreferenced section unasked.
+# A PROGRAM HOLDS WHAT IT CALLS. The package's three programs link one build of
+# libokld, with the feature `ledger' that only okld calls; its code is compiled a
+# function to a section, so okrun holds none of it where the linker is asked to
+# drop what nothing refers to. Not asked on Windows: GNU ld for PE drops the
+# default of a weak definition with it.
 [target.'cfg(os = "linux")'.build]
 ldflags = ["-Wl,--gc-sections"]
 
