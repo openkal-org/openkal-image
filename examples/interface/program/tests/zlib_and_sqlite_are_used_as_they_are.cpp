@@ -1,6 +1,7 @@
 // Two libraries of the index as images: zlib by the test it has of its own, SQLite by what its users call.
 #include <sqlite3.h>
 #include <zlib.h>
+#include <stdio.h>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -9,13 +10,16 @@ import mcpplibs.mtest;
 
 using namespace mcpplibs::mtest;
 
+// `remove' and not `std::remove': clang 23 does not end on the latter in a file that imports a
+// module which imports `std' for itself (mcpp#1027).
+
 extern "C" int zlib_example(int argc, char** argv);
 
 UTest example{"zlib's own test", [] {
     std::string name = "example", file = "interface-example.gz";
     char* argv[] = { name.data(), file.data(), nullptr };
     expect(zlib_example(2, argv) == 0);
-    std::remove(file.c_str());
+    remove(file.c_str());
 }};
 
 UTest formats{"a compressed file is written by a format", [] {
@@ -27,7 +31,7 @@ UTest formats{"a compressed file is written by a format", [] {
     f = gzopen("interface-format.gz", "rb");
     expect(gzgets(f, back, sizeof back) != nullptr && std::string(back) == "answer=42;0.5\n");
     gzclose(f);
-    std::remove("interface-format.gz");
+    remove("interface-format.gz");
 }};
 
 namespace {
