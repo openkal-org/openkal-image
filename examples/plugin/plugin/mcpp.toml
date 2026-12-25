@@ -1,0 +1,15 @@
+# The plugin of this example: an image that provides the interface's two classes. PLUGIN_VARIANT selects the source,
+# and with it the form of the interface it is built against (docs/plugin.md).
+[package]
+name    = "blur"
+version = "1.0.0"
+
+[build]
+sources = []
+
+[targets.blur]
+kind = "shared"
+
+[dependencies]
+acme.filter    = { path = "../interface" }
+openkal-plugin = { path = "../../../plugin" }

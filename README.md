@@ -39,7 +39,7 @@ sudo okrun --prepare
 ```
 
 [Design notes](docs/design.md) | [the okb format](docs/okb.md) | [the images of a process](docs/images.md) |
-[a program of the system that uses images](docs/native.md) |
+[a program of the system that uses images](docs/native.md) | [plugins](docs/plugin.md) |
 [interfaces that outlive a build](docs/abi.md) | [names](docs/names.md) | [debugging](docs/debugging.md) |
 [snapshots](docs/snapshot.md) |
 [the format itself](https://github.com/openkal-org/openkal/blob/main/SPEC.md) (SPEC clause 12). Apache-2.0.

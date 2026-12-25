@@ -306,6 +306,15 @@ jobs:
           if "$OKLD" bundle check out/tampered.okb 2> tampered.txt; then echo "::error::a changed okb passed bundle check"; exit 1; fi
           grep -q "sha256" tampered.txt
           (cd out && sha256sum */*.oke */*.okso *.okb | tee SHA256SUMS)
+      # A HOST AND ITS PLUGINS (0.10.0, docs/plugin.md): each form of the example's interface as a plugin of each
+      # architecture, and a host that is a program of openkal with the static run-time.
+      - name: Plugins, and a host of openkal (0.10.0)
+        run: |
+          bash examples/plugin/build.sh out/plugin x86_64 aarch64
+          for arch in x86_64 aarch64; do
+            (cd examples/plugin/host && mcpp build --release --target "$arch-openkal")
+            cp "$(ls -t examples/plugin/host/target/$arch-openkal/*/bin/plugin-host.oke | head -1)" "out/plugin/$arch/host.oke"
+          done
       - uses: actions/upload-artifact@v4
         with: { name: images, path: out/, include-hidden-files: true }   # .build-id, the images' debug files
 
@@ -775,6 +784,18 @@ jobs:
           (cd examples/native && mcpp test)
           # The other ABI of Windows, whose debugger is GDB.
           [ "$RUNNER_OS" != Windows ] || (cd examples/native && DEBUGGER=gdb mcpp test --target x86_64-windows-gnu --profile gnu-odr)
+      # The same plugins opened by a host built here for this system, and by the host of openkal, with the same results.
+      - name: A host opens plugins (0.10.0, docs/plugin.md)
+        timeout-minutes: 20
+        run: |
+          plugins="$PWD/out/plugin/${{ matrix.arch }}"
+          cd examples/plugin/host
+          built() { mcpp build --release >&2 && ls -t target/*/*/bin/plugin-host target/*/*/bin/plugin-host.exe 2>/dev/null | head -1; }
+          says() { tr -d '\r' | diff - "../expected/$1.txt" || { echo "::error::what the host says is not expected/$1.txt"; exit 1; }; }
+          host=$(built); "$host" "$plugins" | says host
+          "$OKRUN" "$plugins/host.oke" "$plugins" | says host
+          # The same source built against the grown interface, over a plugin of the first form.
+          host=$(PLUGIN_VARIANT=grown built); "$host" "$plugins" | says grown
       # Of C and of C++, by their headers and by modules; and one held to the tests it has of its own.
       - name: Libraries used by the interfaces made of theirs (0.10.0, docs/interface.md)
         timeout-minutes: 20

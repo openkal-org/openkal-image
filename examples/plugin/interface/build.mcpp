@@ -1,0 +1,10 @@
+import std;
+import mcpp;
+import mcpp.openlifa.openidl_gen;
+
+int main() {
+    mcpp::rerun_if_env_changed("PLUGIN_VARIANT");
+    const std::string variant = mcpp::env_or("PLUGIN_VARIANT");
+    return mcpp::openlifa::openidl_gen::generate(
+        variant.empty() || variant == "v1" ? std::string("idl/filter.cppm") : "idl/" + variant + ".cppm");
+}

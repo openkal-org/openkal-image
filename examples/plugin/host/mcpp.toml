@@ -1,0 +1,22 @@
+# The host of this example: one source for a program of openkal and for a program of Linux, macOS or Windows.
+[package]
+name    = "plugin-host"
+version = "1.0.0"
+
+[targets.plugin-host]
+kind = "bin"
+main = "src/main.cpp"
+
+[build]
+sources = []
+
+[dependencies]
+acme.filter    = { path = "../interface" }
+openkal-plugin = { path = "../../../plugin" }
+
+# A program of this system states two facts of its link (docs/native.md); an image states neither.
+[target.'cfg(not(os = "openkal"))'.dependencies]
+openkal-run = { path = "../../../run", features = ["native"] }
+
+[target.'cfg(not(os = "openkal"))'.build]
+sources = ["native/*.cpp"]
