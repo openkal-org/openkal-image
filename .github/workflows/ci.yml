@@ -64,6 +64,10 @@ jobs:
         run: |
           mcpp toolchain install llvm 23.1.3
           mcpp toolchain default "$LLVM"
+          # What a build uses lies in the xlings mcpp installs with: its own, or the machine's.
+          store="$(mcpp self env | tr -d '\r' | sed -n 's/^ *xlings home *= *//p')/data/xpkgs"
+          test -d "$store"
+          { echo "STORE=$store"; echo "LLVM_BIN=$store/xim-x-llvm/23.1.3/bin"; } >> "$GITHUB_ENV"
       - &unreleased
         name: What the branches of this name hold and the index does not list yet
         if: github.event_name == 'pull_request'
@@ -84,19 +88,19 @@ jobs:
         with:
           name: mtest-images
       - name: Debugger object bounds and failed-admission ownership
-        run: python3 .github/scripts/check-debugger-contract.py --cxx "$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin/clang++"
+        run: python3 .github/scripts/check-debugger-contract.py --cxx "$LLVM_BIN/clang++"
       - name: okld
         run: |
           (cd tools && mcpp build --release)
           echo "OKLD=$(find "$PWD/target" -path '*bin*' -name okld -type f | head -1)" >> "$GITHUB_ENV"
       - name: A library is held to the record of its interface (0.10.0, docs/abi.md)
         run: |
-          bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
+          bin="$LLVM_BIN"
           python3 tools/tests/ledger.py --okld "$OKLD" --clang "$bin/clang" --lld "$bin/ld.lld" \
             --okrun "$(find "$PWD/target" -path '*bin*' -name okrun -type f | head -1)"
       - name: The images
         run: |
-          bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
+          bin="$LLVM_BIN"
           export CLANG="$bin/clang" LLD="$bin/ld.lld"
           mkdir -p out
           # The last openkal that declared the names 0.27 replaced.
@@ -114,7 +118,7 @@ jobs:
             # The declarations are compiled from the public specification the
             # tools resolved: any patch of its minor version (openkal clause 8),
             # 0.26 since 0.7.0.
-            spec=$(find "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}process.h"   # openkal 0.27's headers (conn.h is 0.27's)
+            spec=$(find "$STORE" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}process.h"   # openkal 0.27's headers (conn.h is 0.27's)
             test -n "$spec"
             CPATH="${spec%/openkal/process.h}" bash examples/build-image.sh "$arch" "out/$arch/process-unit.oke" examples/process-unit/app.c
             bash examples/build-image.sh "$arch" "out/$arch/liboktwice.okso" examples/needed/lib.c
@@ -860,9 +864,9 @@ jobs:
           echo "OKRUN32=$okrun" >> "$GITHUB_ENV"
       - name: An i386 image starts images, each entered by the runner
         run: |
-          bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
+          bin="$LLVM_BIN"
           export CLANG="$bin/clang" LLD="$bin/ld.lld"
-          spec=$(find "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}process.h"   # openkal 0.27's headers (conn.h is 0.27's)
+          spec=$(find "$STORE" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}process.h"   # openkal 0.27's headers (conn.h is 0.27's)
           test -n "$spec"
           mkdir -p out/i686
           bash examples/build-image.sh i686 out/i686/exits.oke examples/exits/app.c
@@ -874,9 +878,9 @@ jobs:
           echo "  ok  an i386 image starts itself, exits.oke and a program of the system"
       - name: One process and its images, through the i386 runner (0.10.0)
         run: |
-          bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
+          bin="$LLVM_BIN"
           export CLANG="$bin/clang" LLD="$bin/ld.lld"
-          spec=$(find "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1)   # openkal 0.27's headers
+          spec=$(find "$STORE" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1)   # openkal 0.27's headers
           CPATH="${spec%/openkal/conn.h}" bash examples/images/build.sh i686 out/i686/images
           bash examples/images/run.sh "$OKRUN32" "$OKLD" out/i686/images
       # A CHANNEL THROUGH THE i386 RUNNER (0.7.6): its names bound in i386's
@@ -884,7 +888,7 @@ jobs:
       - name: A channel, through the i386 runner
         run: |
           set -euo pipefail
-          bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
+          bin="$LLVM_BIN"
           export CLANG="$bin/clang" LLD="$bin/ld.lld"
           bash examples/build-image.sh i686 out/i686/conn.oke examples/conn/app.c
           out=$("$OKRUN32" out/i686/conn.oke | tr -d '\r')
@@ -898,9 +902,9 @@ jobs:
       - name: The secret store, through the i386 runner
         run: |
           set -euo pipefail
-          bin="$HOME/.mcpp/registry/data/xpkgs/xim-x-llvm/23.1.3/bin"
+          bin="$LLVM_BIN"
           export CLANG="$bin/clang" LLD="$bin/ld.lld"
-          spec=$(find "$HOME/.mcpp" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}secret.h"   # openkal 0.27's headers (conn.h is 0.27's)
+          spec=$(find "$STORE" -path '*/include/openkal/conn.h' -type f | sort -V | tail -1); spec="${spec%conn.h}secret.h"   # openkal 0.27's headers (conn.h is 0.27's)
           test -n "$spec"
           CPATH="${spec%/openkal/secret.h}" bash examples/build-image.sh i686 out/i686/secret.oke examples/secret/app.c
           sudo apt-get update -qq > /dev/null
