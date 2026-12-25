@@ -45,6 +45,7 @@ struct header {
 struct place {
     int header = -1;
     std::size_t begin = 0, end = 0;
+    std::size_t name = 0;                 // where the name of what is declared stands
     long line = 0;
 };
 
@@ -71,8 +72,8 @@ struct reading {
 std::expected<reading, std::string> read(const question& asked);
 
 // The same headers with `unit' after them: its declarations whose names begin with
-// `okb_', by name. A line of it that is no C or C++ is left out by the compiler.
-std::expected<std::map<std::string, node>, std::string> probed(const question& asked, const reading& r, std::string_view unit);
+// `named', by name. A line of it that is no C or C++ is left out by the compiler.
+std::expected<std::map<std::string, node>, std::string> probed(const question& asked, const reading& r, std::string_view unit, const std::string& named = "okb_");
 
 // `zlib.h:265': a place, as a message names it.
 std::string named(const reading& r, const place& at);
@@ -308,7 +309,7 @@ struct describer {
             else if (key == "name") n.name = v.get<std::string>();
             else if (key == "id") n.id = v.get<std::string>();
             else if (key == "type") typed(n, v);
-            else if (key == "loc") { const auto p = location(v); if (n.at.line == 0) n.at.line = p.line; }
+            else if (key == "loc") { const auto p = location(v); n.at.name = p.at; if (n.at.line == 0) n.at.line = p.line; }
             else if (key == "range") {
                 const auto from = v.contains("begin") ? location(v["begin"]) : point{};
                 const auto to = v.contains("end") ? location(v["end"]) : point{};
@@ -329,24 +330,29 @@ struct describer {
                 }
             }
             else if (key == "referencedMemberDecl") n.refers = v.get<std::string>();
-            else if ((key == "referencedDecl" || key == "decl" || key == "ownedTagDecl" || key == "foundReferencedDecl") && v.is_object()) {
+            else if ((key == "referencedDecl" || key == "decl" || key == "ownedTagDecl" || key == "foundReferencedDecl" || key == "conversionFunc" || key == "anyInit") && v.is_object()) {
                 if (n.refers.empty()) n.refers = v.value("id", "");
             }
-            else if (key == "fixedUnderlyingType" && v.is_object()) n.facts.emplace(key, v.value("qualType", ""));
+            else if ((key == "fixedUnderlyingType" || key == "ctorType" || key == "delegatingInit" || key == "baseInit") && v.is_object()) n.facts.emplace(key, v.value("qualType", ""));
             else fact(n, key, v);
         }
         return n;
     }
 };
 
-std::expected<std::vector<node>, std::string> declared(const question& q, const library& lib, const reading& r, std::string_view more, bool lenient) {
+// The compiler run over the headers and `more', its description on its output.
+answer describes(const question& q, const reading& r, std::string_view more, const std::vector<std::string>& what) {
     auto words = language(q);
     if (!r.others.empty()) {
         const auto aside = q.scratch / "others.pch";
         words.insert(words.end(), { "-include-pch", aside.generic_string() });
     }
-    const auto done = q.compile(joined(joined(words, { "-fsyntax-only", "-fno-access-control", "-Xclang", "-ast-dump=json" }), searched(q)), including(q.headers) + std::string(more));
-    if (!done.ok && !lenient) return std::unexpected(done.err);
+    return q.compile(joined(joined(joined(words, { "-fsyntax-only", "-fno-access-control", "-Xclang", "-ast-dump=json" }), what), searched(q)), including(q.headers) + std::string(more));
+}
+
+std::expected<std::vector<node>, std::string> declared(const question& q, const library& lib, const reading& r) {
+    const auto done = describes(q, r, {}, {});
+    if (!done.ok) return std::unexpected(done.err);
     const auto tree = json::parse(done.out, nullptr, false);
     if (tree.is_discarded() || !tree.contains("inner")) return std::unexpected(done.err.empty() ? "the compiler's description of the headers cannot be read" : done.err);
     describer d{ lib, {}, {}, 0 };
@@ -394,20 +400,25 @@ std::expected<reading, std::string> read(const question& asked) {
         if (!done.ok) return std::unexpected(done.err);
     }
     const auto own = again(asked, out);
-    auto declarations = declared(asked, own, out, {}, false);
+    auto declarations = declared(asked, own, out);
     if (!declarations) return std::unexpected(declarations.error());
     out.declarations = std::move(*declarations);
     return out;
 }
 
-std::expected<std::map<std::string, node>, std::string> probed(const question& asked, const reading& r, std::string_view unit) {
+std::expected<std::map<std::string, node>, std::string> probed(const question& asked, const reading& r, std::string_view unit, const std::string& named) {
     const auto own = again(asked, r);
-    auto all = declared(asked, own, r, unit, true);
-    if (!all) return std::unexpected(all.error());
+    const auto done = describes(asked, r, unit, { "-Xclang", "-ast-dump-filter=" + named });
+    if (done.out.empty() && !unit.empty()) return std::unexpected(done.err.empty() ? "the compiler describes nothing of what it was asked" : done.err);
     std::map<std::string, node> out;
-    for (auto& n : *all) {
-        if (n.name.starts_with("okb_")) out.emplace(n.name, n);
-        for (auto& c : n.inner) if (n.is("EnumDecl") && c.name.starts_with("okb_")) out.emplace(c.name, c);
+    std::istringstream all(done.out);         // one description after the other
+    while (all >> std::ws && !all.eof()) {
+        json one;
+        try { all >> one; } catch (const json::exception& e) { return std::unexpected(std::format("the compiler's description cannot be read: {}", e.what())); }
+        describer d{ own, {}, {}, 0 };
+        auto n = d.described(one);
+        for (auto& c : n.inner) if (n.is("EnumDecl") && c.name.starts_with(named)) out.emplace(c.name, c);
+        if (n.name.starts_with(named)) out.emplace(n.name, std::move(n));
     }
     return out;
 }

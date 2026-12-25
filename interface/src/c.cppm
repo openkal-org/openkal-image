@@ -79,16 +79,6 @@ std::string lower(std::string_view s) {
     return out;
 }
 
-std::string c_string(std::string_view s) {
-    std::string out = "\"";
-    for (const char c : s) {
-        if (c == '"' || c == '\\') { out += '\\'; out += c; }
-        else if (c >= ' ' && c < 127) out += c;
-        else out += std::format("\\{:03o}", static_cast<unsigned char>(c));
-    }
-    return out + '"';
-}
-
 // How a value is passed on.
 struct passage {
     enum kind_t { plain, callback, list, lent } kind = plain;
@@ -461,18 +451,9 @@ struct c_side {
 
     // --- the program's header -------------------------------------------------------
 
-    // Where the statement a declaration stands in ends: after its `;', or before a body.
-    std::size_t statement_end(const place& at) const {
+    std::size_t end_of(const place& at) const {
         const auto& h = r.headers[static_cast<std::size_t>(at.header)];
-        int depth = 0;
-        for (const auto& t : h.tokens) {
-            if (t.at < at.begin || t.kind != token::mark) continue;
-            const char c = h.text[t.at];
-            if (c == '(' || c == '[' || c == '{') ++depth;
-            if (c == ')' || c == ']' || c == '}') --depth;
-            if (c == ';' && depth == 0) return t.end();
-        }
-        return h.text.size();
+        return statement_end(h.text, h.tokens, at.begin);
     }
     static std::string condition(const std::vector<std::string>& systems) {
         std::string out;
@@ -505,7 +486,7 @@ struct c_side {
         }
         for (const auto& [at, text] : instead) {
             const place p{ at.first, at.second, at.second, 0 };
-            r.headers[static_cast<std::size_t>(at.first)].made.replace(at.second, statement_end(p), text);
+            r.headers[static_cast<std::size_t>(at.first)].made.replace(at.second, end_of(p), text);
         }
     }
 
@@ -546,7 +527,7 @@ struct c_side {
     void headers_for_the_program(product& out) {
         for (const auto& [n, a] : marked) {
             auto& h = r.headers[static_cast<std::size_t>(n->at.header)];
-            const auto end = statement_end(n->at);
+            const auto end = end_of(n->at);
             const auto says = std::format(" __attribute__((unavailable({})))", c_string(std::format("{}: {}", a.name, a.why)));
             if (a.systems.empty()) h.made.insert(end - 1, says);
             else h.made.insert(end - 1, std::format("\n#if {}\n{}\n#endif\n", condition(a.systems), says));

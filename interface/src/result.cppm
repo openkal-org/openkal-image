@@ -12,6 +12,8 @@ struct settings {
     std::vector<std::string> numbers;       // `f.fd': an `int' named as a descriptor that is none
     std::map<std::string, int> words;       // a function of `...': how many words follow at most
     std::vector<std::string> lent;          // structures whose functions are called only in calls given them
+    std::vector<std::string> closed;        // classes with virtual functions that no program derives from
+    std::vector<std::string> thrown;        // classes that are thrown and derive from no exception of the C++ library
     std::vector<std::string> absent;        // declared, and not defined in this configuration; `*' stands for any
     std::map<std::string, std::vector<std::string>> provided;   // a source of the package -> what it defines instead
     std::string error_number;               // the function that says where the image's is, where the image has its C library itself

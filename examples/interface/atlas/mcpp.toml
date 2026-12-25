@@ -1,0 +1,17 @@
+# The library of C++ of the example, built once as an image for each architecture (../build.sh).
+[package]
+name    = "atlas"
+version = "1.4.0"
+
+[targets.atlas]
+kind = "shared"
+
+[build]
+include_dirs = ["include"]
+flags        = [{ glob = "**", cxxflags = ["-fvisibility=default"] }]
+
+# What the headers do not say (docs/interface.md, "What a package states").
+[package.metadata.interface]
+closed = ["atlas::figure", "atlas::circle"]
+thrown = ["atlas::closed_road"]
+absent = ["atlas::of_another_configuration"]

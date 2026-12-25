@@ -5,6 +5,7 @@
 import std;
 import nlohmann.json;
 import openkal.interface.c;
+import openkal.interface.cxx;
 import openkal.interface.image;
 import openkal.interface.reader;
 import openkal.interface.result;
@@ -32,6 +33,8 @@ okb::settings stated(const json& s) {
     out.numbers = strings(s, "numbers");
     out.lent = strings(s, "lent");
     out.absent = strings(s, "absent");
+    out.closed = strings(s, "closed");
+    out.thrown = strings(s, "thrown");
     out.error_number = s.value("errno", "");
     if (const auto w = s.find("words"); w != s.end()) for (auto n = w->begin(); n != w->end(); ++n) out.words.emplace(n.key(), n.value().get<int>());
     if (const auto p = s.find("provided"); p != s.end()) for (auto n = p->begin(); n != p->end(); ++n) out.provided.emplace(n.key(), strings(*p, n.key().c_str()));
@@ -81,6 +84,27 @@ std::string merged(const std::vector<leg>& legs, const std::vector<std::string>&
     return out + "#endif\n";
 }
 
+std::string file_word(std::string name) {
+    for (auto& c : name) if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
+    return name;
+}
+
+// Whether the interface is of C++: a C compiler does not read its headers, or finds none of the
+// functions they declare in the image by its own name.
+bool is_cxx(const leg& l) {
+    const auto as_c = okb::read(l.asked);
+    if (!as_c) return true;
+    bool any = false;
+    const auto offered = [&](const std::vector<okb::node>& nodes) {
+        return std::ranges::any_of(nodes, [&](const auto& n) {
+            const bool named = n.at.header >= 0 && (n.is("FunctionDecl") || n.is("VarDecl"));
+            any |= named;
+            return named && std::ranges::any_of(l.images, [&](const auto& i) { return i.offers.contains(n.name); });
+        });
+    };
+    return !offered(as_c->declarations) && any;
+}
+
 int run(const fs::path& request_file) {
     const auto request = json::parse(okb::text_of(request_file));
     if (request.value("kind", "") != "mcpp.interface-request") throw refused{ std::format("{} is no request for an interface", request_file.generic_string()) };
@@ -116,27 +140,38 @@ int run(const fs::path& request_file) {
     std::vector<std::set<std::string>> native;
     for (const auto& file : strings(request, "native")) native.push_back(names_in(root / file));
 
+    const auto stem = file_word(package.substr(package.rfind('.') + 1));
+    const bool cxx = is_cxx(legs.front());
     std::vector<okb::product> made;
-    for (const auto& l : legs) {
-        const okb::c_question q{ package, package.substr(package.rfind('.') + 1), &l.asked, &l.images, &native, &own, false };
-        auto one = okb::c_interface(q);
+    for (auto& l : legs) {
+        std::expected<okb::product, std::string> one;
+        if (cxx) {
+            l.asked.cxx = true;
+            l.asked.standard = request.value("standard", "c++23");
+            one = okb::cxx_interface({ package, stem, &l.asked, &l.images, &own });
+        } else one = okb::c_interface({ package, stem, &l.asked, &l.images, &native, &own, false });
         if (!one) throw refused{ std::format("{} ({}): {}", package, l.arch, one.error()) };
         made.push_back(std::move(*one));
     }
 
-    for (const auto& f : made.front().files) {
-        std::vector<std::string> texts;
-        for (const auto& p : made) {
-            const auto same = std::ranges::find(p.files, f.name, &okb::written_file::name);
-            texts.push_back(same == p.files.end() ? std::string() : same->text);
+    const auto lay = [&](std::vector<okb::written_file> okb::product::* all, const fs::path& under) {
+        for (const auto& f : made.front().*all) {
+            std::vector<std::string> texts;
+            for (const auto& p : made) {
+                const auto same = std::ranges::find(p.*all, f.name, &okb::written_file::name);
+                texts.push_back(same == (p.*all).end() ? std::string() : same->text);
+            }
+            put(under / f.name, merged(legs, texts));
         }
-        put(out / f.name, merged(legs, texts));
-    }
+    };
+    lay(&okb::product::files, out);
+    lay(&okb::product::library, out / "library");
     for (const auto& [file, names] : own.provided) put(out / "src" / fs::path(file).filename(), okb::text_of(source_root / file));
 
     json result = { { "kind", "mcpp.interface-result" }, { "version", 1 }, { "include_dirs", { "." } }, { "sources", made.front().sources }, { "modules", json::array() },
                     { "carrier", { { "name", "openkal-run" }, { "version", std::format("^{}", version) }, { "features", { "native" } } } },
                     { "systems", { "linux", "macos", "windows" } } };
+    if (cxx) result["library"] = { { "name", stem + "-c" }, { "sources", { std::format("library/{}.cpp", stem) } } };
     auto& missing = result["missing"] = json::array();
     std::set<std::string> told;
     for (const auto& p : made)

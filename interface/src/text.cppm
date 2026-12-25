@@ -68,8 +68,10 @@ void settle(const std::vector<choice>& choices, const std::function<int(int)>& c
 // or macOS, and 32 in one of Windows; `wchar_t' has 32, and 16 there. Where a text
 // states one of them --- in its own words, or by a name of `longs', the system's
 // for a `long' --- the text says a name instead that has the image's width everywhere,
-// and is the same type where the widths are. Whether anything was changed.
-bool write_widths(std::string_view text, const std::vector<token>& tokens, const std::map<std::string, std::string>& longs, changes& into);
+// and is the same type where the widths are. The parts `kept' stay as they are written.
+// Whether anything was changed.
+using part = std::pair<std::size_t, std::size_t>;
+bool write_widths(std::string_view text, const std::vector<token>& tokens, const std::map<std::string, std::string>& longs, changes& into, const std::vector<part>& kept = {});
 std::string with_widths(std::string_view text, const std::map<std::string, std::string>& longs);
 
 // The definition of those names, for the head of a header that says them.
@@ -77,6 +79,12 @@ std::string_view width_names();
 
 // A word of the text at `at', or empty.
 std::string_view word_at(std::string_view text, const token& t);
+
+// Where the statement that begins at `from' ends: after its `;', or the text's end.
+std::size_t statement_end(std::string_view text, const std::vector<token>& tokens, std::size_t from);
+
+// `text' as a literal of C.
+std::string c_string(std::string_view text);
 
 }  // namespace okb
 
@@ -310,7 +318,7 @@ run run_at(std::string_view text, const std::vector<token>& tokens, std::size_t 
 
 }  // namespace
 
-bool write_widths(std::string_view text, const std::vector<token>& tokens, const std::map<std::string, std::string>& longs, changes& into) {
+bool write_widths(std::string_view text, const std::vector<token>& tokens, const std::map<std::string, std::string>& longs, changes& into, const std::vector<part>& kept) {
     bool any = false;
     const auto lines = directives_of(text, tokens);
     std::size_t line = 0;
@@ -319,7 +327,7 @@ bool write_widths(std::string_view text, const std::vector<token>& tokens, const
         // Of the preprocessor's lines only a definition states types.
         while (line < lines.size() && lines[line].end <= t.at) ++line;
         if (line < lines.size() && t.at >= lines[line].begin && lines[line].name != "define") continue;
-        if (t.kind != token::word) continue;
+        if (t.kind != token::word || std::ranges::any_of(kept, [&](const part& p) { return p.first <= t.at && t.at < p.second; })) continue;
         const auto w = word_at(text, t);
         if (const auto known = longs.find(std::string(w)); known != longs.end()) {
             into.replace(t.at, t.end(), known->second);
@@ -363,6 +371,28 @@ std::string_view width_names() {
            "typedef wchar_t       okb_wchar;\n"
            "#endif\n"
            "#endif\n";
+}
+
+std::size_t statement_end(std::string_view text, const std::vector<token>& tokens, std::size_t from) {
+    int depth = 0;
+    for (const auto& t : tokens) {
+        if (t.at < from || t.kind != token::mark) continue;
+        const char c = text[t.at];
+        if (c == '(' || c == '[' || c == '{') ++depth;
+        if (c == ')' || c == ']' || c == '}') --depth;
+        if (c == ';' && depth == 0) return t.end();
+    }
+    return text.size();
+}
+
+std::string c_string(std::string_view s) {
+    std::string out = "\"";
+    for (const char c : s) {
+        if (c == '"' || c == '\\') { out += '\\'; out += c; }
+        else if (c >= ' ' && c < 127) out += c;
+        else out += std::format("\\{:03o}", static_cast<unsigned char>(c));
+    }
+    return out + '"';
 }
 
 }  // namespace okb
