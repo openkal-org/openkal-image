@@ -1,0 +1,13 @@
+# The names of an interface (openkal-image, docs/abi.md): <name> <group> <first> [<successor> <withdrawn>]
+_ZN6shapes11unit_squareEv c++ 1.0.0
+_ZNK6shapes5shape4areaEv c++ 1.0.0
+_ZNK6shapes5shape5sidesEv c++ 1.0.0
+_ZNK6shapes6square5sidesEv c++ 1.0.0
+_ZTVN6shapes5shapeE c++ 1.0.0
+_ZTVN6shapes6squareE c++ 1.0.0
+shapes_area c 1.0.0
+shapes_grow c 1.0.0
+shapes_report c 1.0.0
+shapes_scale c 1.0.0 - 1.1.0
+shapes_unit c 1.0.0
+shapes_perimeter c 1.1.0

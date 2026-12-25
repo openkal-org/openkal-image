@@ -38,6 +38,10 @@
 //                                  image aligned, every digest, signature and image of the
 //                                  okb; one line per violation
 //
+//   okld abi list|check|update|exports
+//                                  the ledger of an interface that outlives a build
+//                                  (docs/abi.md; abi.inc)
+//
 // It does not link: an image is linked by an ordinary linker (`ld.lld -shared').
 #include <zlib.h>
 import std;
@@ -660,6 +664,8 @@ int bundle_check(const std::vector<std::string>& args) {
     return failures == 0 ? 0 : 1;
 }
 
+#include "abi.inc"   // `okld abi'
+
 }  // namespace
 
 // --- the touch note, from the runner's reports (0.4) ---------------------------------
@@ -804,9 +810,10 @@ int debug_split(const std::vector<std::string>& args) {
 
 int main(int argc, char** argv) {
     const std::vector<std::string> args(argv + 1, argv + argc);
-    auto usage = [] { std::println(std::cerr, "usage: okld check|note|place|inspect <image> | touch <image> <report>... | debug-split <image> | sign <image> <seed-file> | keygen <seed-file> | note-source | bundle <out.okb> <image>... | bundle check <file.okb>"); return 2; };
+    auto usage = [] { std::println(std::cerr, "usage: okld check|note|place|inspect <image> | touch <image> <report>... | debug-split <image> | sign <image> <seed-file> | abi list|check|update|exports ... | keygen <seed-file> | note-source | bundle <out.okb> <image>... | bundle check <file.okb>"); return 2; };
     if (args.empty()) return usage();
     const auto& verb = args[0];
+    if (verb == "abi") return abi::run(args);
 
     if (verb == "note-source") {
         std::print("{}",
