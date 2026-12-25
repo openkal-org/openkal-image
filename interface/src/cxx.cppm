@@ -679,7 +679,7 @@ struct cxx_side {
         return begin;
     }
     static std::size_t first_token(const header& h, std::size_t at) {
-        return static_cast<std::size_t>(std::ranges::lower_bound(h.tokens, at, {}, &token::at) - h.tokens.begin());
+        return static_cast<std::size_t>(std::ranges::lower_bound(h.tokens, at, {}, [](const token& t) { return t.at; }) - h.tokens.begin());
     }
     static char mark(const header& h, const token& t) { return t.kind == token::mark ? h.text[t.at] : '\0'; }
 

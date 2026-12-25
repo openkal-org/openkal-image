@@ -20,7 +20,7 @@ stated = manifest["package"].get("metadata", {}).get("interface", {})
 # The units of its modules, each by the name it states.
 units = [{"name": m[1], "source": f.relative_to(library).as_posix()} for f in sorted(library.glob("src/*.cppm"))
          if (m := re.search(r"^export module ([\w.:]+) *;", f.read_text(encoding="utf-8"), re.M))]
-headers = stated.get("headers") or ([] if units else [f"{library.name}.h"])
+headers = stated.get("headers") or sorted(f.relative_to(library / "include").as_posix() for f in library.glob("include/**/*.h*"))
 
 
 def directories(words):
@@ -66,6 +66,7 @@ subprocess.run([os.environ["OPENKAL_INTERFACE"], str(request)], check=True)
 
 result = json.loads((out / "result.json").read_text(encoding="utf-8"))
 missing = "".join(f"{m['at']}  {m['name']}  [{', '.join(m.get('systems', ['every system']))}]  {m['why']}\n" for m in result["missing"])
+missing += "".join(f"{l['header']}  left out: {l['why']}\n" for l in result.get("left_out", []))
 expected = library / "missing.txt"
 if "--write" in sys.argv and missing:
     expected.write_text(missing, encoding="utf-8")

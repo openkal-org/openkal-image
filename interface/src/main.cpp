@@ -79,7 +79,11 @@ std::string merged(const std::vector<leg>& legs, const std::vector<std::string>&
     return out + "#endif\n";
 }
 
-std::string file_word(std::string name) {
+// THE NAME OF WHAT IS MADE FOR A LIBRARY is its file's, which has the package's namespace and is no other library's:
+// `compat_sqlite3' of `libcompat_sqlite3.okso'.
+std::string name_of(const fs::path& image) {
+    auto name = image.stem().string();
+    if (name.starts_with("lib")) name.erase(0, 3);
     for (auto& c : name) if (!std::isalnum(static_cast<unsigned char>(c))) c = '_';
     return name;
 }
@@ -100,6 +104,25 @@ bool is_cxx(const leg& l) {
     return !offered(as_c->declarations) && any;
 }
 
+// THE HEADERS OF THE INTERFACE, where the package does not state them, are those a program can include: that
+// compile, one after the other. One that does not is for another system, or a part of the header that includes it.
+struct left { std::string header, why; };
+std::vector<left> leave_out(std::vector<leg>& legs, const std::string& standard) {
+    auto asked = legs.front().asked;
+    if (!okb::refused_header(asked)) return {};             // a C compiler takes them all
+    asked.cxx = true;
+    asked.standard = standard;
+    std::vector<left> out;
+    while (!asked.headers.empty()) {
+        const auto no = okb::refused_header(asked);
+        if (!no) break;
+        out.push_back({ asked.headers[no->header], no->why });
+        asked.headers.erase(asked.headers.begin() + static_cast<std::ptrdiff_t>(no->header));
+    }
+    for (auto& l : legs) l.asked.headers = asked.headers;
+    return out;
+}
+
 int run(const fs::path& request_file) {
     const auto request = json::parse(okb::text_of(request_file));
     if (request.value("kind", "") != "mcpp.interface-request") throw refused{ std::format("{} is no request for an interface", request_file.generic_string()) };
@@ -109,7 +132,8 @@ int run(const fs::path& request_file) {
     const auto package = request.at("package").at("name").get<std::string>();
     const auto own = request.contains("settings") ? stated(request["settings"]) : okb::settings{};
     auto headers = request.contains("settings") ? strings(request["settings"], "headers") : std::vector<std::string>{};
-    if (headers.empty()) headers = strings(request, "headers");
+    const bool stated_headers = !headers.empty();
+    if (!stated_headers) headers = strings(request, "headers");
     std::vector<okb::unit> units;
     std::vector<fs::path> beside;
     if (const auto modules = request.find("modules"); modules != request.end())
@@ -125,6 +149,7 @@ int run(const fs::path& request_file) {
 
     scratch own_files;
     std::vector<leg> legs;
+    std::string stem;                                              // of the files that are made
     for (const auto& l : request.at("legs")) {
         const auto arch = l.at("arch").get<std::string>();
         if (arch != "x86_64" && arch != "aarch64") continue;       // no program of a system uses another's images here
@@ -139,16 +164,19 @@ int run(const fs::path& request_file) {
         one.asked.standard = "gnu17";
         for (const auto& d : strings(request, "include_dirs")) one.asked.include_dirs.push_back((root / d).lexically_normal());
         one.asked.compile = okb::through_files(l.at("compiler").get<std::string>(), strings(l, "words"), place);
-        auto image = okb::image_of(root / l.at("image").get<std::string>());
+        const auto file = root / l.at("image").get<std::string>();
+        auto image = okb::image_of(file);
         if (!image) throw refused{ image.error() };
+        if (legs.empty()) stem = name_of(file);
         one.images.push_back(std::move(*image));
         legs.push_back(std::move(one));
     }
     if (legs.empty()) throw refused{ std::format("{} has no image of an architecture that a program of a system runs on", package) };
+    const auto left_out = stated_headers || headers.empty() ? std::vector<left>{} : leave_out(legs, request.value("standard", "c++23"));
+    if (legs.front().asked.headers.empty() && units.empty()) throw refused{ std::format("{}: no header compiles; the first, {}: {}", package, left_out.front().header, left_out.front().why) };
     std::vector<std::set<std::string>> native;
     for (const auto& file : strings(request, "native")) native.push_back(names_in(root / file));
 
-    const auto stem = file_word(package.substr(package.rfind('.') + 1));
     const bool cxx = !units.empty() || is_cxx(legs.front());
     std::vector<okb::product> made;
     for (auto& l : legs) {
@@ -166,7 +194,7 @@ int run(const fs::path& request_file) {
         for (const auto& f : made.front().*all) {
             std::vector<std::string> texts;
             for (const auto& p : made) {
-                const auto same = std::ranges::find(p.*all, f.name, &okb::written_file::name);
+                const auto same = std::ranges::find_if(p.*all, [&](const auto& w) { return w.name == f.name; });
                 texts.push_back(same == (p.*all).end() ? std::string() : same->text);
             }
             put(under / f.name, merged(legs, texts));
@@ -191,6 +219,7 @@ int run(const fs::path& request_file) {
             if (!a.systems.empty()) entry["systems"] = a.systems;
             if (told.insert(entry.dump()).second) missing.push_back(std::move(entry));
         }
+    for (const auto& l : left_out) result["left_out"].push_back({ { "header", l.header }, { "why", l.why } });
     put(request.at("result").get<std::string>(), result.dump(2) + "\n");
     return 0;
 }

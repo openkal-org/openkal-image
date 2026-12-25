@@ -148,7 +148,7 @@ In `[package.metadata.interface]` of the library's package, where the headers do
 
 | Key | Meaning |
 |---|---|
-| `headers` | the headers that are the interface, where it is not all of them |
+| `headers` | the headers that are the interface. Without it they are all that compile one after the other as a program includes them; the others, for another system or a part of a header, are left out and named in the answer |
 | `words = { sqlite3_config = 3 }` | after the parameters of this function follow at most so many integers and addresses |
 | `lent = ["z_stream"]` | the library calls the functions in this structure only in calls that are given it |
 | `closed = ["figure"]` | no program derives from this class with virtual functions |
@@ -162,5 +162,6 @@ In `[package.metadata.interface]` of the library's package, where the headers do
 
 The files are written into the directory the request names, and `result.json` says what a program compiles --- sources,
 and modules in the order in which they import one another ---, the library's side, the package that carries the images
-(`openkal-run`), and `missing`: each declaration a program cannot have, its place, the reason and the systems. An interface is complete on a system for which nothing is missing. mcpp uses an image in a native program
-only there.
+(`openkal-run`), `missing`: each declaration a program cannot have, its place, the reason and the systems, and `left_out`:
+the headers that are not in the interface, each with what the compiler said. An interface is complete on a system for
+which nothing is missing. mcpp uses an image in a native program only there.

@@ -85,6 +85,11 @@ struct reading {
 
 std::expected<reading, std::string> read(const question& asked);
 
+// The first of the question's headers that its compiler refuses, as they are read one after the other, and why;
+// nothing where it takes them all.
+struct refusal { std::size_t header = 0; std::string why; };
+std::optional<refusal> refused_header(const question& asked);
+
 // The same headers with `unit' after them: its declarations whose names begin with
 // `named', by name. A line of it that is no C or C++ is left out by the compiler.
 std::expected<std::map<std::string, node>, std::string> probed(const question& asked, const reading& r, std::string_view unit, const std::string& named = "okb_");
@@ -394,7 +399,7 @@ std::expected<void, std::string> named_as_units(const question& q, reading& r) {
     std::vector<std::string> made;
     for (std::size_t i = 0; i < q.units.size(); ++i) {
         const auto& u = q.units[i];
-        const auto of = std::ranges::find(r.headers, &u, &header::of);
+        const auto of = std::ranges::find_if(r.headers, [&](const header& h) { return h.of == &u; });
         if (of == r.headers.end()) continue;
         const auto index = static_cast<int>(of - r.headers.begin());
         const auto words = joined(joined({ "-x", "c++-module", "-std=" + q.standard, "-w" }, made), searched(q));
@@ -467,6 +472,20 @@ std::expected<reading, std::string> read(const question& asked) {
     if (!declarations) return std::unexpected(declarations.error());
     out.declarations = std::move(*declarations);
     if (auto named = named_as_units(asked, out); !named) return std::unexpected(named.error());
+    return out;
+}
+
+std::optional<refusal> refused_header(const question& asked) {
+    const auto done = asked.compile(joined(joined(language(asked), { "-fsyntax-only" }), searched(asked)), including(asked));
+    if (done.ok) return std::nullopt;
+    // Each header stands on a line of its own: `In file included from <stdin>:7:', `<stdin>:7:10: fatal error: '.
+    constexpr std::string_view input = "<stdin>:", error = "error: ";
+    refusal out;
+    if (const auto at = done.err.find(input); at != std::string::npos)
+        out.header = std::min(std::size_t(std::max(std::strtoul(done.err.c_str() + at + input.size(), nullptr, 10), 1ul)), asked.headers.size()) - 1;
+    const auto at = done.err.find(error);
+    const auto begin = at == std::string::npos ? 0 : at + error.size();
+    out.why = done.err.substr(begin, done.err.find('\n', begin) - begin);
     return out;
 }
 

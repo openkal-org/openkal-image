@@ -5,3 +5,4 @@ rows.h:87  rows_weekday  [windows]  `day' is `struct tm', which this system lays
 rows.h:88  rows_read  [every system]  `fd' is a file descriptor, which is of one side's C library
 rows.h:90  rows_print  [every system]  `to' is a `FILE', which is of one side's C library
 rows.h:94  rows_forgotten  [every system]  the image does not export it
+rows_windows.h  left out: 'windows.h' file not found
