@@ -90,6 +90,16 @@ A name withdrawn or given a second meaning is exported under its first node as `
 does not find. `kal_*` and `oki_*` have no node: they are a runner's, and `okld note` writes the version an
 image needs from the ledger itself.
 
+A link reads the nodes of a library, and its soname, through the library's sections. `okld debug-split` keeps a
+section table of the sections that lie within the segments, so a library that has been split is linked against
+as before. A library without one (split by an earlier `okld`, or stripped of the table by another tool) gives a
+link no version and no soname, and the linker says nothing. `okld check <image> --with <library>` names each
+reference that shows it:
+
+```
+okld: imports 'x' of libfoo-1.okso without its version (LIBFOO_1.0): the library was linked where its versions could not be read
+```
+
 `okld abi exports` writes the version script for `ld.lld` from the ledger. It states each node that any line
 of the ledger is of, with the names offered under it; a node all of whose names are withdrawn is stated
 empty, because a definition cannot be kept under a node that the script does not state. Every other name is

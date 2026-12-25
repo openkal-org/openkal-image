@@ -140,11 +140,12 @@ int okld_relocations(const void* bytes, okld_size size,
 int okld_build_id(const void* bytes, okld_size size, const unsigned char** id, okld_u32* id_size,
                   struct okld_why* why);
 
-/* Removes an image's section table, in place, from its header, of either class:
- * the answer is the number of bytes the image keeps, which is what its program
- * headers and segments occupy; or zero with `why', where there is no section
- * table or a segment lies beyond the file. */
-okld_u64 okld_strip_sections(void* bytes, okld_size size, struct okld_why* why);
+/* The image without what a debugger alone reads, of either class: its program
+ * headers and segments, and a section table of the sections within them, which
+ * is what a linker reads a shared library by. The answer is the number of bytes
+ * that takes, written to `out' where `cap' holds them; or zero with `why', where
+ * there is nothing to take away or the image does not hold together. */
+okld_u64 okld_strip_sections(const void* bytes, okld_size size, void* out, okld_u64 cap, struct okld_why* why);
 
 /* The `KAL_IFACE_*' positions a set of imported names requires: each `kal_'
  * name belongs to the interface its prefix names. */

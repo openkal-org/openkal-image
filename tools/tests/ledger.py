@@ -10,12 +10,17 @@ is examples/ledger/abi. The cases:
   - each change a major version may not make is named, one at a time;
   - a new link does not find a withdrawn name, and with --okrun a program built
     against 1.0 runs with 1.1;
-  - a ledger without an image is checked alone, and against an earlier one.
+  - a ledger without an image is checked alone, and against an earlier one;
+  - a library split for the debugger is linked against as before: the
+    program's references carry its nodes and name it by its soname. Linked
+    against it without its section table they carry neither, and `check
+    --with' names them.
 """
 import argparse
 import filecmp
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -56,6 +61,38 @@ def abi(*words):
     return run([okld, 'abi', *words])
 
 
+def needs(image):
+    """What a sixty-four bit image states it needs: the images, and the
+    version nodes of each."""
+    b = image.read_bytes()
+    number = lambda form, at: struct.unpack_from('<' + form, b, at)
+    (phoff,), (phentsize, phnum) = number('Q', 32), number('HH', 54)
+    segments = [number('IIQQQQ', phoff + i * phentsize) for i in range(phnum)]
+
+    def at(address):
+        return next(o + address - v for kind, _, o, v, _, size in segments if kind == 1 and v <= address < v + size)
+
+    dynamic = next(o for kind, _, o, *_ in segments if kind == 2)
+    entries = []
+    while number('Q', dynamic)[0]:
+        entries.append(number('QQ', dynamic))
+        dynamic += 16
+    tags = dict(entries)
+    string = lambda offset: b[at(tags[5]) + offset:].split(b'\0', 1)[0].decode()
+    images = [string(value) for tag, value in entries if tag == 1]
+    nodes = set()
+    record = at(tags[0x6ffffffe]) if 0x6ffffffe in tags else None
+    for _ in range(tags.get(0x6fffffff, 0)):
+        _, count, file, first, following = number('HHIII', record)
+        aux = record + first
+        for _ in range(count):
+            _, _, _, name, step = number('IHHII', aux)
+            nodes.add((string(file), string(name)))
+            aux += step
+        record += following
+    return images, nodes
+
+
 with tempfile.TemporaryDirectory() as scratch:
     work = Path(scratch)
     count = 0
@@ -83,8 +120,9 @@ with tempfile.TemporaryDirectory() as scratch:
             command += ['--version-script', script]
         return run(command)
 
-    def library(directory, release, defines=(), script=None, more=()):
-        """libshapes.okso of a release in `directory', noted and placed."""
+    def library(directory, release, defines=(), script=None, more=(), split=False):
+        """libshapes.okso of a release in `directory', noted and placed; where
+        `split', its debugger's part is taken from it first."""
         directory.mkdir(parents=True, exist_ok=True)
         defines = [*defines, *(['SHAPES_1_0'] if release == '1.0' else [])]
         sources = ['src/shapes.c', 'src/shape.cpp', *([] if release == '1.0' else ['compat/scale.c'])]
@@ -93,6 +131,8 @@ with tempfile.TemporaryDirectory() as scratch:
         linked = link(out, objects, script, more)
         if linked.returncode:
             sys.exit(f'the library of {release} {defines} does not link:\n{linked.stderr}')
+        if split:
+            must([okld, 'debug-split', out, '-o', directory / 'debug'])
         must([okld, 'note', out])
         must([okld, 'place', out])
         return out
@@ -185,6 +225,45 @@ with tempfile.TemporaryDirectory() as scratch:
         ran = run([args.okrun.resolve(), late], cwd=work)
         holds('one linked against 1.1 all the same is not run', ran.returncode != 0 and 'shapes_scale' in ran.stderr,
               ran.stdout + ran.stderr)
+
+    # A library split for the debugger, and one without its section table.
+    split = library(work / 'split', '1.1', script=script(committed, 'split.ver'), more=['--build-id'], split=True)
+    source = work / 'two.c'
+    source.write_text('#include <shapes.h>\n'
+                      '__attribute__((visibility("default"))) int ok_main(void) {\n'
+                      '    return shapes_area(&shapes_unit) + shapes_perimeter(&shapes_unit) != 5;\n}\n')
+    two = [compile(source, []), compile(note, [])]
+
+    def program_of(name, library_):
+        out = work / 'split' / name
+        linked = link(out, two, more=[library_], entry='ok_main')
+        if linked.returncode:
+            sys.exit(f'{name} does not link:\n{linked.stderr}')
+        must([okld, 'note', out])
+        must([okld, 'place', out])
+        return out
+
+    app = program_of('two.oke', split)
+    images, nodes = needs(app)
+    holds('linked against a split library, a program names it by its soname and its nodes',
+          images == ['libshapes.okso']
+          and {('libshapes.okso', 'LIBSHAPES_1.0'), ('libshapes.okso', 'LIBSHAPES_1.1')} <= nodes, f'{images} {nodes}')
+    done = run([okld, 'check', app, '--with', split])
+    holds('check --with it passes', done.returncode == 0 and not done.stderr, done.stdout + done.stderr)
+
+    bare = work / 'split' / 'bare' / 'libshapes.okso'
+    bare.parent.mkdir()
+    data = bytearray(split.read_bytes())
+    data[40:48], data[60:64] = bytes(8), bytes(4)
+    bare.write_bytes(data)
+    lost = program_of('lost.oke', bare)
+    done = run([okld, 'check', lost, '--with', bare])
+    holds('without its section table the versions are lost, and check --with names each',
+          done.returncode == 1 and all(
+              f"imports '{name}' of libshapes.okso without its version ({node}): the library was linked where "
+              'its versions could not be read' in done.stderr
+              for name, node in [('shapes_area', 'LIBSHAPES_1.0'), ('shapes_perimeter', 'LIBSHAPES_1.1')]),
+          done.stdout + done.stderr)
 
     # A ledger alone.
     wrong = work / 'wrong.txt'

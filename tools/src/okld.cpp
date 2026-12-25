@@ -19,8 +19,9 @@
 //                                  reports `okrun --prof=touch' writes; a loader reads
 //                                  them in with their part. Before `okld sign'.
 //   okld debug-split <image> [-o <directory>]
-//                                  the image without what only a debugger reads (its
-//                                  section table and the sections it alone names), and
+//                                  the image without what only a debugger reads (the
+//                                  sections outside its segments; those within keep
+//                                  their table, which a linker reads a library by), and
 //                                  the whole of it as <directory>/.build-id/xx/rest.debug,
 //                                  named by the image's build-id as debuginfod names one
 //                                  (okgdb.py and oklldb.py look there). Before `okld note'.
@@ -165,6 +166,44 @@ std::string reasons(const needs& n) {
 // The names the images given with `--with' export.
 std::set<std::string> g_elsewhere;
 
+// Which of them such an image gives under a version node, with the node and the
+// image's file, and which one of them gives under none.
+std::map<std::string, std::pair<std::string, std::string>> g_versioned;
+std::set<std::string> g_bare;
+
+bool given_by(const std::string& file, const std::vector<unsigned char>& image) {
+    okld_exports(image.data(), image.size(), [](const char* n, void*) { g_elsewhere.insert(n); }, nullptr);
+    okld_why why{};
+    const std::string name = std::filesystem::path(file).filename().string();
+    const int read = okld_dynamic_symbols(image.data(), image.size(), [](const okld_symbol_entry* s, void* c) {
+        if (!s->defined || s->hidden) return;
+        if (!s->version) g_bare.insert(s->name);
+        else g_versioned.try_emplace(s->name, s->version, *static_cast<const std::string*>(c));
+    }, const_cast<std::string*>(&name), &why);
+    if (read < 0) std::println(std::cerr, "okld: {}: {}", file, why.text);
+    return read >= 0;
+}
+
+// The names an image imports without a version that an image it needs gives
+// under one: its link could not read the versions there, and a loader binds the
+// name to whatever the other image offers by default at the time.
+int unversioned(const std::vector<unsigned char>& image) {
+    int found = 0;
+    okld_why why{};
+    if (okld_dynamic_symbols(image.data(), image.size(), [](const okld_symbol_entry* s, void* c) {
+            if (s->defined || s->version || surface().contains(s->name) || g_bare.contains(s->name)) return;
+            const auto it = g_versioned.find(s->name);
+            if (it == g_versioned.end()) return;
+            std::println(std::cerr, "okld: imports '{}' of {} without its version ({}): the library was linked where its versions could not be read",
+                         s->name, it->second.second, it->second.first);
+            ++*static_cast<int*>(c);
+        }, &found, &why) < 0) {
+        std::println(std::cerr, "okld: {}", why.text);
+        ++found;
+    }
+    return found;
+}
+
 int check(const std::vector<unsigned char>& image) {
     int failures = okld_check(image.data(), image.size(),
         [](const char* n, void*) { return surface().contains(n) ? 1 : 0; },
@@ -172,6 +211,7 @@ int check(const std::vector<unsigned char>& image) {
         [](const char* s, void*) { std::println(std::cerr, "okld: {}", s); }, nullptr);
     failures += okld_check_placement(image.data(), image.size(),
         [](const char* s, void*) { std::println(std::cerr, "okld: {}", s); }, nullptr);
+    if (!g_versioned.empty()) failures += unversioned(image);
     return failures == 0 ? 0 : 1;
 }
 
@@ -768,7 +808,11 @@ int debug_split(const std::vector<std::string>& args) {
     if (!image) { std::println(std::cerr, "okld: {} cannot be read", args[1]); return 1; }
     const auto b = *image;   // the whole of it, for the debug file
     okld_why why{};
-    const okld_u64 keep = okld_strip_sections(image->data(), image->size(), &why);
+    const okld_u64 keep = okld_strip_sections(b.data(), b.size(), nullptr, 0, &why);
+    if (keep != 0) {
+        image->resize(keep);
+        okld_strip_sections(b.data(), b.size(), image->data(), keep, &why);
+    }
     const unsigned char* note = nullptr;
     okld_u32 note_size = 0;
     if (keep == 0 || okld_build_id(b.data(), b.size(), &note, &note_size, &why) != 0) {
@@ -782,8 +826,7 @@ int debug_split(const std::vector<std::string>& args) {
     std::error_code ec;
     std::filesystem::create_directories(debug.parent_path(), ec);
     if (!write_file(debug.string(), b)) return 1;
-    // The image: its segments and what precedes them, no section table.
-    image->resize(keep);
+    // The image: its segments, what precedes them, and their sections' table.
     if (!write_file(args[1], *image)) return 1;
     std::println("{}: {} bytes kept; {} bytes for the debugger in {}", args[1], image->size(), b.size(), debug.string());
     return 0;
@@ -840,7 +883,7 @@ int main(int argc, char** argv) {
             if (args[i] != "--with") return usage();
             auto other = read_file(args[i + 1]);
             if (!other) { std::println(std::cerr, "okld: {} cannot be read", args[i + 1]); return 1; }
-            okld_exports(other->data(), other->size(), [](const char* n, void*) { g_elsewhere.insert(n); }, nullptr);
+            if (!given_by(args[i + 1], *other)) return 1;
         }
         return check(*image);
     }

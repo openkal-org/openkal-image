@@ -629,8 +629,12 @@ other native debugger combinations are not qualified by the runner matrix.
 See [source debugging](debugging.md) for commands and input limits.
 
 `okld debug-split` keeps what only a debugger reads apart from the image, as
-`.build-id/xx/rest.debug` named by its build-id, where the scripts look for it. A fault the
-implementation reports names the frames from the image's symbols (`kal_debug_symbolize`).
+`.build-id/xx/rest.debug` named by its build-id, where the scripts look for it. The image
+keeps its segments and a section table of the sections within them: a linker reads a shared
+library through its sections, and takes its soname and the versions of its names from them
+([docs/abi.md](abi.md)). An image is split before it is noted and placed, since the bytes a
+placement adds lie beyond the segments. A fault the implementation reports names the frames
+from the image's symbols (`kal_debug_symbolize`).
 
 ## A library from a program of any system
 
