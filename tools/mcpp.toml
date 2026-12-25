@@ -1,7 +1,7 @@
 [package]
 namespace   = "mcpplibs"
 name        = "openkal-tools"
-version     = "0.10.1"
+version     = "0.10.2"
 description = "okrun, which runs an ok image on this system, and okld, the format's tool on a build machine (check, note, sign, inspect)."
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
@@ -14,10 +14,10 @@ openkal-ld  = { path = "../ld", features = ["ledger"] }
 # released with, where these tools are the root (the programs of a release). A
 # platform names one of each for its whole group and is released after the runner
 # it carries, so the ones it names here are the ones before.
-openkal     = { version = "0.27.5", override = true }
+openkal     = { version = "0.27.6", override = true }
 
 [target.'cfg(os = "linux")'.dependencies]
-openkal-linux = { version = "0.28.10", override = true }
+openkal-linux = { version = "0.28.11", override = true }
 
 [target.'cfg(os = "macos")'.dependencies]
 openkal-macos = { version = "0.25.7", override = true }
