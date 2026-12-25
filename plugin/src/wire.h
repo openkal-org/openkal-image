@@ -16,7 +16,13 @@ enum : std::uint32_t {
     start = 19,       // host: which statement, and the lines in common
     linked = 20,      // either: a connection for a chain of calls, beside it
     quit = 21,        // host: the program ends
+    taken = 22,       // either: the connection that came beside a message on this one is here
 };
+
+// WHO SENDS A CONNECTION HOLDS IT UNTIL IT IS `taken'. Whenever a program closes a local socket, the kernel of macOS
+// looks for sockets that only messages still refer to, takes one that is on its way for such a socket, and ends it: the
+// receiver has a connection that is over (macOS 15: 8 of 100 plugins opened one after the other). No system tells a
+// sender that its message was read, so the receiver does.
 
 inline constexpr kal_uintptr shape = KAL_CONN_MESSAGE | KAL_CONN_HANDLES;
 

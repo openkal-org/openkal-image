@@ -75,6 +75,7 @@ int serve() {
     if (!boot || boot->kind != wire::boot || boot->handles.size() != 1 || boot->handles.front().kind != KAL_KIND_CONN)
         return fail("--serve is for a host of plugins, which starts it", 2);
     const kal_conn host{ boot->handles.front().h };
+    wire::send(first_link, wire::taken, 0, 0, {});
 
     const Opened plugin = placed(boot->bytes);
     if (!plugin.why.empty()) {

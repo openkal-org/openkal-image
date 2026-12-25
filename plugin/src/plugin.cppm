@@ -125,7 +125,8 @@ protected:
     explicit Link(std::uint64_t control) : control_(control) {}
     int transfer(std::uint32_t object, std::uint32_t function, const openidl::Writer& arguments,
                  std::string& answer) override;
-    // Serves the connections the other side sends until it ends the link or is no more.
+    // Serves the connections the other side sends, and hears that it has this side's, until it ends the link or is no
+    // more.
     void run() noexcept;
     // Closes the connections this side's threads made: the threads of the other that serve them end.
     void hang_up() noexcept;
@@ -148,6 +149,9 @@ private:
     std::mutex mutex_;
     std::condition_variable idle_;
     std::map<std::thread::id, std::pair<std::uint64_t, bool>> links_;   // a thread's connection; whether it made it
+    std::mutex making_;                      // held by the thread whose connection is on its way
+    std::condition_variable told_;
+    bool taken_ = false, over_ = false;      // the other side has that connection; `run' has returned
     std::vector<std::thread> serving_;
     std::size_t busy_ = 0;
     std::mutex gone_mutex_;

@@ -200,7 +200,11 @@ The image exports one object, which is data and may be read before any of the im
 Called with no `self`, function 2 of object 0 of `call` serves a host in another program: its arguments are a
 connection to it (openkal.conn, a word of 64 bits) and the numbers of lines in common; it returns when the host ends
 the connection or is no more, and answers a `bool` that is false where a call of the plugin's was still running a
-second after. Function 1 opens the plugin's side in one process. Its arguments are the host's side,
+second after. On that connection each side sends the other messages with openidl's header: 20 has a connection beside
+it, for a chain of calls, and is answered by 22 on the connection it came by, until when its sender keeps its own hold
+of what it sent; 21, from the host, ends the link.
+
+Function 1 opens the plugin's side in one process. Its arguments are the host's side,
 `self` and `call`, as two addresses of 64 bits, and a `std::vector<std::uint32_t>` of the numbers of lines in common, block
 by block of the plugin's description, empty where everything is. The answer is the `self` of the calls that follow, an
 address of 64 bits.

@@ -207,6 +207,22 @@ std::string time_of(std::chrono::nanoseconds time) {
 
 // ---------------------------------------------------------------- the host's side
 
+struct Connection {
+    kal_conn near{}, far{};
+    Connection() {
+        if (kal_conn_pair(wire::shape, &near, &far) != kal_ok)
+            throw std::runtime_error("openkal.plugin: this system gives no connection to another program");
+    }
+    ~Connection() {
+        if (near.h != 0) wire::close(near);
+        if (far.h != 0) wire::close(far);
+    }
+    void close_far() noexcept {
+        wire::close(far);
+        far = {};
+    }
+};
+
 class Apart final : public Link {
 public:
     Apart(std::uint64_t control, kal_process process, kal_job job, const options& how, std::string file)
@@ -243,10 +259,14 @@ public:
         listening_ = std::thread([this] { run(); });
     }
 
-    // What the program says of the file, before it starts it.
-    wire::Message first_word() {
+    // What the program says of the file, before it starts it. It says so on the connection of this link, whose other
+    // end `sent' is, once it has said on `boot' that it has that end.
+    wire::Message first_word(kal_conn boot, Connection& sent) {
         const bool watched = entered();
-        std::optional<wire::Message> message = wire::receive(control());
+        const std::optional<wire::Message> has = wire::receive(boot);
+        sent.close_far();
+        std::optional<wire::Message> message;
+        if (has && has->kind == wire::taken) message = wire::receive(control());
         if (watched) left();
         if (!message) throw openidl::Ended(why_gone());
         wire::close_all(message->handles);
@@ -335,22 +355,6 @@ private:
 };
 
 // ---------------------------------------------------------------- starting it
-
-struct Connection {
-    kal_conn near{}, far{};
-    Connection() {
-        if (kal_conn_pair(wire::shape, &near, &far) != kal_ok)
-            throw std::runtime_error("openkal.plugin: this system gives no connection to another program");
-    }
-    ~Connection() {
-        if (near.h != 0) wire::close(near);
-        if (far.h != 0) wire::close(far);
-    }
-    void close_far() noexcept {
-        wire::close(far);
-        far = {};
-    }
-};
 
 struct Program {
     Directory directory;
@@ -471,11 +475,10 @@ Found find_apart(const std::filesystem::path& file, const options& how, const Wa
     const std::shared_ptr<Apart> apart(new Apart(control.near.h, process, job, how, name));
     control.near = {};
     const kal_handle carried{ KAL_KIND_CONN, control.far.h };
-    const bool sent = wire::send(boot.near, wire::boot, 0, 0, generic(plugin), { &carried, 1 });
-    control.close_far();
+    if (!wire::send(boot.near, wire::boot, 0, 0, generic(plugin), { &carried, 1 }))
+        throw openidl::Ended(name + ": the plugin's program ended before it listened");
     Found found;
-    const std::uint32_t index = sent ? chosen(apart->first_word(), name, wanted, found.agreement)
-                                     : throw openidl::Ended(name + ": the plugin's program ended before it listened");
+    const std::uint32_t index = chosen(apart->first_word(boot.near, control), name, wanted, found.agreement);
     openidl::Writer start;
     start.number(index);
     start.put(found.agreement.theirs);

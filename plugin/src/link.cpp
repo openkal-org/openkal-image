@@ -150,18 +150,26 @@ std::string Link::why_gone() {
 }
 
 bool Link::own_connection(std::uint64_t& out) {
-    const std::lock_guard lock(mutex_);
     const auto thread = std::this_thread::get_id();
-    if (const auto found = links_.find(thread); found != links_.end()) {
-        out = found->second.first;
-        return true;
+    {
+        const std::lock_guard lock(mutex_);
+        if (const auto found = links_.find(thread); found != links_.end()) {
+            out = found->second.first;
+            return true;
+        }
     }
+    // One at a time is on its way: what the connection between the two programs holds is then a few short messages, and
+    // no thread waits for room in it.
+    const std::lock_guard alone(making_);
     kal_conn near{}, far{};
     if (kal_conn_pair(wire::shape, &near, &far) != kal_ok) return false;
     const kal_handle carried{ KAL_KIND_CONN, far.h };
-    const bool sent = wire::send(kal_conn{ static_cast<kal_uintptr>(control_) }, wire::linked, 0, 0, {}, { &carried, 1 });
+    std::unique_lock lock(mutex_);
+    taken_ = false;
+    if (!over_ && wire::send(kal_conn{ static_cast<kal_uintptr>(control_) }, wire::linked, 0, 0, {}, { &carried, 1 }))
+        told_.wait(lock, [this] { return taken_ || over_; });
     wire::close(far);
-    if (!sent) {
+    if (!taken_) {
         wire::close(near);
         return false;
     }
@@ -241,15 +249,24 @@ void Link::serve(std::uint64_t connection) noexcept {
 }
 
 void Link::run() noexcept {
+    const kal_conn control{ static_cast<kal_uintptr>(control_) };
     for (;;) {
-        std::optional<wire::Message> message = wire::receive(kal_conn{ static_cast<kal_uintptr>(control_) });
+        std::optional<wire::Message> message = wire::receive(control);
+        const std::lock_guard lock(mutex_);
+        if (message && message->kind == wire::taken) {
+            taken_ = true;
+            told_.notify_all();
+            continue;
+        }
         if (!message || message->kind != wire::linked || message->handles.size() != 1
             || message->handles.front().kind != KAL_KIND_CONN) {
             if (message) wire::close_all(message->handles);
+            over_ = true;
+            told_.notify_all();
             return;
         }
+        wire::send(control, wire::taken, 0, 0, {});
         const std::uint64_t connection = message->handles.front().h;
-        const std::lock_guard lock(mutex_);
         ++busy_;
         try {
             serving_.emplace_back([this, connection] { serve(connection); });
