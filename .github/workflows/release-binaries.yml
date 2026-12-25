@@ -73,7 +73,8 @@ env:
   # From 0.9.1 the tools name the implementations they are released with
   # (tools/mcpp.toml), in place of the platform's: a published release builds over
   # the platform named here, and does not wait for the one that will hold it.
-  PLATFORM_VERSION: ${{ github.event.inputs.platform || '0.33.11' }}
+  # 0.10.0: 0.33.14, the newest platform that is released beside it.
+  PLATFORM_VERSION: ${{ github.event.inputs.platform || '0.33.14' }}
   XLINGS_VERSION: v2026.12.5.3
   XLINGS_NON_INTERACTIVE: '1'
 
