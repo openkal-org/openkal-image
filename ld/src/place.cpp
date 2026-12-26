@@ -146,7 +146,7 @@ void loaded_digest(const view& v, unsigned char out[32]) {
     unsigned count = 0, zero_count = 0;
     for (unsigned k = 0; k < v.eh->phnum && count < 64; ++k) {
         const auto& p = v.ph[k];
-        if (p.type == elf::pt_load && p.filesz != 0 && p.offset <= v.len && p.filesz <= v.len - p.offset) ranges[count++] = { p.offset, p.filesz };
+        if (p.type == elf::pt_load && p.filesz != 0 && p.offset <= v.len && p.filesz <= v.len - p.offset) ranges[count++] = { static_cast<size>(p.offset), static_cast<size>(p.filesz) };
     }
     if (v.wide) { zeros[zero_count++] = { 40, 8 }; zeros[zero_count++] = { 58, 6 }; }    // e_shoff; e_shentsize to e_shstrndx
     else        { zeros[zero_count++] = { 32, 4 }; zeros[zero_count++] = { 46, 6 }; }
