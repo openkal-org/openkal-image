@@ -23,7 +23,7 @@ openkal-linux = { version = "0.28.12", override = true }
 openkal-macos = { version = "0.25.9", override = true }
 
 [target.'cfg(os = "windows")'.dependencies]
-openkal-windows = { version = "0.24.11", override = true }
+openkal-windows = { version = "0.24.12", override = true }
 
 # The compressor of `okld bundle --compress' (0.4): zlib's DEFLATE. The runner
 # expands with libokld's own (freestanding) reader.
