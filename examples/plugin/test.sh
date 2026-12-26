@@ -58,6 +58,22 @@ find_mode "$@"
 rm -rf "$beside"
 diff "$work/found" "$here/expected/find.txt" || { cat "$work/err"; echo "find: differs" >&2; exit 1; }
 echo "find: as expected"
+# AS A PACKAGE MANAGER INSTALLS ONE (0.10.2): its directory is reached by a link, and so is the image it needs, which
+# lies apart so that one release of it serves every plugin. A confined plugin has that directory as well. A directory
+# that holds anything but images is given to none: who made the plugin chose where its links lead.
+rm -rf "$work/env" && mkdir -p "$environment" "$work/package/lib" "$work/runtime" "$work/mixed/lib" "$work/person"
+cp "$plugins/apart/needing.okso" "$work/package/" && cp "$plugins/apart/needing.okso" "$work/mixed/"
+cp "$plugins/apart/liboktwice.okso" "$work/runtime/" && cp "$plugins/apart/liboktwice.okso" "$work/person/"
+echo "a secret" > "$work/person/secret.txt"
+arch=$(basename "$plugins")
+ln -s "$work/runtime" "$work/package/lib/$arch" && ln -s "$work/person" "$work/mixed/lib/$arch"
+ln -s "$work/package" "$environment/blur" && ln -s "$work/mixed" "$environment/mixed"
+(export XLINGS_SUBOS_LIB=$work/env; timeout 120 "$@" "$work/run" installed 2> "$work/err") | tr -d '\r' > "$work/installed" || { cat "$work/err"; exit 1; }
+expected=$here/expected/installed.txt
+# Where no program is confined, that place says so of both.
+if grep -q '^blur confined: .*does not hold a program' "$work/installed"; then expected=$here/expected/installed-unconfined.txt; fi
+diff "$work/installed" "$expected" || { cat "$work/err"; echo "installed: differs" >&2; exit 1; }
+echo "installed: as expected ($(basename "$expected"))"
 # The host ends while a plugin of its is in a call: the pipe it wrote to closes only when no program it started is left.
 rm -rf "$work/run" && mkdir -p "$work/run" && cp "$plugins"/*.okso "$work/run/"
 timeout 120 "$@" "$work/run" abandon 2>&1 | cat > "$work/abandon.txt"

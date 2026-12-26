@@ -86,7 +86,7 @@ A file that provides no `I` of this program's forms is left out; `find<I>(&refus
 | Option | Meaning | Unless stated |
 |---|---|---|
 | `where` | the place | `here` |
-| `read`, `write` | directories the plugin may use, beside its own and the run-time's | none |
+| `read`, `write` | directories the plugin may use, beside its own and its run-time's | none |
 | `memory` | bytes the plugin's program may use | no limit |
 | `processor` | processor time it may take in all | no limit |
 | `call` | how long one call may take; then the program is ended and the caller has `openidl::Ended` | no limit |
@@ -109,7 +109,7 @@ The program is `okplug`, which the package brings along: a program that uses `op
 
 | Of the host's | In the plugin's program |
 |---|---|
-| directories | the plugin's own, to be read, which is its working directory; the program's own and those of `OKRUN_PATH`, to be read; `read`, to be read; `write` |
+| directories | the plugin's own, to be read, which is its working directory; the program's own and those of `OKRUN_PATH`, to be read; the directory of images behind a link beside either ([images.md](images.md#which-image), 0.10.2), to be read; `read`, to be read; `write` |
 | named values | the host's; where `confined`, those that begin with `OKRUN_` alone |
 | standard output and error | what the plugin prints goes to the host's standard error |
 | standard input | none: it reads an end of file |

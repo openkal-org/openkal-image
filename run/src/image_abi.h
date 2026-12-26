@@ -1,8 +1,16 @@
 // The image's calling convention (SPEC clause 12.2): System V on x86-64 and on
 // i386 and the procedure call standard on AArch64, whatever the host's; and the name of the
-// architecture, as an okb names its directory (docs/okb.md). The one place the
-// architecture appears in this library.
+// architecture, as an okb names its directory (docs/okb.md) and oki.h states it. The one
+// place the architecture appears in this library.
 #pragma once
+
+#include <oki.h>
+
+#if defined(OKI_ARCH)
+inline constexpr char okrun_arch[] = OKI_ARCH;
+#else
+inline constexpr char okrun_arch[] = "";
+#endif
 
 // THE CONVENTION'S FLOATING-POINT STATE (SPEC 12.2, 0.5.3) is part of the
 // convention: on x86-64 the x87 control word 0x037F (extended precision, every
@@ -13,7 +21,6 @@
 // computes in long double reads decimal numbers otherwise.
 #if defined(__x86_64__)
 #define OKRUN_IMAGE_ABI __attribute__((sysv_abi))
-inline constexpr char okrun_arch[] = "x86_64";
 inline unsigned long long okrun_fp_enter() {
     unsigned short x87 = 0;
     unsigned mxcsr = 0;
@@ -40,7 +47,6 @@ inline void okrun_fp_leave(unsigned long long state) {
 // 486 and the Pentium that DOS's emulators model have none (CPUID leaf 1, EDX
 // bit 25).
 #define OKRUN_IMAGE_ABI __attribute__((cdecl))
-inline constexpr char okrun_arch[] = "i686";
 inline bool okrun_detect_sse() {
     unsigned a = 1, b = 0, c = 0, d = 0;
     unsigned long flags_before = 0, flags_after = 0;
@@ -83,7 +89,6 @@ inline void okrun_fp_leave(unsigned long long state) {
 }
 #elif defined(__aarch64__)
 #define OKRUN_IMAGE_ABI
-inline constexpr char okrun_arch[] = "aarch64";
 inline unsigned long long okrun_fp_enter() {
     unsigned long long fpcr = 0;
     __asm__ volatile("mrs %0, fpcr" : "=r"(fpcr));
@@ -97,7 +102,6 @@ inline void okrun_fp_leave(unsigned long long state) {
 }
 #else
 #define OKRUN_IMAGE_ABI
-inline constexpr char okrun_arch[] = "";
 inline unsigned long long okrun_fp_enter() { return 0; }
 inline void okrun_fp_leave(unsigned long long) {}
 #endif

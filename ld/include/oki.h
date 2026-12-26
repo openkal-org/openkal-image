@@ -29,6 +29,16 @@ extern "C" {
 /* An image of this process. */
 struct oki_image;
 
+/* This architecture as a directory of images is named: what an image needs may
+ * lie beside it, in `lib/<arch>/' there, or in `lib/'. */
+#if defined(__x86_64__) || defined(_M_X64)
+#define OKI_ARCH "x86_64"
+#elif defined(__aarch64__) || defined(_M_ARM64)
+#define OKI_ARCH "aarch64"
+#elif defined(__i386__) || defined(_M_IX86)
+#define OKI_ARCH "i686"
+#endif
+
 /* --- opening ---------------------------------------------------------------- */
 
 /* Placed, and its names bound, but not started: `oki_start' starts it. What it

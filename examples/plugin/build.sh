@@ -11,4 +11,10 @@ for arch in "$@"; do
     ( cd "$here/plugin" && PLUGIN_VARIANT=$variant "${MCPP:-mcpp}" build --release --target "$arch-openkal" )
     cp "$(ls -t "$here/plugin/target/$arch-openkal"/*/bin/libblur.okso | head -1)" "$out/$arch/$variant.okso"
   done
+  # One that needs another image, which lies apart from the plugins (test.sh, "installed").
+  mkdir -p "$out/$arch/apart"
+  bash "$here/../build-image.sh" "$arch" "$out/$arch/apart/liboktwice.okso" "$here/../needed/lib.c"
+  ( cd "$here/plugin" && PLUGIN_VARIANT= PLUGIN_NEEDS="$out/$arch/apart/liboktwice.okso" \
+      "${MCPP:-mcpp}" build --release --target "$arch-openkal" )
+  cp "$(ls -t "$here/plugin/target/$arch-openkal"/*/bin/libblur.okso | head -1)" "$out/$arch/apart/needing.okso"
 done

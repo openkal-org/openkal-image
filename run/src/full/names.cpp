@@ -26,9 +26,11 @@
 // AN IMAGE THAT STARTS ITSELF AGAIN is started by the file of its loader and
 // its own path (kal_env_loader, kal_env_image). Where the name is a copy of
 // this runner, that file is the name, whose record states the path already: the
-// path is not a word of whoever started it, and is not passed on (0.9.1). An
-// image that starts another has the loader started as okrun, whatever its file
-// is called (run.cpp, `compose').
+// path is not a word of whoever started it, and is not passed on (0.9.1). Nor are
+// the words of this runner's own command line before it, `--argv0=<name> --', by
+// which the image states the name it is to have (0.10.2). An image that starts
+// another has the loader started as okrun, whatever its file is called (run.cpp,
+// `compose').
 //
 // A COPY THAT HAS OKRUN BESIDE IT IS AS A LINK TO IT (0.9.1): that file is the
 // loader of the image it starts and of the images started from there. Another
@@ -479,8 +481,11 @@ int start_by_name(int argc, char** argv, const okrun_options& options) {
     if (const int e = parse(s, path, text, static_cast<unsigned long>(size), r)) return e;
     if (!present(r.target.s)) return refuse(path, "names a target that is not there:", r.target.s);
 
-    // The image's own path, where this file is what it was told its loader is.
-    const bool itself = r.image && argc > 1 && absolute(argv[1]) && is_file_of(s, options.loader) && same_file(argv[1], r.target.s);
+    // The image's own path, where this file is what it was told its loader is, and the name it states before it.
+    const bool states = argc > 3 && same_n(argv[1], "--argv0=", 8) && same(argv[2], "--");
+    const int at = states ? 3 : 1;
+    const bool itself = r.image && argc > at && absolute(argv[at]) && is_file_of(s, options.loader) && same_file(argv[at], r.target.s);
+    const char* const called = itself && states ? argv[1] + 8 : argv[0];
     okrun_options as_okrun = options;
     as_okrun.loader = own_beside(options.loader);
 
@@ -510,19 +515,19 @@ int start_by_name(int argc, char** argv, const okrun_options& options) {
     argv0_option.clear();
     if (again) {
         if (!as_okrun.loader) return refuse(path, "states values, and this runner cannot name itself to start again");
-        argv0_option.add("--argv0=").add(argv[0]);
+        argv0_option.add("--argv0=").add(called);
         if (!argv0_option.ok) return refuse(path, "is started under a name too long to pass on");
         push("okrun", 5);
         push(argv0_option.s, argv0_option.n);
         push("--", 2);
         push(r.target.s, r.target.n);
     } else if (r.image) {
-        push(argv[0], len(argv[0]));
+        push(called, len(called));
     } else {
         push(r.target.s, r.target.n);
     }
     for (unsigned i = 0; i < r.nargs; ++i) push(r.args[i], r.arg_lens[i]);
-    for (int i = itself ? 2 : 1; i < argc; ++i) push(argv[i], len(argv[i]));
+    for (int i = itself ? at + 1 : 1; i < argc; ++i) push(argv[i], len(argv[i]));
     vec[n] = nullptr;
 
     if (r.image && !again) {

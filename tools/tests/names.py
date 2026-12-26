@@ -13,8 +13,8 @@ observed and how the start ended:
   - refusals: a target that is not there, a word the runner does not know, no
     target, a record too large --- each written with the record's path;
   - a copy of the runner: the image that starts itself again by the file of its
-    loader and its own path, and one that starts other images; and with okrun
-    beside the copy, which is then the loader;
+    loader and its own path, with and without a name it states, and one that
+    starts other images; and with okrun beside the copy, which is then the loader;
   - a name that is a link to another, which has the record, once and twice;
   - a name without a record is okrun's own command line, as before.
 """
@@ -148,6 +148,10 @@ with tempfile.TemporaryDirectory(prefix='okrun-names-') as d:
     rc, out, err = run([str(again), itself, 'x', '3'], env=env)
     expect('an image started by its loader\'s file and its own path does not see the path',
            rc == 3 and out.splitlines() == [f'argv0 {again}', 'arg first', 'arg x', 'arg 3', 'value none'], (rc, out, err))
+    # As a program that states the name it is to have starts itself (0.10.2).
+    rc, out, err = run([str(again), '--argv0=named', '--', itself, 'x', '3'], env=env)
+    expect('nor the words of the runner before it, and has the name they state',
+           rc == 3 and out.splitlines() == ['argv0 named', 'arg first', 'arg x', 'arg 3', 'value none'], (rc, out, err))
     other = root / 'lib' / 'other.oke'
     shutil.copyfile(image, other)
     rc, out, err = run([str(again), str(other), '3'], env=env)

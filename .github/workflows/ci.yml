@@ -125,6 +125,7 @@ jobs:
             CPATH="${spec%/openkal/process.h}" bash examples/build-image.sh "$arch" "out/$arch/process-unit.oke" examples/process-unit/app.c
             bash examples/build-image.sh "$arch" "out/$arch/liboktwice.okso" examples/needed/lib.c
             bash examples/build-image.sh "$arch" "out/$arch/needed.oke" examples/needed/app.c -- "out/$arch/liboktwice.okso"
+            CPATH="${spec%/openkal/process.h}" bash examples/build-image.sh "$arch" "out/$arch/beside.oke" examples/beside/app.c -- "out/$arch/liboktwice.okso"
             # A weak import requires no interface (SPEC 12.4).
             req=$(bash examples/build-image.sh "$arch" "out/$arch/weak.oke" examples/weak/app.c | grep 'requires')
             echo "$req"
@@ -786,6 +787,14 @@ jobs:
             runner=$(find "$PWD/target/${{ matrix.arch }}-linux-musl" -path '*bin*' -name okrun -type f | head -1)
           fi
           bash examples/plugin/inspect.sh "$OKLD_HOST" "$plugins"
+          # An image that starts itself confined has what it needs behind a link beside it (0.10.2, docs/images.md).
+          a='${{ matrix.arch }}'; beside=$(mktemp -d)
+          mkdir -p "$beside/tool/lib" "$beside/runtime" "$beside/given"
+          cp "out/$a/beside.oke" "$beside/tool/" && cp "out/$a/liboktwice.okso" "$beside/runtime/"
+          ln -s ../../runtime "$beside/tool/lib/$a"
+          want='beside: not confined here'; [ "$RUNNER_OS" != Linux ] || want='beside: 42, confined'
+          said=$({ "$runner" "$beside/tool/beside.oke" "$beside/given" || true; } | tr -d '\r'); echo "$said"
+          test "$said" = "$want" || { echo "::error::an image confined, with its need behind a link: expected $want"; exit 1; }
           cd examples/plugin/host
           built() { mcpp build --release >&2 && { ls -t target/*/*/bin/plugin-host{,.exe} 2>/dev/null || true; } | head -1; }
           says() { tr -d '\r' | diff - "../expected/$1.txt" || { echo "::error::what the host says is not expected/$1.txt"; exit 1; }; }

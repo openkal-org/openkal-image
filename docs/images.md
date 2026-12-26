@@ -42,6 +42,13 @@ came. So a program, the images it needs and the images it opens later use one ru
 An okb is opened as the image it names for this architecture. A signature requirement of the run holds for
 every image opened in it.
 
+**Behind a link.** `lib/<arch>/` or `lib/` beside an image may be a link to another directory: a package
+manager installs a run-time once, and every package that needs it has a link there. A program that is confined
+has no more than it was given, so whoever starts one gives it that directory as well (0.10.2): the runner, where
+an image starts an image confined, and `openkal.plugin` for a [plugin](plugin.md#where-a-plugin-runs). Whoever
+made the image's directory chose where its links lead; what is given for a link is therefore a directory that
+holds images and nothing else, and a link to other files gives nothing.
+
 ## Which definition
 
 A name an image defines is its own: no other image takes its place, whatever the order they came in. A *weak*
