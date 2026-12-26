@@ -1,7 +1,7 @@
 [package]
 namespace   = "mcpplibs"
 name        = "openkal-plugin"
-version     = "0.10.2"
+version     = "0.10.3"
 description = "openkal.plugin: plugins of C and C++ programs. A plugin is an image that provides an interface described by openidl; its host reads the description before any of the image has run."
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
