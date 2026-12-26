@@ -13,7 +13,7 @@ result. Who uses the package needs neither this program nor clang.
 interface = ["openkal-interface", "{request}"]
 
 [platform.tools]
-openkal-interface = "openkal-interface@0.10.2"
+openkal-interface = "openkal-interface@0.10.3"
 ```
 
 [`examples/interface`](../examples/interface) has a library of C and one of C++ with a declaration for each rule below,

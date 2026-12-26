@@ -119,6 +119,7 @@ struct cxx_side {
         return open + text + close;
     }
     std::expected<std::map<std::string, long>, std::string> answers(const std::string& stated) {
+        if (unit.empty()) return {};          // a library of functions alone has no class to ask of
         const auto at = q.asked->scratch / "support";
         std::filesystem::create_directories(at);
         for (const auto& [name, text] : { std::pair("okb_class.hpp", support_class()), std::pair("okb_cxx.hpp", support_cxx()), std::pair("okb_probe.hpp", support_probe()) })

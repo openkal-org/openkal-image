@@ -14,7 +14,7 @@ built() {
   ( cd "$here/$library" && "${MCPP:-mcpp}" build --release --target "$arch-openkal" "$@" )
   cp "$(ls -t "$here/$library/target/$arch-openkal"/*/bin/lib*.okso | head -1)" "$out/$arch/interface/$name"
 }
-for library in rows zlib sqlite3 atlas verse sqlitecpp; do
+for library in rows zlib sqlite3 atlas verse saying sqlitecpp; do
   name=$(sed -n 's/^name *= *"\(.*\)"/\1/p' "$here/$library/mcpp.toml" | head -1)
   for arch in x86_64 aarch64; do
     mkdir -p "$out/$arch/interface"

@@ -38,7 +38,7 @@ kind = "shared"
 
 [dependencies]
 acme.filter    = { path = "../interface" }
-openkal-plugin = "0.10.2"
+openkal-plugin = "0.10.3"
 ```
 
 ```

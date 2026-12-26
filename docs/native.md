@@ -7,7 +7,7 @@ its threads and in its end:
 
 ```toml
 [dependencies]
-openkal-run = { version = "0.10.2", features = ["native"] }
+openkal-run = { version = "0.10.3", features = ["native"] }
 ```
 
 The feature refers to two things of the program's own C library: the end of a thread and `atexit`. `okrun`, a
@@ -39,7 +39,7 @@ A library image built for openkal with the platform's defaults takes the run-tim
 as one block (mcpp SPEC-014 §6.1), which the feature `carried` of `openkal-run` reads; the process is the program's.
 
 ```toml
-openkal-run = { version = "0.10.2", features = ["carried"] }
+openkal-run = { version = "0.10.3", features = ["carried"] }
 ```
 
 A program that carries no image and only opens them states neither as well: the feature `opened` of `openkal-run`

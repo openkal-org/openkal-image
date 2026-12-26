@@ -8,8 +8,8 @@ for program in program own-tests; do
   rm -rf "$here/$program/images" "$here/$program/generated"
   mkdir -p "$here/$program/images" "$here/$program/generated"
 done
-for library in rows zlib sqlite3 atlas verse; do cp -R "$out/interface/$library" "$here/program/generated/"; done
-cp "$out/$2/interface"/lib{rows,z,sqlite3,atlas-c,verse-c}.okso "$here/program/images/"
+for library in rows zlib sqlite3 atlas verse saying; do cp -R "$out/interface/$library" "$here/program/generated/"; done
+cp "$out/$2/interface"/lib{rows,z,sqlite3,atlas-c,verse-c,saying-c}.okso "$here/program/images/"
 cp -R "$out/interface"/{sqlite3,sqlitecpp} "$here/own-tests/generated/"
 # Its image is carried as mcpp carries one (mcpp SPEC-014 §6.1): one block, with names and bytes at offsets from its start.
 python3 - "$out/$2/interface/libsqlitecpp-c.okso" "$here/own-tests/images/carried.bin" <<'BLOCK'

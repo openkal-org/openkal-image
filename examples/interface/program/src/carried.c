@@ -18,12 +18,16 @@ static const unsigned char atlas[] = {
 static const unsigned char verse[] = {
 #embed "../images/libverse-c.okso"
 };
+static const unsigned char saying[] = {
+#embed "../images/libsaying-c.okso"
+};
 static const struct okrun_image images[] = {
     { "librows.okso", rows, sizeof rows },
     { "libz.okso", z, sizeof z },
     { "libsqlite3.okso", sqlite3, sizeof sqlite3 },
     { "libatlas-c.okso", atlas, sizeof atlas },
     { "libverse-c.okso", verse, sizeof verse },
+    { "libsaying-c.okso", saying, sizeof saying },
 };
 const struct okrun_carried okrun_program_images = { images, sizeof images / sizeof images[0] };
 const int openkal_process_lent = 1;
