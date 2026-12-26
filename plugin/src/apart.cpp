@@ -10,6 +10,7 @@ module;
 #include <openkal/timeout.h>
 #include <openkal/version.h>
 #include "optional.h"
+#include <oki_beside.h>
 
 module openkal.plugin;
 
@@ -134,6 +135,17 @@ public:
                 return;
             }
         asked_.push_back({ name, writable, required });
+    }
+
+    // The directory of an image, and what the image needs behind a link there, as an installed run-time lies
+    // (oki_beside.h).
+    void ask_image(const std::filesystem::path& directory) {
+        ask(directory, false, true);
+        const std::optional<Directory> whole = opened(generic(directory));
+        for (const char* below : oki_beside::places) {
+            const std::optional<Directory> there = opened(generic(directory / below));
+            if (whole && there && oki_beside::given(whole->dir, below, there->dir)) ask(directory / below, false, false);
+        }
     }
 
     // Opens what was asked for; one that need not be there is left out where it is not.
@@ -460,8 +472,8 @@ Found find_apart(const std::filesystem::path& file, const options& how, const Wa
     const Program program = program_beside(host);
 
     Grants grants;
-    grants.ask(plugin.parent_path(), false, true);
-    grants.ask(host.parent_path(), false, true);
+    grants.ask_image(plugin.parent_path());
+    grants.ask_image(host.parent_path());
     for (const auto& directory : run_time_directories()) grants.ask(directory, false, false);
     for (const auto& directory : how.read) grants.ask(whole_name(directory), false, true);
     for (const auto& directory : how.write) grants.ask(whole_name(directory), true, true);

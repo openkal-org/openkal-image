@@ -19,6 +19,7 @@
 #include <openkal.h>
 #include <okld.h>
 #include <oki.h>
+#include <oki_beside.h>
 #include <okrun.h>
 #include "../image_abi.h"
 #include "../runner.h"
@@ -2068,16 +2069,25 @@ bool compose(loader_command& c, const okrun_options* o, const char* image, kal_u
 // grant that holds the image gives it one there. Where none does, a program that is not
 // confined finds it as the caller does; a confined one finds nothing else, so the image's
 // directory is granted beside the others, read-only --- it holds the images this one needs
-// as well --- at its own name, or at one no grant is near.
+// as well --- at its own name, or at one no grant is near. Those of its images that lie
+// behind a link there, as an installed run-time does (0.10.2, oki_beside.h), are granted
+// at the name the link says, where the program finds them by following it.
 struct placed_image {
+    static constexpr kal_uintptr most = 1 + sizeof oki_beside::places / sizeof oki_beside::places[0];
+    // Not on the stack, which a task that starts a program may have little of: the grants added, and
+    // room for the names on the way to them.
+    struct work {
+        struct { char at[4096]; kal_dir dir; } own[most];
+        char here[4096], text[4096], lies[4096], beside[4096], place[4096];
+    };
     char         name[4096];
-    kal_preopen* grants = nullptr;   // the caller's and one more; null where none was added
-    kal_uintptr  count = 0;
-    char         at[4096];           // the name of the one added
-    kal_dir      dir{};
+    kal_preopen* grants = nullptr;   // the caller's and those added; null where none was
+    kal_uintptr  count = 0, room = 0, more = 0;
+    work*        w = nullptr;
     ~placed_image() {
-        if (dir.h != 0) kal_close(kal_handle{KAL_KIND_DIR, dir.h});
-        if (grants) kal_free(grants, sizeof(kal_preopen) * count, alignof(kal_preopen));
+        for (kal_uintptr i = 0; i < more; ++i) kal_close(kal_handle{KAL_KIND_DIR, w->own[i].dir.h});
+        if (grants) kal_free(grants, sizeof(kal_preopen) * room, alignof(kal_preopen));
+        if (w) kal_free(w, sizeof(work), alignof(work));
     }
 };
 // Whether `name' is `above' or beneath it.
@@ -2096,10 +2106,95 @@ bool join(char* out, kal_uintptr cap, const char* a, kal_uintptr an, const char*
     out[an + 1 + bn] = 0;
     return true;
 }
+// The directory `name' names here; `dir' is the caller's to close.
+int open_named(const char* name, kal_dir& dir) {
+    kal_dir base{};
+    const char* rest = nullptr;
+    if (!locate(name, base, rest)) return kal_err_not_found;
+    return kal_fs_open_dir(base, *rest ? rest : ".", *rest ? length(rest) : 1, &dir);
+}
+// `dir' granted, to be read, at the name `own[more].at' that the caller wrote.
+int grant_read(placed_image& p, const kal_spawn& how, kal_dir dir) {
+    if (!p.grants) {
+        p.room = how.grant_count + placed_image::most;
+        p.grants = static_cast<kal_preopen*>(kal_alloc(sizeof(kal_preopen) * p.room, alignof(kal_preopen)));
+        if (!p.grants) return kal_err_no_memory;
+        for (kal_uintptr i = 0; i < how.grant_count; ++i) p.grants[i] = how.grants[i];
+        p.count = how.grant_count;
+    }
+    kal_dir_rights less{};
+    less.self_size = sizeof less;
+    less.flags = KAL_DIR_READ_ONLY;
+    auto& one = p.w->own[p.more];
+    if (const int e = kal_fs_dir_attenuate(dir, &less, &one.dir); e != kal_ok) return e;
+    ++p.more;
+    p.grants[p.count++] = kal_preopen{ one.dir, one.at, length(one.at) };
+    return kal_ok;
+}
+// Where the way `below' from the directory `own' has a link: the name that the first one says for the
+// end of the way, in a program that finds the directory at `place'.
+bool said_by_a_link(placed_image::work& w, const char* own, const char* place, const char* below, char* out, kal_uintptr cap) {
+    auto& [added, here, text, lies, beside, unused] = w;
+    for (kal_uintptr from = 0, end = 0; below[from]; from = below[end] ? end + 1 : end) {
+        for (end = from; below[end] && below[end] != '/'; ++end) { }
+        kal_dir base{};
+        const char* rest = nullptr;
+        kal_node_info node{};
+        node.self_size = sizeof node;
+        if (!join(here, sizeof here, own, length(own), below, end) || !locate(here, base, rest)
+            || kal_fs_info(base, rest, length(rest), KAL_FS_NO_RESOLVE, KAL_INFO_KIND, &node) != kal_ok) return false;
+        if (node.kind != kal_node_link) continue;
+        const kal_intptr n = kal_fs_link_read(base, rest, length(rest), text, sizeof text);
+        if (n <= 0 || n >= static_cast<kal_intptr>(sizeof text)) return false;
+        const kal_uintptr said = static_cast<kal_uintptr>(n);
+        const char* const after = below[end] ? below + end + 1 : below + end;
+        if (!separator(text[0])) {
+            if (!join(lies, sizeof lies, place, length(place), below, from) || !join(beside, sizeof beside, lies, length(lies), text, said)) return false;
+        } else {
+            for (kal_uintptr i = 0; i < said; ++i) beside[i] = text[i];
+            beside[said] = 0;
+        }
+        if (!join(here, sizeof here, beside, length(beside), after, length(after)) || !fold(here)) return false;
+        copy_text(out, cap, g_folded);
+        return true;
+    }
+    return false;
+}
+// What the image, whose directory is `own' here, needs behind a link there. A name that a grant is near is left to
+// that grant.
+int grant_beside(placed_image& p, const kal_spawn& how, const char* own) {
+    auto& [added, here, text, lies, beside, place] = *p.w;
+    copy_text(place, sizeof place, p.name);
+    kal_uintptr cut = length(place);
+    while (cut > 1 && !separator(place[cut - 1])) --cut;
+    place[cut > 1 ? cut - 1 : cut] = 0;
+    for (const char* below : oki_beside::places) {
+        char* const at = added[p.more].at;
+        if (!said_by_a_link(*p.w, own, place, below, at, sizeof added[0].at)) continue;
+        const kal_preopen* const grants = p.grants ? p.grants : how.grants;
+        bool near = false;
+        for (kal_uintptr i = 0; i < (p.grants ? p.count : how.grant_count) && !near; ++i)
+            near = within(at, length(at), grants[i].name, grants[i].len) || within(grants[i].name, grants[i].len, at, length(at));
+        kal_dir there{};
+        if (near || !join(here, sizeof here, own, length(own), below, length(below)) || open_named(here, there) != kal_ok) continue;
+        const int e = oki_beside::images_alone(there) ? grant_read(p, how, there) : kal_ok;
+        kal_close(kal_handle{KAL_KIND_DIR, there.h});
+        if (e != kal_ok) return e;
+    }
+    return kal_ok;
+}
 int place_image(placed_image& p, const kal_spawn& how, const char* image, kal_uintptr image_len) {
     kal_uintptr cut = image_len;
     while (cut > 0 && !separator(image[cut - 1])) --cut;            // the directory, its separator with it
     const kal_uintptr dir_len = cut > 1 ? cut - 1 : cut;
+    const bool confined = (how.flags & KAL_SPAWN_CONFINE) != 0;
+    if (confined) {
+        p.w = static_cast<placed_image::work*>(kal_alloc(sizeof(placed_image::work), alignof(placed_image::work)));
+        if (!p.w) return kal_err_no_memory;
+    }
+    char own[4096];
+    for (kal_uintptr i = 0; i < dir_len; ++i) own[i] = image[i];
+    own[dir_len] = 0;
     // The last grant over a name is the one that counts there.
     for (kal_uintptr i = how.grant_count; i-- != 0;) {
         char source[4096];
@@ -2112,37 +2207,22 @@ int place_image(placed_image& p, const kal_spawn& how, const char* image, kal_ui
         bool covered = false;
         for (kal_uintptr k = i + 1; k < how.grant_count && !covered; ++k)
             covered = within(p.name, length(p.name), how.grants[k].name, how.grants[k].len);
-        if (!covered) return kal_ok;
+        if (!covered) return confined ? grant_beside(p, how, own) : kal_ok;
     }
     copy_text(p.name, sizeof p.name, image);
-    if ((how.flags & KAL_SPAWN_CONFINE) == 0) return kal_ok;
+    if (!confined) return kal_ok;
     // Its own name, unless a grant is above it or beneath it.
     bool near = false;
     for (kal_uintptr i = 0; i < how.grant_count && !near; ++i)
         near = within(image, dir_len, how.grants[i].name, how.grants[i].len) || within(how.grants[i].name, how.grants[i].len, image, dir_len);
-    copy_text(p.at, sizeof p.at, "/openkal-image");
-    if (!near) { for (kal_uintptr i = 0; i < dir_len; ++i) p.at[i] = image[i]; p.at[dir_len] = 0; }
-    if (!join(p.name, sizeof p.name, p.at, length(p.at), image + cut, image_len - cut)) return kal_err_invalid;
-    char own[4096];
-    for (kal_uintptr i = 0; i < dir_len; ++i) own[i] = image[i];
-    own[dir_len] = 0;
-    kal_dir base{};
-    const char* rest = nullptr;
-    if (!locate(own, base, rest)) return kal_err_not_found;
+    char* const at = p.w->own[0].at;
+    copy_text(at, sizeof p.w->own[0].at, near ? "/openkal-image" : own);
+    if (!join(p.name, sizeof p.name, at, length(at), image + cut, image_len - cut)) return kal_err_invalid;
     kal_dir whole{};
-    if (const int e = kal_fs_open_dir(base, *rest ? rest : ".", *rest ? length(rest) : 1, &whole); e != kal_ok) return e;
-    kal_dir_rights less{};
-    less.self_size = sizeof less;
-    less.flags = KAL_DIR_READ_ONLY;
-    const int e = kal_fs_dir_attenuate(whole, &less, &p.dir);
+    if (const int e = open_named(own, whole); e != kal_ok) return e;
+    const int e = grant_read(p, how, whole);
     kal_close(kal_handle{KAL_KIND_DIR, whole.h});
-    if (e != kal_ok) return e;
-    p.count = how.grant_count + 1;
-    p.grants = static_cast<kal_preopen*>(kal_alloc(sizeof(kal_preopen) * p.count, alignof(kal_preopen)));
-    if (!p.grants) return kal_err_no_memory;
-    for (kal_uintptr i = 0; i < how.grant_count; ++i) p.grants[i] = how.grants[i];
-    p.grants[how.grant_count] = kal_preopen{ p.dir, p.at, length(p.at) };
-    return kal_ok;
+    return e == kal_ok ? grant_beside(p, how, own) : e;
 }
 
 }  // namespace
