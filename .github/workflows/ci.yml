@@ -796,7 +796,7 @@ jobs:
           want='beside: not confined here'; [ "$RUNNER_OS" != Linux ] || want='beside: 42, confined'
           said=$({ "$runner" "$beside/tool/beside.oke" "$beside/given" || true; } | tr -d '\r'); echo "$said"
           test "$said" = "$want" || { echo "::error::an image confined, with its need behind a link: expected $want"; exit 1; }
-          # One whose directory is shown at another name, and is covered at its own, is found there (0.10.3).
+          # One whose directory is shown at another name, and is covered at its own, is found there (0.10.4).
           [ "$RUNNER_OS" != Linux ] || want='beside: 42, elsewhere'
           said=$({ "$runner" "$beside/tool/beside.oke" "$beside/given" elsewhere || true; } | tr -d '\r'); echo "$said"
           test "$said" = "$want" || { echo "::error::an image shown at another name: expected $want"; exit 1; }

@@ -583,7 +583,7 @@ running program name the runner, as they name any loader.
 
 **A start that shows its grants at their names** (0.9.1, openkal 7.27). What is started is the loader, and it
 opens the image by a name. Where a grant holds the image, the name is the one it has there; the last grant over a name
-counts, and one that changes nothing, as `/` at `/`, counts for none (0.10.3: a program in a directory shown at another
+counts, and one that changes nothing, as `/` at `/`, counts for none (0.10.4: a program in a directory shown at another
 name, beside the root, was looked for at the name outside). Where none does and
 the program is confined, the image's directory is granted as well, read-only and after the others: at its own
 name, or at `/openkal-image` where another grant is near that one. The program finds itself and the images it

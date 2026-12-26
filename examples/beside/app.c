@@ -8,7 +8,7 @@
  *
  *   okrun beside.oke <a directory> elsewhere
  *
- * starts itself with its own directory shown at the given one, and nothing at its own name (0.10.3): it is found at the
+ * starts itself with its own directory shown at the given one, and nothing at its own name (0.10.4): it is found at the
  * name it is shown at. The root is granted at `/', after the two, as by one that leaves everything else as it is. It
  * says `beside: 42, elsewhere'.
  */
