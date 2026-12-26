@@ -68,6 +68,7 @@ echo "find: as expected"
 rm -rf "$work/env" && mkdir -p "$environment" "$work/package/lib" "$work/runtime" "$work/mixed/lib" "$work/person"
 cp "$plugins/apart/needing.okso" "$work/package/" && cp "$plugins/apart/needing.okso" "$work/mixed/"
 cp "$plugins/apart/liboktwice.okso" "$work/runtime/" && cp "$plugins/apart/liboktwice.okso" "$work/person/"
+cp "$plugins/libokrt.okso" "$work/runtime/" && cp "$plugins/libokrt.okso" "$work/mixed/"
 echo "a secret" > "$work/person/secret.txt"
 arch=$(basename "$plugins")
 ln -s "$work/runtime" "$work/package/lib/$arch" && ln -s "$work/person" "$work/mixed/lib/$arch"
