@@ -130,17 +130,44 @@ void apply_relative(const view& v, elf::u64 base, unsigned char* seg, elf::u64 v
 
 using namespace okld;
 
-// The bytes the ELF describes with the placement read as zero: the same
-// before an image is placed and after, and however often it is.
+namespace {
+
+// WHAT AN IMAGE IS (0.10.3): the bytes of its loadable segments, which is all a
+// loader takes of it. The symbol table and the debug information of a link are
+// not among them, and are gone from an image that is published: the linker's
+// build-id was over them, and so was the base below, and one image built on two
+// machines had two names and two bases where their compilers wrote a symbol
+// table in another order (measured: clang 23.1.3 on x86_64 and on aarch64, 20 of
+// 1880 objects). The header's words about the sections, the placement and the
+// build-id itself are read as zero: the same before an image is placed and
+// after, stripped and not, and however often it is placed.
+void loaded_digest(const view& v, unsigned char out[32]) {
+    span ranges[64], zeros[4];
+    unsigned count = 0, zero_count = 0;
+    for (unsigned k = 0; k < v.eh->phnum && count < 64; ++k) {
+        const auto& p = v.ph[k];
+        if (p.type == elf::pt_load && p.filesz != 0 && p.offset <= v.len && p.filesz <= v.len - p.offset) ranges[count++] = { p.offset, p.filesz };
+    }
+    if (v.wide) { zeros[zero_count++] = { 40, 8 }; zeros[zero_count++] = { 58, 6 }; }    // e_shoff; e_shentsize to e_shstrndx
+    else        { zeros[zero_count++] = { 32, 4 }; zeros[zero_count++] = { 46, 6 }; }
+    elf::u32 placed = 0, named = 0;
+    const unsigned char* place = find_note(v, nullptr, placement_note, &placed);
+    const unsigned char* name = find_note(v, nullptr, build_id_note, &named, "GNU");
+    const span of_place = { place ? static_cast<size>(place - v.data) : 0, placed }, of_name = { name ? static_cast<size>(name - v.data) : 0, named };
+    const bool place_first = of_place.at < of_name.at;
+    const span notes[] = { place_first ? of_place : of_name, place_first ? of_name : of_place };
+    for (const span& s : notes) if (s.at) zeros[zero_count++] = s;
+    sha256_of(v.data, ranges, count, zeros, zero_count, out);
+}
+
+}  // namespace
+
 extern "C" okld_u64 okld_place_base(const void* image, okld_size size) {
     unsigned char d[32];
     view v;
     char why[8];
-    elf::u32 sz = 0;
-    const unsigned char* note = open(image, size, v, why, sizeof why) ? find_note(v, nullptr, placement_note, &sz) : nullptr;
-    const okld_size end = note ? content_end(v) : size;
-    const okld_size hole = note ? static_cast<okld_size>(note - static_cast<const unsigned char*>(image)) : 0;
-    sha256_except(image, end, hole, note ? sz : 0, d);
+    if (open(image, size, v, why, sizeof why)) loaded_digest(v, d);
+    else okld_sha256(image, size, d);
     const okld_u64 slot = (static_cast<okld_u64>(d[0]) | static_cast<okld_u64>(d[1]) << 8) & 0xfff;
     return (okld_u64{1} << 44) + slot * (okld_u64{1} << 32);
 }
@@ -209,6 +236,13 @@ extern "C" okld_u64 okld_place(const void* image, okld_size n, okld_u64 base, vo
     copy(d, &p.base, 8);
     copy(d + 8, &p.count, 4);
     for (elf::u32 i = 0; i < p.count; ++i) copy(d + 16 + i * sizeof(placement::entry), &p.e[i], sizeof(placement::entry));
+    // The build-id, by which a debugger finds the image's debug file, is of the same bytes as the base. An image
+    // without its symbols has the name its debug file was given.
+    if (unsigned char* name = okld_is_split(image, n) ? nullptr : find_note(w, o, build_id_note, &sz, "GNU")) {
+        unsigned char id[32];
+        loaded_digest(w, id);
+        copy(name, id, sz < sizeof id ? sz : sizeof id);
+    }
     return total;
 }
 

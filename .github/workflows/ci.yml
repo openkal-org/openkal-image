@@ -200,6 +200,13 @@ jobs:
             cp "out/$arch/placed.oke" again.oke
             "$OKLD" place again.oke
             cmp again.oke "out/$arch/placed.oke" || { echo "::error::placing a placed image changed it"; exit 1; }
+            # The base and the build-id are of what is loaded (0.10.3): a symbol more in the symbol table, which
+            # another host's compiler may write, changes the file and nothing that is loaded of it.
+            printf '.set another_name, 0x10\n' > name.S
+            DEBUG=1 bash examples/build-image.sh "$arch" one.oke examples/placed/app.c
+            DEBUG=1 bash examples/build-image.sh "$arch" other.oke examples/placed/app.c name.S
+            cmp -s one.oke other.oke && { echo "::error::the two images do not differ"; exit 1; }
+            python3 examples/placed/loaded-same.py one.oke other.oke
             # A changed byte of a stored segment is refused by the checker.
             python3 -c "import sys; d=bytearray(open(sys.argv[1],'rb').read()); d[-1]^=1; open(sys.argv[2],'wb').write(d)" \
               "out/$arch/placed.oke" changed.oke
