@@ -21,6 +21,10 @@ static const unsigned char verse[] = {
 static const unsigned char saying[] = {
 #embed "../images/libsaying-c.okso"
 };
+/* The run-time each of them needs (openkal-platform 0.34). */
+static const unsigned char okrt[] = {
+#embed "../images/libokrt.okso"
+};
 static const struct okrun_image images[] = {
     { "librows.okso", rows, sizeof rows },
     { "libz.okso", z, sizeof z },
@@ -28,6 +32,7 @@ static const struct okrun_image images[] = {
     { "libatlas-c.okso", atlas, sizeof atlas },
     { "libverse-c.okso", verse, sizeof verse },
     { "libsaying-c.okso", saying, sizeof saying },
+    { "libokrt.okso", okrt, sizeof okrt },
 };
 const struct okrun_carried okrun_program_images = { images, sizeof images / sizeof images[0] };
 const int openkal_process_lent = 1;

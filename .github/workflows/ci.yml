@@ -823,10 +823,7 @@ jobs:
         run: |
           bash examples/interface/lay.sh out ${{ matrix.arch }}
           (cd examples/interface/program && mcpp test)
-          # The images are over the released C library, which on Windows does not find a data base that is a
-          # file by the name SQLite makes of it (openkal-musl 0.32.0 does).
-          files=; [ "$RUNNER_OS" != Windows ] || files='--gtest_filter=-Backup.*:Database.ctorExecCreateDropExist:Database.moveConstructor:Database.createCloseReopen:Database.backup:Database.getHeaderInfo:Database.encryptAndDecrypt'
-          (cd examples/interface/own-tests && mcpp run -- $files)
+          (cd examples/interface/own-tests && mcpp run)
       - name: The binding openkal-bind generates
         run: |
           for a in x86_64 aarch64; do mkdir -p "examples/bind/mathlib/lib/$a"; cp "out/$a/libmathlib.okso" "examples/bind/mathlib/lib/$a/"; done

@@ -7,15 +7,20 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"
 out=$(cd "$1" && pwd)
+named() { sed -n 's/^name *= *"\(.*\)"/\1/p' "$here/$1/mcpp.toml" | head -1; }
 # built <library> <arch> <name in out> [arguments of mcpp build]
 built() {
   local library=$1 arch=$2 name=$3
   shift 3
   ( cd "$here/$library" && "${MCPP:-mcpp}" build --release --target "$arch-openkal" "$@" )
-  cp "$(ls -t "$here/$library/target/$arch-openkal"/*/bin/lib*.okso | head -1)" "$out/$arch/interface/$name"
+  local made
+  made=$(ls -t "$here/$library/target/$arch-openkal"/*/bin/lib"$(named "$library")".okso | head -1)
+  cp "$made" "$out/$arch/interface/$name"
+  # Its run-time (openkal-platform 0.34): a library's image needs the one beside it, as in a package.
+  cp "$(dirname "$made")/libokrt.okso" "$out/$arch/interface/"
 }
 for library in rows zlib sqlite3 atlas verse saying sqlitecpp; do
-  name=$(sed -n 's/^name *= *"\(.*\)"/\1/p' "$here/$library/mcpp.toml" | head -1)
+  name=$(named "$library")
   for arch in x86_64 aarch64; do
     mkdir -p "$out/$arch/interface"
     built "$library" "$arch" "lib$name.okso"
