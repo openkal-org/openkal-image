@@ -16,7 +16,7 @@ mcpplibs.mtest = "0.5.2"
 
 [build]
 sources      = ["src/*.c", "generated/*/*.cppm", "generated/*/src/*.c", "generated/*/src/*.cpp", "generated/zlib/test/example.c"]
-include_dirs = ["generated/rows", "generated/zlib", "generated/sqlite3", "generated/atlas", "generated/verse"]
+include_dirs = ["generated/rows", "generated/zlib", "generated/sqlite3", "generated/atlas", "generated/verse", "generated/saying"]
 flags        = [{ glob = "generated/zlib/test/*.c", defines = ["main=zlib_example"] }]
 
 # GCC on PE emits a template's static member in each object that uses it, which GNU ld refuses.

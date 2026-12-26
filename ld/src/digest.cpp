@@ -12,6 +12,7 @@
 // took 0.3 to 0.46 s to admit on the CI runners with the rounds alone.
 #include <okld.h>
 #include "bytes.h"
+#include "image.h"
 #if defined(__aarch64__) && (defined(__ARM_FEATURE_SHA2) || defined(__linux__))
 #include <arm_neon.h>
 #endif
@@ -214,19 +215,21 @@ extern "C" void okld_sha256(const void* bytes, okld_size n, unsigned char out[32
 }
 
 namespace okld {
-void sha256_except(const void* bytes, size n, size hole, size hole_n, unsigned char out[32]) {
-    const auto* b = static_cast<const u8*>(bytes);
-    if (hole > n) hole = n;
-    if (hole_n > n - hole) hole_n = n - hole;
-    sha256 s;
-    s.update(b, hole);
+void sha256_of(const void* bytes, const span* ranges, unsigned count, const span* zeros, unsigned zero_count, unsigned char out[32]) {
     static constexpr u8 zero[64] = {};
-    for (size left = hole_n; left > 0;) {
-        const size take = left < 64 ? left : 64;
-        s.update(zero, take);
-        left -= take;
+    const auto* b = static_cast<const u8*>(bytes);
+    sha256 s;
+    for (unsigned i = 0; i < count; ++i) {
+        size at = ranges[i].at;
+        const size end = at + ranges[i].n;
+        for (unsigned k = 0; k < zero_count; ++k) {
+            if (zeros[k].at < at || zeros[k].at + zeros[k].n > end) continue;
+            s.update(b + at, zeros[k].at - at);
+            for (size left = zeros[k].n; left > 0; left -= left < 64 ? left : 64) s.update(zero, left < 64 ? left : 64);
+            at = zeros[k].at + zeros[k].n;
+        }
+        s.update(b + at, end - at);
     }
-    s.update(b + hole + hole_n, n - hole - hole_n);
     s.final(out);
 }
 }  // namespace okld

@@ -430,7 +430,8 @@ struct okld_module;
 #define OKLD_PLACEMENT_MAX 8u
 
 /* The base `okld_place' chooses for an image when it is given none: from the
- * SHA-256 of its bytes, a multiple of 4 GiB from 16 TiB to below 32 TiB, where
+ * SHA-256 of the bytes its loadable segments hold (0.10.3; of the whole file
+ * before), a multiple of 4 GiB from 16 TiB to below 32 TiB, where
  * no system places a program's own memory and each image of a process is likely
  * to have its own. */
 okld_u64 okld_place_base(const void* image, okld_size size);
@@ -439,7 +440,9 @@ okld_u64 okld_place_base(const void* image, okld_size size);
  * loadable segment computed for `base' --- its file bytes with every relative
  * relocation, RELA's and RELR's, applied --- appended at a file offset congruent
  * to its address modulo 65536, and the placement note filled. A placement the
- * image carries already is replaced. Writes into `out' when `cap' holds it and
+ * image carries already is replaced. An image that has a build-id and its symbols
+ * is named anew, by the same SHA-256 (0.10.3): the symbols and the debug
+ * information of a link have no part in it. Writes into `out' when `cap' holds it and
  * returns the size, as okld_zip_write does; 0 with `why' filled when the image
  * has no placement note to fill, more writable segments than the note has room
  * for, or a base that is not a multiple of 65536. */

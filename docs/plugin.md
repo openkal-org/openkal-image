@@ -4,7 +4,8 @@ A plugin is an image (`<name>.okso`, or an okb of it for several architectures) 
 interface is a class of virtual functions in a module of its own, described by
 [openidl](https://github.com/openlifa/openidl/blob/main/SPEC.md); the host and the plugin import the module and this
 library, and nothing else is agreed between them. The same file serves a host that is an image, a program of Linux,
-macOS or Windows built by GCC or clang, and a program of its own that the system holds to what it was given.
+macOS or Windows built by GCC or clang, and a program of its own that the system holds to what it was given, where the
+run-time it was built over lies beside it ([below](#providing-an-interface)).
 
 A host is not built by cl.exe. Every name the loader binds in an image, and every function a plugin and its host call
 each other by, has System V's convention on x86-64, which cl.exe cannot declare.
@@ -25,7 +26,47 @@ constinit openkal::plugin::provides<acme::Filter, Blur> blur;
 
 The object states what the image provides and does nothing as the image starts. An image may state several, of one
 interface or of different ones. A plugin is an ordinary package for openkal of `kind = "shared"` that depends on the
-interface's package and on `openkal-plugin`.
+interface's package and on `openkal-plugin`:
+
+```toml
+[package]
+name    = "blur"
+version = "1.0.0"
+
+[targets.blur]
+kind = "shared"
+
+[dependencies]
+acme.filter    = { path = "../interface" }
+openkal-plugin = "0.10.3"
+```
+
+```
+$ mcpp build --release --target x86_64-openkal
+```
+
+The build writes two files into `target/<target>/*/bin/`: the plugin, `libblur.okso`, and the run-time of the C and C++
+libraries, `libokrt.okso` (`blur.okso` below is the first of the two under the name a host is given). **The run-time
+lies beside the plugin**: the build puts it there, an installed package links it, and the two files are moved
+together. A plugin that is handed out as one file states
+
+```toml
+[build]
+cxx_runtime = "self-contained"
+```
+
+and carries the libraries itself; it is then called by messages ([which form](#which-form-a-call-takes)).
+
+One okb holds the plugin for several architectures, its run-time included, and opens alone. `okld`
+(`xlings install okld`) writes it from the files of each architecture's build, copied here into `x86_64/` and
+`aarch64/`:
+
+```
+$ okld bundle blur.okb --entry libblur.okso x86_64/libblur.okso x86_64/libokrt.okso \
+                                            aarch64/libblur.okso aarch64/libokrt.okso
+```
+
+(`mcpp pack --pkg-format okb` writes the okb of a program, not of a plugin.)
 
 ## Using one
 
@@ -73,6 +114,8 @@ name with `.` for `::` (`plugins/acme.Filter`):
 
 A file lies there directly, and its name is the file's without the extension, or in a directory of the package that
 installed it, and its name is the package's. A directory that is not there holds nothing. None of the files' code runs.
+The run-time of a plugin's file lies at `lib/<arch>/libokrt.okso` of the directory the file is in, as an installed
+package has it, and is not listed; an okb holds its own.
 A file that provides no `I` of this program's forms is left out; `find<I>(&refused)` says why, a line for each.
 
 ## Where a plugin runs
@@ -133,7 +176,7 @@ What only a plugin apart needs --- openkal.process, openkal.conn and memory that
 weakly: a plugin or a host that opens nothing apart loads where they are not provided, and `open` apart is refused
 there.
 
-By hand `okplug` says what a file provides, and calls it:
+By hand `okplug`, beside the program that uses `openkal-plugin`, says what a file provides, and calls it:
 
 ```
 $ okplug describe blur.okso
@@ -220,4 +263,6 @@ agree on beside the interface, and hold from version 1.0 of the package on.
 | A call | the virtual function's | its arguments as bytes, through one function |
 | An exception | as it was thrown | of a standard type as that type, any other as `openidl::Failed` |
 
-The host does not choose. Except for the last line the two are the same to it.
+The host does not choose. Except for the last line the two are the same to it. A host that is an image has the plugin's
+run-time where it is built over the shared one, `[build] cxx_runtime = "toolchain-coupled"` in its `mcpp.toml`; by
+default a program that loads no library is built over the static one, and its calls are messages.

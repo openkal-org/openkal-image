@@ -135,8 +135,8 @@ images give the same bytes. The entry defaults to the first `.oke` named.
 
 `--compress` stores each image compressed (DEFLATE) and writes an okb of version 2, without the
 images' chunk digests: an okb kept small on disk, which a runner expands into its cache when it
-first runs it --- the economy form of a package (openkal-platform's plugin writes it where the
-package states `[package.metadata.okb] form = "compressed"`). A stored okb is written as version 1,
+first runs it --- the economy form of a package (openkal-platform's plugin writes it for
+`mcpp pack --pkg-format okb --compress gzip`, or `[pack] compress = "gzip"`). A stored okb is written as version 1,
 which every reader reads.
 
 `--package` takes the images from a universal package that mcpp has staged (mcpp SPEC-014 §4.2,
