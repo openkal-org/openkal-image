@@ -1,7 +1,7 @@
 [package]
 namespace   = "mcpplibs"
 name        = "openkal-interface"
-version     = "0.10.3"
+version     = "0.10.4"
 description = "openkal-interface: the interface by which a program of Linux, macOS or Windows uses a library published as an ok image (.okso), generated from the library's own headers."
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
@@ -28,4 +28,4 @@ nlohmann.json = "3.12.0"
 
 [build]
 sources = ["src/*.cppm"]
-defines = ["OPENKAL_INTERFACE_VERSION=0.10.3"]
+defines = ["OPENKAL_INTERFACE_VERSION=0.10.4"]
