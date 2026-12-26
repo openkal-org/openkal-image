@@ -404,6 +404,16 @@ those of a program linked for one address are: a start of clangd as an image mad
 at its base, 1 047 anywhere. An image is placed before it is signed, since the signature covers
 the stored bytes.
 
+**An image is named by what is loaded of it** (0.10.3). The base, and the build-id of an image that
+has one, are of the SHA-256 of the loadable segments' file bytes; the note, the build-id and the ELF
+header's words on the section headers are read as zero. Up to 0.10.2 the base was of the whole file,
+and the build-id was the linker's, which is of the whole file as well. The symbol table was then part
+of both, and the symbol table is not the same everywhere: the clang of an AArch64 host and that of an
+x86-64 host write the same code and the same data for one source and differ in the local symbols of
+some objects. One program built on two hosts was two images that differed at every address the
+placement computes. An image whose debug information was split keeps the build-id it has, since the
+file beside it is found by that name.
+
 **A base for each boot.** An image at the base it was sealed with would be at one address on every
 machine, which is what address space layout randomisation exists to undo. The runner moves it by
 a slide chosen at random once for each user and each boot (a multiple of 64 KiB below 16 TiB), from

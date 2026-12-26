@@ -132,7 +132,13 @@ often such addresses, so they are not examined.
   are read after the snapshot's memory exists, and those it read while the initialisers ran do
   not take effect; `OKRUN_SNAPSHOT=0` runs the initialisers at the start.
 - A program whose initialisers read the named values other than through `getenv` (`environ`
-  itself) reads them empty while the snapshot is made, and no refusal reports it.
+  itself), or the program's name (`program_invocation_name`), reads them empty while the snapshot
+  is made, and no refusal reports it.
+- What an initialiser asks of the start is refused since openkal-musl 0.32.1: a file, a directory,
+  the current one, a stream, the process's number. The library of an earlier image answers from its
+  own tables, which are empty while the snapshot is made --- no file is there, the current directory
+  is `/`, a line written is lost --- and every start from the snapshot has those answers. Built again
+  over the later library, the image runs its initialisers at each start.
 - The data, and the memory of the snapshot, are read from its file as the program touches them,
   and are not read ahead: a start touches little of what its initialisers made (clangd's
   `--version`: 311 page faults from the snapshot, 442 without it, and 15 % less processor time).

@@ -149,6 +149,7 @@ struct placement {
     entry    e[8];
 };
 constexpr elf::u32 placement_note = 3;
+constexpr elf::u32 build_id_note = 3;      // of the owner "GNU"
 // THE TOUCH NOTE (type 4) and A LOADER'S PREPARED COPY (type 5), version 0.4.
 constexpr elf::u32 touch_note = 4;
 constexpr elf::u32 prepared_note = 5;
@@ -169,8 +170,9 @@ bool read_placement(const view& v, placement& out);
 // are not applied.
 void apply_relative(const view& v, elf::u64 base, unsigned char* seg, elf::u64 vaddr, elf::u64 filesz);
 
-// SHA-256 of `n' bytes with the `hole_n' from `hole' read as zero.
-void sha256_except(const void* bytes, size n, size hole, size hole_n, unsigned char out[32]);
+struct span { size at = 0, n = 0; };
+// SHA-256 of `count' ranges of `bytes', one after the other, with those of `zeros', which ascend, read as zero.
+void sha256_of(const void* bytes, const span* ranges, unsigned count, const span* zeros, unsigned zero_count, unsigned char out[32]);
 
 // Whether a relocation names a symbol (it is not a relative one), for the
 // architecture of the image.

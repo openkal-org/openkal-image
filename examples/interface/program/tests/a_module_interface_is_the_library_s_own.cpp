@@ -3,6 +3,7 @@
 import std;
 import verse;
 import verse.metre;
+import saying;
 import mcpplibs.mtest;
 
 using namespace mcpplibs::mtest;
@@ -54,5 +55,15 @@ UTest second{"a module that imports the other", [] {
         fail("no reader, and no exception");
     } catch (const std::invalid_argument& e) {
         expect(std::string(e.what()) == "no reader is called none");
+    }
+}};
+
+UTest functions{"a library of functions alone, and what one of them throws", [] {
+    expect(saying::joined({ "all", "is", "well" }) == "all is well");
+    try {
+        saying::refuse("not so");
+        fail("no exception");
+    } catch (const std::invalid_argument& e) {
+        expect(std::string(e.what()) == "not so");
     }
 }};

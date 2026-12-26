@@ -14,18 +14,5 @@ sources = []
 acme.filter    = { path = "../interface" }
 openkal-plugin = { path = "../../../plugin" }
 
-# The images are over the C library that tells the loader of a host's threads (openkal-musl 0.32.0), which the
-# platform's next version names.
 [target.'cfg(os = "openkal")']
-platform = "openkal-platform@0.33.14"
-
-[target.'cfg(os = "openkal")'.dependencies]
-openkal-musl         = { version = "0.32.0", override = true, default-features = false, features = ["posix", "malloc-mimalloc"] }
-openkal-llvm-runtime = { version = "0.23.0", override = true }
-openkal-ld           = { version = "0.10.4", override = true, default-features = false }
-openkal              = { version = "0.27.5", override = true }
-
-[target.'cfg(os = "openkal")'.tools]
-okld   = "openkal-tools@0.10.4"
-okrun  = "openkal-tools@0.10.4"
-okprof = "openkal-tools@0.10.4"
+platform = "openkal-platform@0.34.1"
