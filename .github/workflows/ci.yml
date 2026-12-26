@@ -313,6 +313,7 @@ jobs:
       # architecture, and a host that is a program of openkal with the static run-time.
       - name: Plugins, and a host of openkal (0.10.0)
         run: |
+          export CLANG="$LLVM_BIN/clang" LLD="$LLVM_BIN/ld.lld"   # of the image one of them needs
           bash examples/plugin/build.sh out/plugin x86_64 aarch64
           for arch in x86_64 aarch64; do
             (cd examples/plugin/host && mcpp build --release --target "$arch-openkal")
