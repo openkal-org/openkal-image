@@ -796,6 +796,10 @@ jobs:
           want='beside: not confined here'; [ "$RUNNER_OS" != Linux ] || want='beside: 42, confined'
           said=$({ "$runner" "$beside/tool/beside.oke" "$beside/given" || true; } | tr -d '\r'); echo "$said"
           test "$said" = "$want" || { echo "::error::an image confined, with its need behind a link: expected $want"; exit 1; }
+          # One whose directory is shown at another name, and is covered at its own, is found there (0.10.3).
+          [ "$RUNNER_OS" != Linux ] || want='beside: 42, elsewhere'
+          said=$({ "$runner" "$beside/tool/beside.oke" "$beside/given" elsewhere || true; } | tr -d '\r'); echo "$said"
+          test "$said" = "$want" || { echo "::error::an image shown at another name: expected $want"; exit 1; }
           cd examples/plugin/host
           built() { mcpp build --release >&2 && { ls -t target/*/*/bin/plugin-host{,.exe} 2>/dev/null || true; } | head -1; }
           says() { tr -d '\r' | diff - "../expected/$1.txt" || { echo "::error::what the host says is not expected/$1.txt"; exit 1; }; }

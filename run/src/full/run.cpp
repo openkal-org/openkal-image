@@ -2195,18 +2195,29 @@ int place_image(placed_image& p, const kal_spawn& how, const char* image, kal_ui
     char own[4096];
     for (kal_uintptr i = 0; i < dir_len; ++i) own[i] = image[i];
     own[dir_len] = 0;
-    // The last grant over a name is the one that counts there.
+    // The last grant over a name is the one that counts there. A directory granted at the name it is found at, as `/' beside
+    // the others, changes nothing (clause 7.27) where none before it is over that name: it covers no other, wherever it is
+    // among them, and any beneath covers it.
+    char source[4096];
+    kal_uintptr source_len = 0;
+    const auto changes_nothing = [&](kal_uintptr one) {
+        const kal_preopen& grant = how.grants[one];
+        const kal_intptr n = kal_fs_resolved_name(grant.dir, ".", 1, source, sizeof source);
+        source_len = n > 0 && n < static_cast<kal_intptr>(sizeof source) ? static_cast<kal_uintptr>(n) : 0;
+        if (source_len == 0 || !within(source, source_len, grant.name, grant.len) || !within(grant.name, grant.len, source, source_len)) return false;
+        for (kal_uintptr k = 0; k < one; ++k)
+            if (within(grant.name, grant.len, how.grants[k].name, how.grants[k].len)) return false;
+        return true;
+    };
     for (kal_uintptr i = how.grant_count; i-- != 0;) {
-        char source[4096];
-        const kal_intptr n = kal_fs_resolved_name(how.grants[i].dir, ".", 1, source, sizeof source);
-        if (n <= 0 || n >= static_cast<kal_intptr>(sizeof source)) continue;
-        if (!within(image, dir_len, source, static_cast<kal_uintptr>(n))) continue;
-        kal_uintptr skipped = static_cast<kal_uintptr>(n);
+        const bool as_found = changes_nothing(i);
+        if (source_len == 0 || !within(image, dir_len, source, source_len)) continue;
+        kal_uintptr skipped = source_len;
         while (skipped > 0 && separator(source[skipped - 1])) --skipped;
         if (!join(p.name, sizeof p.name, how.grants[i].name, how.grants[i].len, image + skipped, image_len - skipped)) continue;
         bool covered = false;
-        for (kal_uintptr k = i + 1; k < how.grant_count && !covered; ++k)
-            covered = within(p.name, length(p.name), how.grants[k].name, how.grants[k].len);
+        for (kal_uintptr k = as_found ? 0 : i + 1; k < how.grant_count && !covered; ++k)
+            covered = k != i && within(p.name, length(p.name), how.grants[k].name, how.grants[k].len) && !changes_nothing(k);
         if (!covered) return confined ? grant_beside(p, how, own) : kal_ok;
     }
     copy_text(p.name, sizeof p.name, image);

@@ -5,6 +5,12 @@
  *
  * starts itself confined to the directory, which holds neither. The confined one says `beside: 42, confined', having
  * called what it needs and seen nothing of the root. `beside: not confined here' where the system confines no program.
+ *
+ *   okrun beside.oke <a directory> elsewhere
+ *
+ * starts itself with its own directory shown at the given one, and nothing at its own name (0.10.3): it is found at the
+ * name it is shown at. The root is granted at `/', after the two, as by one that leaves everything else as it is. It
+ * says `beside: 42, elsewhere'.
  */
 #include <openkal/env.h>
 #include <openkal/fs.h>
@@ -36,8 +42,8 @@ static int locate(const char* name, struct kal_dir* dir, const char** rest) {
 }
 
 __attribute__((visibility("default"))) int ok_main(void) {
-    static char arg[2][1024], image[1024];
-    for (int i = 0; i < 2; ++i) {
+    static char arg[3][1024], image[1024];
+    for (int i = 0; i < 3; ++i) {
         const kal_intptr n = kal_env_arg((kal_uintptr)i, arg[i], sizeof arg[i] - 1);
         arg[i][n > 0 && n < (kal_intptr)sizeof arg[i] ? n : 0] = 0;
     }
@@ -48,16 +54,27 @@ __attribute__((visibility("default"))) int ok_main(void) {
         if (twice(21) != 42) return say("beside: WRONG\n", 1);
         return locate("/etc", &base, &rest) ? say("beside: 42, NOT confined\n", 1) : say("beside: 42, confined\n", 0);
     }
+    if (length(arg[0]) == 9 && arg[0][0] == 'e')     /* `elsewhere' */
+        return twice(21) == 42 ? say("beside: 42, elsewhere\n", 0) : say("beside: WRONG\n", 1);
     if (!(kal_props(KAL_IFACE_PROCESS) & KAL_PROCESS_PROP_CONFINE_PROGRAMS)) return say("beside: not confined here\n", 3);
     if (!locate(arg[1], &base, &rest) || kal_fs_open_dir(base, *rest ? rest : ".", *rest ? length(rest) : 1, &given) != kal_ok)
         return say("beside: no directory\n", 1);
     const kal_intptr n = kal_env_image(image, sizeof image - 1);
     image[n > 0 && n < (kal_intptr)sizeof image ? n : 0] = 0;
     if (!locate(image, &base, &rest)) return say("beside: no image\n", 1);
-    const char* words[] = { "confined", arg[1] };
-    const kal_uintptr lens[] = { 8, length(arg[1]) };
-    const struct kal_preopen grant[1] = { { given, arg[1], length(arg[1]) } };
-    const struct kal_spawn how = { base, given, 0, grant, 1, KAL_SPAWN_GRANT_NAMES | KAL_SPAWN_CONFINE };
+    const int elsewhere = arg[2][0] != 0;
+    const char* words[] = { elsewhere ? "elsewhere" : "confined", arg[1] };
+    const kal_uintptr lens[] = { elsewhere ? 9 : 8, length(arg[1]) };
+    struct kal_dir root = given, own = given;
+    static char at[1024];                            /* the image's own directory, and what is in it from here */
+    kal_uintptr cut = length(image);
+    while (cut > 1 && image[cut - 1] != '/') --cut;
+    for (kal_uintptr i = 0; i + 1 < cut; ++i) at[i] = image[i];
+    const char* left;
+    if (elsewhere && (!locate("/", &root, &left) || !locate(at, &own, &left)
+                      || kal_fs_open_dir(own, *left ? left : ".", *left ? length(left) : 1, &own) != kal_ok)) return say("beside: no root\n", 1);
+    const struct kal_preopen grant[] = { { elsewhere ? own : given, arg[1], length(arg[1]) }, { given, at, length(at) }, { root, "/", 1 } };
+    const struct kal_spawn how = { base, elsewhere ? own : given, 0, grant, elsewhere ? 3 : 1, KAL_SPAWN_GRANT_NAMES | (elsewhere ? 0 : KAL_SPAWN_CONFINE) };
     struct kal_process p;
     const int e = kal_process_spawn(&how, rest, length(rest), words, lens, 2, 0, 0, 0, 0, &p);
     if (e == kal_err_not_supported) return say("beside: not confined here\n", 3);
