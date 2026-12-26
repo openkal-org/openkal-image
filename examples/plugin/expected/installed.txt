@@ -1,0 +1,7 @@
+blur here: 10
+blur apart: 10
+blur confined: 10
+mixed here: 10
+mixed apart: 10
+mixed confined: the image needs 'liboktwice.okso', which is not found
+done

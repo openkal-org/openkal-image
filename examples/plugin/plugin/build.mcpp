@@ -3,7 +3,13 @@ import mcpp;
 
 int main() {
     mcpp::rerun_if_env_changed("PLUGIN_VARIANT");
-    const std::string variant = mcpp::env_or("PLUGIN_VARIANT");
+    mcpp::rerun_if_env_changed("PLUGIN_NEEDS");
+    std::string variant = mcpp::env_or("PLUGIN_VARIANT");
+    // The one that needs another image, by that image's file, provides the first form of the interface.
+    if (const std::string needs = mcpp::env_or("PLUGIN_NEEDS"); !needs.empty()) {
+        variant = "needing";
+        mcpp::link_flag(needs.c_str());
+    }
     mcpp::source(("src/" + (variant.empty() ? std::string("v1") : variant) + ".cpp").c_str());
     return 0;
 }

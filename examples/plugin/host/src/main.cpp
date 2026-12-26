@@ -1,4 +1,4 @@
-// plugin-host <directory> [here|apart|confined|abandon]: opens the plugins that build.sh laid there for this machine's
+// plugin-host <directory> [here|apart|confined|installed|abandon]: opens the plugins that build.sh laid there for this machine's
 // architecture, in the place named (`here' unless stated), and says what holds (docs/plugin.md). What it writes to
 // standard output is the same for every host of one kind; a measurement goes to standard error. `abandon' ends the
 // program while a plugin of its is in a call, which no plugin's program may outlive.
@@ -367,6 +367,22 @@ void installed() {
     if (!found.empty()) say("opened: {}", open<acme::Filter>(found.front().file)->name());
 }
 
+// The plugins the environment holds, opened in each place.
+void in_each_place() {
+    for (const auto& one : plugin::find<acme::Filter>())
+        for (const auto& [place, called] : { std::pair{ plugin::here, "here" }, std::pair{ plugin::apart, "apart" },
+                                             std::pair{ plugin::confined, "confined" } }) {
+            where = place;
+            try {
+                say("{} {}: {}", one.name, called, open<acme::Filter>(one.file)->add(2, 3));
+            } catch (const std::exception& error) {
+                const std::string_view what = error.what();
+                const auto at = what.find(": ");
+                say("{} {}: {}", one.name, called, at == what.npos ? what : what.substr(at + 2));   // without the file
+            }
+        }
+}
+
 // Ends while two plugins are open and one is in a call that does not return: their programs end with this one.
 [[noreturn]] void abandon() {
     where = plugin::apart;
@@ -383,16 +399,21 @@ void installed() {
 
 int main(int argc, char** argv) {
     const std::string_view place = argc == 3 ? argv[2] : "here";
-    constexpr std::string_view modes[] = { "here", "apart", "confined", "earlier", "replace", "find", "abandon" };
+    constexpr std::string_view modes[] = { "here", "apart", "confined", "earlier", "replace", "find", "installed", "abandon" };
     if ((argc != 2 && argc != 3) || !std::ranges::contains(modes, place)) {
         std::println(stderr,
-                     "usage: plugin-host <directory of the plugins> [here|apart|confined|earlier|replace|find|abandon]");
+                     "usage: plugin-host <directory of the plugins> [here|apart|confined|earlier|replace|find|installed|abandon]");
         return 2;
     }
     directory = std::filesystem::absolute(argv[1]);
     where = place == "apart" ? plugin::apart : place == "confined" ? plugin::confined : plugin::here;
     try {
         if (place == "abandon") abandon();
+        if (place == "installed") {
+            in_each_place();
+            say("done");
+            return 0;
+        }
         if (place == "replace" || place == "find" || place == "earlier") {
             if (place == "earlier") {
                 earlier();

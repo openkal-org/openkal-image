@@ -585,12 +585,15 @@ running program name the runner, as they name any loader.
 opens the image by a name. Where a grant holds the image, the name is the one it has there. Where none does and
 the program is confined, the image's directory is granted as well, read-only and after the others: at its own
 name, or at `/openkal-image` where another grant is near that one. The program finds itself and the images it
-needs, and nothing else that was not granted.
+needs, and nothing else that was not granted. What it needs may lie behind a link beside
+it, as an installed run-time does; the directory a link leads to is granted at the name the link says, where the
+program finds it by following the link, if it holds images and nothing else (0.10.2, [images.md](images.md#which-image)).
 
 **A copy of the runner under a name** (0.9.1, [names.md](names.md)). An image starts itself again by the file of its
 loader and its own path. Under a link the loader is `okrun`; under a copy it is the name, whose launch record states
 the image already, and the image observed its own path as its first argument. A first argument that is the record's
-image is that path now, and is not passed on. Where an image starts another, this runner composes the loader's command
+image is that path now, and is not passed on; nor are the runner's words before it, `--argv0=<name> --`, by which a
+program states the name it is to have (0.10.2). Where an image starts another, this runner composes the loader's command
 and calls the loader `okrun`, under which name it reads no record. A copy that has `okrun` beside it is as a link to
 it: that file is the loader of its image and of what is started from there. A name that is a link has the record of
 the name it leads to, a link at a time, so any directory of names may link to one that has the records.

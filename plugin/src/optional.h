@@ -7,11 +7,15 @@
 #pragma weak kal_conn_recv
 #pragma weak kal_conn_send
 #pragma weak kal_fs_dir_attenuate
+#pragma weak kal_fs_list_begin
+#pragma weak kal_fs_list_next
 #pragma weak kal_fs_open
 #pragma weak kal_fs_open_dir
 #pragma weak kal_fs_preopen
 #pragma weak kal_fs_preopen_count
 #pragma weak kal_fs_props
+#pragma weak kal_fs_read_at
+#pragma weak kal_fs_resolved_name
 #pragma weak kal_fs_truncate
 #pragma weak kal_map_file
 #pragma weak kal_map_release

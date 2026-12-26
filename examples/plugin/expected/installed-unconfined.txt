@@ -1,0 +1,7 @@
+blur here: 10
+blur apart: 10
+blur confined: `confined' asks that the plugin use the directories it is given and no others, and this system does not hold a program to that; open it `apart'
+mixed here: 10
+mixed apart: 10
+mixed confined: `confined' asks that the plugin use the directories it is given and no others, and this system does not hold a program to that; open it `apart'
+done
