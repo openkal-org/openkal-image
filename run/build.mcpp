@@ -86,7 +86,8 @@ int main() {
     const std::set<std::string> later{
         "kal_fs_dir_apart", "kal_process_job_members", "kal_process_job_pause", "kal_process_job_resume",   // 0.27.4
         "kal_process_job_reference", "kal_process_name", "kal_event_send",
-        "kal_fs_apart_begin", "kal_fs_apart_next", "kal_event_watch", "kal_timeout_conn_open", "kal_process_limits" };   // 0.27.6
+        "kal_fs_apart_begin", "kal_fs_apart_next", "kal_event_watch", "kal_timeout_conn_open",   // 0.27.6
+        "kal_process_limits", "kal_fs_set_writable_at" };
     const std::set<std::string> answers_a_length{ "kal_process_name" };
     // The interfaces a loader answers itself, whatever the implementation provides (SPEC 12.3).
     const std::set<std::string> loaders{ "openkal.prof", "openkal.debug" };
