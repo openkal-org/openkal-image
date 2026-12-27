@@ -402,7 +402,7 @@ jobs:
           # The debugger is the index's static build (xim:gdb), the same on every
           # Linux runner, not the distribution's the runner may or may not carry.
           xlings install xim:gdb@18.1 -y -g
-          gdb --version | head -1
+          gdb --version | sed -n 1p
           python3 tools/tests/debugger_end.py --okrun "$OKRUN" --images "out/${{ matrix.arch }}"
       - name: An image starts images, each entered by the runner (0.7.1)
         run: |
