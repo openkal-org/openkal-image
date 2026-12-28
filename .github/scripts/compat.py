@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import struct
 import subprocess
 import sys
@@ -195,6 +196,8 @@ def superseded(okrun, work, image):
             # openkal.channel: no reference binds it, so the image's own check is it.
             if said != "ok":
                 fail(f"{name}: {said}")
+        elif reference and name.endswith("_props") and re.fullmatch(r"0x[0-9a-f]+", said) and int(before.get(name, "0x0"), 16) & ~int(said, 16) == 0:
+            continue    # what was claimed is claimed still; a later openkal gives a position its meaning
         elif reference and before.get(name) != said:
             fail(f"{name}: {said}; under okrun {REFERENCE}: {before.get(name)}")
 
