@@ -1,6 +1,6 @@
 // The okb container (docs/okb.md) as libokld writes and reads it: the digests
 // against their published vectors, an archive written and read back with its
-// images' bytes at multiples of 64 KiB, a ZIP64 archive, the manifest, and the
+// images' bytes at multiples of 64 KiB and zeros behind them, a ZIP64 archive, the manifest, and the
 // refusals --- a member not stored, an image not aligned, a content that is not
 // the stated one, a manifest signature that does not hold.
 #include <cstdio>
@@ -74,17 +74,21 @@ UTest okb_test{"okb", [] {
         { "x86_64/libtwice.okso", lib.data(), lib.size(), 1 },
         { "aarch64/hello.oke", image_b.data(), image_b.size(), 1 },
     });
-    struct tally { int members = 0; bool aligned = true, stored = true; } t;
+    struct tally { const unsigned char* bytes; int members = 0; bool aligned = true, stored = true, zeros = true; } t{ archive.data() };
     okld_why why{};
     okld_zip_each(archive.data(), archive.size(), [](const okld_zip_member* m, void* c) -> int {
         auto& t = *static_cast<tally*>(c);
         ++t.members;
-        if (okld_okb_is_image(m->name, m->name_len) && m->data % OKLD_OKB_ALIGNMENT) t.aligned = false;
+        if (okld_okb_is_image(m->name, m->name_len)) {
+            if (m->data % OKLD_OKB_ALIGNMENT) t.aligned = false;
+            for (okld_u64 at = m->data + m->size; at % OKLD_OKB_ALIGNMENT; ++at) if (t.bytes[at]) t.zeros = false;
+        }
         if (m->method != 0) t.stored = false;
         return 0;
     }, &t, &why);
     check(t.members == 4, "the archive holds its four members");
     check(t.aligned, "each image's bytes begin at a multiple of 64 KiB");
+    check(t.zeros, "and zeros follow them to the next multiple of 64 KiB");
     check(t.stored, "each member is stored");
 
     okld_zip_member m{};

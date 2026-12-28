@@ -184,6 +184,10 @@ jobs:
             printf '{"touches":[{"image":"mapped-tail.oke","offset":0}]}\n' > mapped-tail-touch.json
             "$OKLD" touch "out/$arch/mapped-tail.oke" mapped-tail-touch.json
             "$OKLD" check "out/$arch/mapped-tail.oke"
+            # Data that ends inside a page (0.10.5), as a file of its own and with
+            # other bytes behind it, as an okb of another writer may hold.
+            bash examples/build-image.sh "$arch" "out/$arch/data-tail.oke" examples/data-tail/app.c
+            { cat "out/$arch/data-tail.oke"; head -c 131072 /dev/zero | tr '\0' x; } > "out/$arch/data-tail-followed.oke"
             bash examples/build-image.sh "$arch" "out/$arch/prof.oke" examples/prof/app.c
             # AT ITS BASE (0.4.0): every image here is placed by build-image.sh;
             # this one is also left unplaced, its placement note empty.
@@ -245,6 +249,7 @@ jobs:
           "$OKLD" bundle out/hello.okb --version 0.1.2 out/x86_64/hello.oke out/aarch64/hello.oke
           "$OKLD" bundle out/resident.okb out/x86_64/resident.oke out/aarch64/resident.oke
           "$OKLD" bundle out/mapped-tail.okb out/x86_64/mapped-tail.oke out/aarch64/mapped-tail.oke
+          "$OKLD" bundle out/data-tail.okb out/x86_64/data-tail.oke out/aarch64/data-tail.oke
           "$OKLD" bundle out/needed.okb --entry needed.oke \
             out/x86_64/needed.oke out/x86_64/liboktwice.okso out/aarch64/needed.oke out/aarch64/liboktwice.okso
           # COMPRESSED (okb 2, 0.4.0): the economy form, its images DEFLATE.
@@ -589,6 +594,17 @@ jobs:
           set -euo pipefail
           for image in "out/${{ matrix.arch }}/mapped-tail.oke" out/mapped-tail.okb; do
             "$OKRUN" "$image" | tr -d '\r' | grep -q '^mapped tail: bytes intact$'
+          done
+      # At the base the image states, no data prepared: each start takes its data
+      # from the image's own file, as one whose runner can keep nothing does.
+      - name: What lies behind an image's data in the file is not in its memory (0.10.5)
+        run: |
+          set -euo pipefail
+          for image in "out/${{ matrix.arch }}/data-tail.oke" "out/${{ matrix.arch }}/data-tail-followed.oke" out/data-tail.okb; do
+            for place in sealed 0; do
+              OKRUN_PLACE=$place "$OKRUN" "$image" | tr -d '\r' | grep -q '^data tail: zeros behind the data$' \
+                || { echo "::error::$image (OKRUN_PLACE=$place)"; exit 1; }
+            done
           done
       - name: At its base (0.4.0)
         run: |

@@ -519,12 +519,16 @@ void mark_named(const view& v, elf::u64 from, elf::u64 to, named_blocks& out) {
 }
 
 // A block's bytes into the region at `region', which begins at `at' (the
-// image's base, or a snapshot's arena) and holds `span' bytes: each 64 KiB of
-// it the block covers whole is the file's pages where the host can make it so
-// --- written privately, or read only where it lies in the read-only-after-
-// relocation range and no relocation naming a symbol writes it --- and the rest
-// is copied. A run of blocks alike is one request.
-void place_block(const okld_host* host, unsigned char* region, elf::u64 at, elf::u64 span,
+// image's base, or a snapshot's arena): each 64 KiB of it the block covers
+// whole, and each granule of what is left at its end, is the file's pages where
+// the host can make it so --- written privately, or read only where it lies in
+// the read-only-after-relocation range and no relocation naming a symbol writes
+// it --- and the rest is copied. A run of blocks alike is one request.
+//
+// NO GRANULE THE BLOCK DOES NOT FILL IS MAPPED: the memory behind the block is
+// the program's zeros, and the file goes on there with bytes of its own ---
+// another segment, or the next member of an okb.
+void place_block(const okld_host* host, unsigned char* region, elf::u64 at,
                  const source& src, const okld_prepared_block& b, elf::u64 relro_from, elf::u64 relro_to,
                  const named_blocks& named) {
     const elf::u64 lo = b.address - at, hi = lo + b.size;   // in the region
@@ -542,22 +546,14 @@ void place_block(const okld_host* host, unsigned char* region, elf::u64 at, elf:
     if (head_end > lo) copy(region + lo, src.bytes + b.offset, head_end - lo);
     while (c < hi) {
         const elf::u64 room = hi - c;
-        // The tail of the block: whole to the granularity where it ends the
-        // span's writable part, copied otherwise.
-        elf::u64 len = room >= block_size ? block_size : 0;
-        if (len == 0) {
-            const elf::u64 rounded = round_up(room, g);
-            len = c + rounded <= span ? rounded : 0;
-        }
+        const elf::u64 len = room >= block_size ? block_size : round_down(room, g);
         bool mapped = false;
         if (len != 0 && host->map) {
             const int how = how_of(c);
             elf::u64 run = len;
             while (run % block_size == 0 && c + run + block_size <= hi && how_of(c + run) == how) run += block_size;
-            if (c + run < hi && hi - (c + run) < block_size) {
-                const elf::u64 tail = round_up(hi - (c + run), g);
-                if (c + run + tail <= span && how_of(c + run) == how) run += tail;
-            }
+            if (const elf::u64 left = hi - (c + run); run % block_size == 0 && left < block_size && how_of(c + run) == how)
+                run += round_down(left, g);
             // The data an image at a base starts with, read in with it where
             // the host reads everything ahead; a snapshot's is read as it is
             // touched (a start touches little of what its initialisers made).
@@ -906,14 +902,14 @@ bool place_data(placing& p) {
         const okld_prepared_block& b = src.block[i];
         if (m->arena && b.address >= src.arena && b.address - src.arena < src.arena_size) {
             if (b.size <= src.arena_size - (b.address - src.arena))
-                place_block(p.host, m->arena, src.arena, src.arena_size, src, b, 0, 0, named);
+                place_block(p.host, m->arena, src.arena, src, b, 0, 0, named);
             continue;
         }
         if (b.address < src.base || !p.w.holds(b.address - src.base, b.size)) {
             say(p.why, "a block of the prepared data lies outside the image's writable segments");
             return false;
         }
-        place_block(p.host, m->base, src.base, m->span, src, b, p.relro_from, p.relro_to, named);
+        place_block(p.host, m->base, src.base, src, b, p.relro_from, p.relro_to, named);
     }
     return true;
 }
