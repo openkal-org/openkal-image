@@ -27,6 +27,11 @@ bytes "ok"): a four-byte alignment (65536) followed by zero bytes. A field has a
 bytes; where fewer than eight bytes of padding are needed, the writer places them before the
 member's local header instead (C4). The central directory carries no padding field.
 
+The writer places zeros behind the bytes of an image member, to the next multiple of 65536
+(0.10.5). A reader does not rely on them: an okb of another writer, or of an earlier version,
+may hold any bytes there. They are for the loaders before 0.10.5, which map the last page of an
+image's data whole and take what follows the image in it for the program's zero-initialised data.
+
 ## 2. Members
 
 ```

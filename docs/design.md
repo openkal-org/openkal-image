@@ -453,6 +453,15 @@ refuses a later run of the same segment, the loader copies only the refused run.
 read-only pages remain intact. A copied executable run is published separately; refusal to publish
 rejects the load. This corrects a startup access violation in profiled images with a short tail.
 
+**Only the pages an image's data fills are the file's** (0.10.5). The stored data of an image at its
+base ends inside a page, and the loader mapped that page whole: what the file holds behind the data
+became the beginning of the program's zero-initialised data. The file of an image ends there, so the
+bytes were zero; in an okb the next member follows. An image whose data crosses a multiple of 64 KiB
+and which was started without data prepared for this boot's base (a runner that can write no cache)
+therefore ended with an access violation. The loader maps the pages the data fills and copies the
+rest, less than one page. `okld bundle` places zeros behind each image, so that the earlier releases
+start an okb written from this version on.
+
 **Unit memory observation on Linux** (0.4.5): the runner uses openkal-linux 0.24.2,
 which avoids opening RSS records for unrelated process groups. Complete group charges,
 refused-query fallback, immediate observation and the supervised sampling intervals remain.

@@ -140,6 +140,42 @@ struct writer {
 
 constexpr u64 kMax32 = 0xffffffffull;
 
+u64 to_a_multiple(u64 at, u64 alignment) { return (alignment - at % alignment) % alignment; }
+
+// Where a member lies in an archive written up to `at'.
+struct laid {
+    bool big;       // its sizes need ZIP64
+    u64  before;    // zeros before its local header
+    u64  extra;     // its local header's fields
+    u64  behind;    // zeros behind its bytes
+    u64  header, end;
+};
+
+laid lay(const okld_zip_input& m, u64 at, u64 alignment) {
+    laid l{};
+    l.big = m.size >= kMax32 || (m.method == 8 && m.original >= kMax32);
+    l.extra = l.big ? 20 : 0;
+    const u64 name_len = length(m.name);
+    const bool aligned = m.align && alignment > 1;
+    if (aligned) {
+        // The bytes begin after 30 + name + extra; the field that pads them is
+        // at least eight bytes (its header and the alignment). Fewer than eight
+        // bytes of padding cannot be a field, and is laid down between members
+        // instead, which a reader that finds members through the central
+        // directory does not see.
+        const u64 pad = to_a_multiple(at + 30 + name_len + l.extra, alignment);
+        if (pad < 8) l.before = pad; else l.extra += pad;
+    }
+    l.header = at + l.before;
+    l.end = l.header + 30 + name_len + l.extra + m.size;
+    // AND THE REST OF AN IMAGE'S LAST PAGE IS ZEROS, as it is where the image is
+    // a file of its own: a loader before 0.10.5 maps that page whole, and what
+    // lies in it behind the image became the start of the program's zeros.
+    if (aligned) l.behind = to_a_multiple(l.end, alignment);
+    l.end += l.behind;
+    return l;
+}
+
 }  // namespace
 
 extern "C" okld_u64 okld_zip_write(const okld_zip_input* in, okld_size count, okld_u32 alignment,
@@ -152,59 +188,43 @@ extern "C" okld_u64 okld_zip_write(const okld_zip_input* in, okld_size count, ok
         // Local headers and bytes.
         for (okld_size i = 0; i < count; ++i) {
             const auto& m = in[i];
+            const laid l = lay(m, w.at, alignment);
             const u64 name_len = length(m.name);
             const bool deflated = m.method == 8;
             const u64 original = deflated ? m.original : m.size;
-            const bool big = m.size >= kMax32 || original >= kMax32;
-            u64 extra = big ? 20 : 0;
-            if (m.align && alignment > 1) {
-                // The bytes begin after 30 + name + extra; the field that pads
-                // them is at least eight bytes (its header and the alignment).
-                // Fewer than eight bytes of padding cannot be a field, and is
-                // laid down between members instead, which a reader that finds
-                // members through the central directory does not see.
-                u64 r = (alignment - (w.at + 30 + name_len + extra) % alignment) % alignment;
-                if (r > 0 && r < 8) { w.zeros(r); r = 0; }
-                extra += r;
-            }
-            const u64 header = w.at;
-            if (header >= kMax32) any64 = true;
+            w.zeros(l.before);
+            if (l.header >= kMax32) any64 = true;
             w.w32(kLocal);
-            w.w16(big ? 45 : 20);
+            w.w16(l.big ? 45 : 20);
             w.w16(0);                              // flags
             w.w16(deflated ? 8 : 0);               // stored, or DEFLATE
             w.w16(kDosTime); w.w16(kDosDate);
             const u32 crc = deflated ? m.crc32 : okld_crc32(0, m.bytes, m.size);
             w.w32(crc);
-            w.w32(big ? u32(kMax32) : u32(m.size));
-            w.w32(big ? u32(kMax32) : u32(original));
+            w.w32(l.big ? u32(kMax32) : u32(m.size));
+            w.w32(l.big ? u32(kMax32) : u32(original));
             w.w16(u16(name_len));
-            w.w16(u16(extra));
+            w.w16(u16(l.extra));
             w.bytes(m.name, name_len);
-            if (big) { w.w16(kZip64Field); w.w16(16); w.w64(original); w.w64(m.size); extra -= 20; }
-            if (extra > 0) { w.w16(kAlignField); w.w16(u16(extra - 4)); w.w32(alignment); w.zeros(extra - 8); }
+            if (l.big) { w.w16(kZip64Field); w.w16(16); w.w64(original); w.w64(m.size); }
+            if (const u64 pad = l.extra - (l.big ? 20 : 0)) { w.w16(kAlignField); w.w16(u16(pad - 4)); w.w32(alignment); w.zeros(pad - 8); }
             w.bytes(m.bytes, m.size);
+            w.zeros(l.behind);
         }
         // The central directory. Each local header's offset is found again by
-        // the same arithmetic, with a writer that only counts, so that neither
-        // pass needs storage of its own.
+        // the same arithmetic, so that neither pass needs storage of its own.
         const u64 cd_at = w.at;
         {
-            writer c{ nullptr, 0 };
+            u64 at = 0;
             for (okld_size i = 0; i < count; ++i) {
                 const auto& m = in[i];
                 const u64 name_len = length(m.name);
                 const bool deflated = m.method == 8;
                 const u64 original = deflated ? m.original : m.size;
-                const bool big = m.size >= kMax32 || original >= kMax32;
-                u64 extra = big ? 20 : 0;
-                if (m.align && alignment > 1) {
-                    u64 r = (alignment - (c.at + 30 + name_len + extra) % alignment) % alignment;
-                    if (r > 0 && r < 8) { c.at += r; r = 0; }
-                    extra += r;
-                }
-                const u64 header = c.at;
-                c.at += 30 + name_len + extra + m.size;
+                const laid l = lay(m, at, alignment);
+                const bool big = l.big;
+                const u64 header = l.header;
+                at = l.end;
                 const u32 crc = deflated ? m.crc32 : okld_crc32(0, m.bytes, m.size);
                 const bool big_at = header >= kMax32;
                 const u64 extra_c = (big ? 16 : 0) + (big_at ? 8 : 0);

@@ -248,8 +248,10 @@ struct okld_zip_input {
  * size; when `out' is null or `cap' is smaller, writes nothing and returns
  * the size it needs. Deterministic: no time is read. The padding is a field
  * of the member's local header (id 0x6b6f: the alignment, then zeros), or,
- * where fewer than eight bytes are wanted, bytes between members. ZIP64 is
- * written when a size, an offset or the count needs it. */
+ * where fewer than eight bytes are wanted, bytes between members. A member
+ * asked to be aligned is followed by zeros to the next multiple of the
+ * alignment (0.10.5). ZIP64 is written when a size, an offset or the count
+ * needs it. */
 okld_u64 okld_zip_write(const struct okld_zip_input* members, okld_size count, okld_u32 alignment,
                         void* out, okld_u64 cap);
 

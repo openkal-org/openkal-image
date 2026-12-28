@@ -87,7 +87,10 @@ RUNNERS = {
 # The images of this build the previous release is given. Those that wait to be
 # ended or print a time are left out.
 EXAMPLES = ["hello", "needed", "weak", "later", "conn", "secret", "names", "stack", "fpstate", "exits",
-            "launch", "prof", "process-unit", "starts", "forks", "mapped-tail", "superseded", "newer"]
+            "launch", "prof", "process-unit", "starts", "forks", "mapped-tail", "data-tail", "superseded", "newer"]
+# And the okbs, which lie beside the directories of the images. Each is started
+# at the base its image states, as a runner that can keep nothing starts it.
+BUNDLES = ["data-tail"]
 
 failures = []
 
@@ -222,6 +225,13 @@ def previous(okrun, work, examples):
             print(f"  ok  {name}: okrun {PREVIOUS} runs it as this one does")
         else:
             fail(f"{name}: okrun {PREVIOUS} status {status}, {out!r} {err!r}; this one {here!r}")
+    for name in BUNDLES:
+        okb = os.path.join(os.path.dirname(examples), name + ".okb")
+        status, out, err = run([old, okb], dict(os.environ, OKRUN_PLACE="sealed"))
+        if status == 0:
+            print(f"  ok  {name}.okb: okrun {PREVIOUS} runs it")
+        else:
+            fail(f"{name}.okb: okrun {PREVIOUS} status {status}, {out!r} {err!r}")
 
 
 def later(okrun, work, examples):
