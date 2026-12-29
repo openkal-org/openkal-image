@@ -3,7 +3,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; said=$(tr -d '\r' < "$1")
 fail() { echo "::error::on Android: $1"; exit 1; }
-grep -qx 'starts: itself 7' <<<"$said" && [ "$(grep -cx 'starts: ok' <<<"$said")" = 2 ] || fail "an image's start of images, of a program of the system or of a file"
+grep -qx 'starts: itself 7' <<<"$said" && [ "$(grep -cx 'starts: ok' <<<"$said")" = 3 ] || fail "an image's start of images, of a program of the system or of a file"
 grep -Eqx 'names: name servers 1, roots /etc/ssl/cert.pem' <<<"$said" || fail "the files of the network, where the application keeps them"
 bash "$here/../shown.sh" - "$1" names
 grep -E '^observations: ' <<<"$said" || fail "the suite did not come to its end"
