@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# shown.sh <okrun> <the suite as an image> names|confined: what a program is shown (openkal, clauses 7.27 to 7.29), examined by an image.
+# shown.sh <okrun> <the suite as an image> names|confined: what a program is shown (openkal, clauses 7.27 to 7.29), examined by an image;
+# or shown.sh - <what the suite said> names|confined.
 # `names': the environment gives a program names of its own, and claims no boundary. `confined': both.
 #
 # The suite's other observations are not looked at here. Some cannot hold for an image: one that is given directories which do not hold it
@@ -7,7 +8,8 @@
 set -euo pipefail
 okrun="$1"; suite="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"; want="$3"
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-said=$(cd "$work" && { "$okrun" "$suite" 2>&1 || true; } | tr -d '\r' | sed -n '/^openkal.process: what a program is shown/,/^$/p')
+runs() { if [ "$okrun" = - ]; then cat "$suite"; else "$okrun" "$suite" 2>&1; fi; }
+said=$(cd "$work" && { runs || true; } | tr -d '\r' | sed -n '/^openkal.process: what a program is shown/,/^$/p')
 echo "$said"
 fail() { echo "::error::what a program is shown ($want): $1"; exit 1; }
 held() { grep -Eq "^ *held .*$1" <<<"$said"; }

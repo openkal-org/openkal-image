@@ -354,6 +354,19 @@ jobs:
           grep -Eq '^names: name servers [1-9][0-9]*, roots /' <<<"$out" \
             || { echo "::error::the packaged runner read no name server or no roots: $out"; exit 1; }
 
+      # What the job `android' runs in an application there: the runner of the package, and images built here.
+      - name: The runner and images, for an application of Android
+        if: github.event_name == 'pull_request' && matrix.id == 'linux-x86_64'
+        run: |
+          set -euo pipefail
+          export CLANG="$LLVM_BIN/clang" LLD="$LLVM_BIN/ld.lld" OKLD="$PACKAGED_OKLD_BIN" CPATH="$RUNNER_TEMP/openkal/include"
+          for name in starts exits; do bash examples/build-image.sh x86_64 "out-names/$name.oke" "examples/$name/app.c"; done
+          bash tools/tests/android/steps.sh "$RUNNER_TEMP/android/day" "$RUNNER_TEMP/suite.oke" out-names/names.oke out-names/starts.oke out-names/exits.oke
+          cp "$PACKAGED_OKRUN_BIN" "$RUNNER_TEMP/android/okrun"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request' && matrix.id == 'linux-x86_64'
+        with: { name: android, path: '${{ runner.temp }}/android' }
+
       # THE PACKAGED RUNNER RUNS WHAT WAS BUILT BEFORE IT (openkal clause 12.5):
       # the published images and every replaced name, before it is attached.
       - name: The packaged runner runs images built before it
@@ -497,6 +510,45 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$RELEASE_TAG" out/*
+
+  # ANDROID (0.10.7): the program of Linux's package in an application, held as every application's programs are. The last has pages of
+  # 16 KB. The application is openkal-linux's (tests/android), of the branch of this name.
+  android:
+    name: in an application (Android, API ${{ matrix.api }}${{ matrix.target == 'google_apis_ps16k' && ', pages of 16 KB' || '' }})
+    needs: binaries
+    if: github.event_name == 'pull_request' && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 31, 34, 35, 36]
+        target: [google_apis]
+        include: [{ api: 36, target: google_apis_ps16k }]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: android, path: '${{ runner.temp }}/android' }
+      - name: The emulator has the processors
+        run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: The application
+        run: |
+          set -euo pipefail
+          url=https://github.com/openkal-org/openkal-linux.git; branch="$GITHUB_HEAD_REF"
+          git ls-remote --exit-code --heads "$url" "$branch" > /dev/null || branch=main
+          git clone --quiet --depth 1 --branch "$branch" "$url" "$RUNNER_TEMP/okl"
+          bash "$RUNNER_TEMP/okl/tests/android/apk.sh" "$RUNNER_TEMP/probe.apk" "okrun=$RUNNER_TEMP/android/okrun"
+      - name: The images
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash "$RUNNER_TEMP/okl/tests/android/run.sh" "$RUNNER_TEMP/probe.apk" "$RUNNER_TEMP/android/day" | tee "$RUNNER_TEMP/said"
+      - run: bash tools/tests/android/check.sh "$RUNNER_TEMP/said"
 
   # WINDOWS ON ARM64 (0.8.3's added system; mcpp-community/mcpp design 2026-12-18
   # §11.1): the three programs built on an x86_64 Windows machine for
