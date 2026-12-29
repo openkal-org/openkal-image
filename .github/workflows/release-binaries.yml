@@ -299,7 +299,7 @@ jobs:
           sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=1
           before=$(shell); echo "$before"
           # Names alone, by okrun itself (0.10.7): the shell starts images, and nothing is confined.
-          test "$before" = 'shell: ok' || { echo "::error::before it is prepared"; exit 1; }
+          [[ "$before" = *$'\nshell: ok' && "$before" != *within:* ]] || { echo "::error::before it is prepared"; exit 1; }
           if "$PACKAGED_OKRUN_BIN" --prepare; then echo "::error::prepared by an ordinary user"; exit 1; fi
           sudo "$PACKAGED_OKRUN_BIN" --prepare
           after=$(shell); echo "$after"
