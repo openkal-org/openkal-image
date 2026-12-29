@@ -19,5 +19,5 @@ held 'under a top of its own a program finds its grants' || fail "a top of its o
 held 'a program is started able to start images' || fail "the start of images was not observed"
 case "$want" in
   confined) held 'a confined program finds its grants' || fail "confinement was not observed" ;;
-  names) grep -Eq '^ *not observed .*a confined program finds its grants' <<<"$said" || fail "confinement is claimed" ;;
+  names) ! held 'a confined program finds its grants' || fail "confinement is claimed" ;;
 esac

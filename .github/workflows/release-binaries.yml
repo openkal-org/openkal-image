@@ -537,6 +537,7 @@ jobs:
           url=https://github.com/openkal-org/openkal-linux.git; branch="$GITHUB_HEAD_REF"
           git ls-remote --exit-code --heads "$url" "$branch" > /dev/null || branch=main
           git clone --quiet --depth 1 --branch "$branch" "$url" "$RUNNER_TEMP/okl"
+          chmod +x "$RUNNER_TEMP"/android/day/{*.oke,five}    # an artifact keeps no modes
           bash "$RUNNER_TEMP/okl/tests/android/apk.sh" "$RUNNER_TEMP/probe.apk" "okrun=$RUNNER_TEMP/android/okrun"
       - name: The images
         uses: reactivecircus/android-emulator-runner@v2
