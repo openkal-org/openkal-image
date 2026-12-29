@@ -53,8 +53,8 @@ env:
   # 2026.11.14.1 or later. 2026.11.18.1 (0.7.0): openkal-platform 0.31.0
   # requires 2026.11.17.1 or later, and its CI runs 2026.11.18.1.
   # 2026.12.13.1 (0.8.0): openkal-platform 0.33.0, the openkal 0.27 group, states it; the
-  # release builds with the newest mcpp, 2026.12.13.2.
-  MCPP_VERSION: 2026.12.13.2
+  # release builds with the newest mcpp, which openkal-platform 0.34.6 asks for as well (0.10.7).
+  MCPP_VERSION: 2026.12.26.1
   # The platform whose hosted arrangement the programs are built over, named by
   # the dispatch beside the tag: a tag's tools pin exact implementations, and the
   # platform is the one whose version group holds them (0.1.4: 0.18.0; 0.1.5:
