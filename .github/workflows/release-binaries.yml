@@ -298,12 +298,37 @@ jobs:
           shell() { "$PACKAGED_OKRUN_BIN" out-shell/shell.oke "$PWD/out-shell" hello.oke || echo "status $?"; }
           sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=1
           before=$(shell); echo "$before"
-          test "$before" = $'shell: not offered\nstatus 3' || { echo "::error::before it is prepared"; exit 1; }
+          # Names alone, by okrun itself (0.10.7): the shell starts images, and nothing is confined.
+          test "$before" = 'shell: ok' || { echo "::error::before it is prepared"; exit 1; }
           if "$PACKAGED_OKRUN_BIN" --prepare; then echo "::error::prepared by an ordinary user"; exit 1; fi
           sudo "$PACKAGED_OKRUN_BIN" --prepare
           after=$(shell); echo "$after"
           grep -qx 'shell: ok' <<<"$after" && grep -q '^within: its directory, and itself at [^,]*$' <<<"$after" \
             || { echo "::error::once it is prepared"; exit 1; }
+
+      # THE SPECIFICATION'S OWN EXAMINATION OF WHAT A PROGRAM IS SHOWN, by an image (0.10.7): as the system is
+      # installed, where okrun maps a program itself and claims no boundary; through the helper; and where every
+      # program may use a namespace it makes.
+      - name: What a program is shown holds in each way a system gives it
+        if: runner.os == 'Linux' && !matrix.vm
+        env: { IMAGE_PLATFORM: 'openkal-platform@0.34.6' }
+        run: |
+          set -euo pipefail
+          case '${{ matrix.id }}' in *aarch64) a=aarch64 ;; *) a=x86_64 ;; esac
+          url=https://github.com/openkal-org/openkal.git; branch="${GITHUB_HEAD_REF:-main}"
+          git ls-remote --exit-code --heads "$url" "$branch" > /dev/null || branch=main
+          git clone --quiet --depth 1 --branch "$branch" "$url" "$RUNNER_TEMP/openkal"
+          bash tools/tests/suite-image.sh "$a" "$RUNNER_TEMP/openkal" "$RUNNER_TEMP/suite.oke"
+          shown() { echo "== $1"; bash tools/tests/shown.sh "$PACKAGED_OKRUN_BIN" "$RUNNER_TEMP/suite.oke" "$2"; }
+          sudo "$PACKAGED_OKRUN_BIN" --unprepare
+          shown 'as the system is installed' names
+          sudo "$PACKAGED_OKRUN_BIN" --prepare
+          shown 'through the helper' confined
+          sudo "$PACKAGED_OKRUN_BIN" --unprepare
+          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
+          shown 'by a namespace of its own' confined
+          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=1
+          sudo "$PACKAGED_OKRUN_BIN" --prepare
 
       # THE PACKAGED RUNNER READS WHAT A C LIBRARY READS OF THE NETWORK (0.7.5):
       # examples/names finds the name servers in /etc/resolv.conf and a bundle of

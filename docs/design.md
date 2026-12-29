@@ -610,6 +610,12 @@ needs, and nothing else that was not granted. What it needs may lie behind a lin
 it, as an installed run-time does; the directory a link leads to is granted at the name the link says, where the
 program finds it by following the link, if it holds images and nothing else (0.10.2, [images.md](images.md#which-image)).
 
+**Where Linux gives no namespace** (0.10.7; openkal-linux, `linux-programs`). Android lets no application make one, and Ubuntu
+none until an administrator has prepared it. A release's `okrun` maps a program itself there and answers the calls that carry a
+name, so a start grants names and starts images as elsewhere. No boundary is claimed, and a start that asks to be confined is
+refused. `okrun` lies at an address of its own for that (`tools/mcpp.toml`). A build that borrows the system's C library has
+this not.
+
 **A copy of the runner under a name** (0.9.1, [names.md](names.md)). An image starts itself again by the file of its
 loader and its own path. Under a link the loader is `okrun`; under a copy it is the name, whose launch record states
 the image already, and the image observed its own path as its first argument. A first argument that is the record's
