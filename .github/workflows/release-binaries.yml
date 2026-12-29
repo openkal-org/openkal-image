@@ -296,10 +296,11 @@ jobs:
           mkdir -p out-shell
           CPATH="${spec%/openkal/process.h}" bash examples/build-image.sh "$a" out-shell/shell.oke examples/shell/app.c
           bash examples/build-image.sh "$a" out-shell/hello.oke examples/hello/app.c
-          shell() { "$PACKAGED_OKRUN_BIN" out-shell/shell.oke "$PWD/out-shell" hello.oke || echo "status $?"; }
+          cp "$PACKAGED_OKRUN_BIN" out-shell/another
+          shell() { "$PACKAGED_OKRUN_BIN" out-shell/shell.oke "$PWD/out-shell" hello.oke another || echo "status $?"; }
           sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=1
           before=$(shell); echo "$before"
-          # Names alone, by okrun itself (0.10.7): the shell starts images, and nothing is confined.
+          # Names alone, by okrun itself (0.10.7): the shell starts images and another copy of okrun, and nothing is confined.
           [[ "$before" = *$'\nshell: ok' && "$before" != *within:* ]] || { echo "::error::before it is prepared"; exit 1; }
           if "$PACKAGED_OKRUN_BIN" --prepare; then echo "::error::prepared by an ordinary user"; exit 1; fi
           sudo "$PACKAGED_OKRUN_BIN" --prepare
@@ -549,7 +550,7 @@ jobs:
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: bash "$RUNNER_TEMP/okl/tests/android/run.sh" "$RUNNER_TEMP/probe.apk" "$RUNNER_TEMP/android/day" | tee "$RUNNER_TEMP/said"
-      - run: bash tools/tests/android/check.sh "$RUNNER_TEMP/said"
+      - run: bash tools/tests/android/check.sh "$RUNNER_TEMP/said" ${{ matrix.target == 'google_apis_ps16k' && 'ps16k' || '' }}
 
   # WINDOWS ON ARM64 (0.8.3's added system; mcpp-community/mcpp design 2026-12-18
   # §11.1): the three programs built on an x86_64 Windows machine for

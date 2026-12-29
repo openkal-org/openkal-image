@@ -2,9 +2,9 @@
  * by a name that ends in .oke and by one that does not, found by the mark `okld note' writes. Then
  * it starts an image itself, confined to one directory that does not hold it.
  *
- *   okrun shell.oke <a directory> <an image in it>
+ *   okrun shell.oke <a directory> <an image in it> [<a copy of okrun in it>]
  *
- * writes `shell: ok' when each was run by the loader, `shell: not offered' (status 3) where the
+ * the image also by that copy, as a program finds one that was installed (0.10.7); writes `shell: ok' when each was run by the loader, `shell: not offered' (status 3) where the
  * environment starts no images. Started as `shell.oke within <name>', it is the confined one: it
  * writes what it finds.
  */
@@ -76,8 +76,8 @@ static int within(const char* name) {
 }
 
 __attribute__((visibility("default"))) int ok_main(void) {
-    static char arg[3][1024];
-    for (int i = 0; i < 3; ++i) {
+    static char arg[4][1024];
+    for (int i = 0; i < 4; ++i) {
         const kal_intptr n = kal_env_arg((kal_uintptr)i, arg[i], sizeof arg[i] - 1);
         arg[i][n > 0 && n < (kal_intptr)sizeof arg[i] ? n : 0] = 0;
     }
@@ -89,7 +89,8 @@ __attribute__((visibility("default"))) int ok_main(void) {
     struct kal_dir top, work;
     const char* sh;
     if (!open_dir(arg[1], &work) || !locate("/bin/sh", &top, &sh)) { say("shell: no directory\n"); return 1; }
-    const char* line = join("./", arg[2], join(" one two && cp ", arg[2], " unnamed && ./unnamed three four; s=$?; rm -f unnamed; exit $s"));
+    const char* by_a_copy = arg[3][0] ? join("./", arg[3], join(" ./", arg[2], " five && ")) : "";
+    const char* line = join(by_a_copy, "./", join(arg[2], " one two && cp ", join(arg[2], " unnamed && ./unnamed three four; s=$?; rm -f unnamed; exit $s", "")));
     const char* words[] = { "sh", "-c", line };
     const int by_shell = start(top, sh, work, words, 3, KAL_SPAWN_STARTS_IMAGES, 0, 0);
 
