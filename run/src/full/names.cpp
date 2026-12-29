@@ -23,6 +23,13 @@
 // may have no record beside it: the name it leads to is looked at next, and the
 // one that leads to, a link at a time, until one has a record or is okrun's own.
 //
+// A NAME OF THE STARTER'S OWN (0.10.6): argument zero is what the starter gave,
+// and says nothing of the file where the two were stated apart, as by a launcher
+// that passes the command line it got to the program it chose (CreateProcess,
+// `exec -a'). Where argument zero leads to no record, the file the
+// implementation names is looked at: a copy has its record beside it. A start
+// as okrun stays one, whatever the file is called.
+//
 // AN IMAGE THAT STARTS ITSELF AGAIN is started by the file of its loader and
 // its own path (kal_env_loader, kal_env_image). Where the name is a copy of
 // this runner, that file is the name, whose record states the path already: the
@@ -471,9 +478,16 @@ int start_by_name(int argc, char** argv, const okrun_options& options) {
         return path.ok ? read_small(path.s, text, kRecord) : -1;
     };
     long size = beside(argv[0]);
+    const bool as_itself = same(s.name.s, "okrun");
     // The names it leads to, up to okrun's own.
     static line next;
     for (int i = 0; size == -1 && i < 16 && s.dir.n && !same(s.name.s, "okrun") && leads_to(s, next); ++i) size = beside(next.s);
+    // The file that was started, where argument zero names another place.
+    static char file[kName];
+    if (size == -1 && !as_itself) {
+        const kal_intptr n = kal_env_image(file, sizeof file - 1);
+        if (n > 0 && n < static_cast<kal_intptr>(sizeof file)) { file[n] = 0; size = beside(file); }
+    }
     if (size == -1) return -1;   // no record: okrun's own command line
     if (size < 0) return refuse(path, "cannot be read, or is larger than 64 KiB");
     static record r;
