@@ -75,7 +75,7 @@ env:
   # the platform named here, and does not wait for the one that will hold it.
   # 0.10.0: 0.33.14, the newest platform that is released beside it.
   PLATFORM_VERSION: ${{ github.event.inputs.platform || '0.33.14' }}
-  XLINGS_VERSION: v2026.12.5.3
+  XLINGS_VERSION: v2026.12.29.1    # an index that lists the mcpp below is read by 2026.12.20.1 and later
   XLINGS_NON_INTERACTIVE: '1'
 
 jobs:
