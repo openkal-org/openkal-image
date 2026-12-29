@@ -39,8 +39,14 @@ looked at in the same way, and the one that leads to, a link at a time (0.9.1):
 `~/bin/luban -> /opt/luban/bin/luban` starts what the record in `/opt/luban/bin` states, whether
 the name there is a copy of the runner or a link to it.
 
+Where argument zero leads to no record, the record beside the file that was started is the one
+(0.10.6). A starter states the file and argument zero apart, and a launcher that passes on the
+command line it got gives its own name: `luban.exe` in a package, started by a launcher of that
+name in another directory. The implementation names the file (`kal_env_image`), which is the copy
+where the name is a copy. Under a link it is `okrun`, whose name has no record.
+
 A name with no record is `okrun`'s own command line, exactly as before. `okrun` under its own
-name never reads a record.
+name never reads a record, whatever its file is called.
 
 ## The format
 

@@ -15,6 +15,7 @@ observed and how the start ended:
   - a copy of the runner: the image that starts itself again by the file of its
     loader and its own path, with and without a name it states, and one that
     starts other images; and with okrun beside the copy, which is then the loader;
+  - a copy started with an argument zero that names another place, or no place;
   - a name that is a link to another, which has the record, once and twice;
   - a name without a record is okrun's own command line, as before.
 """
@@ -152,6 +153,15 @@ with tempfile.TemporaryDirectory(prefix='okrun-names-') as d:
     rc, out, err = run([str(again), '--argv0=named', '--', itself, 'x', '3'], env=env)
     expect('nor the words of the runner before it, and has the name they state',
            rc == 3 and out.splitlines() == ['argv0 named', 'arg first', 'arg x', 'arg 3', 'value none'], (rc, out, err))
+    # A launcher passes the command line it got to the file it chose (0.10.6):
+    # argument zero is then the launcher's, and the record is beside the file.
+    for what, given in (('another place', str(root / 'shims' / again.name)), ('another name', 'called')):
+        rc, out, err = run([given, 'x', '3'], env=env, executable=str(again))
+        expect(f'a copy started with {what} as argument zero finds the record beside it',
+               rc == 3 and out.splitlines() == [f'argv0 {given}', 'arg first', 'arg x', 'arg 3', 'value none'], (rc, out, err))
+    rc, out, err = run(['okrun', itself, '3'], env=env, executable=str(again))
+    expect('and started as okrun it is okrun',
+           rc == 3 and out.splitlines()[1:] == ['arg 3', 'value none'], (rc, out, err))
     other = root / 'lib' / 'other.oke'
     shutil.copyfile(image, other)
     rc, out, err = run([str(again), str(other), '3'], env=env)
