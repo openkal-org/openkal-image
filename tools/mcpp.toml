@@ -61,11 +61,12 @@ ldflags = ["-Wl,--gc-sections", "-Wl,--strip-debug"]
 
 # WHERE THE PROGRAMS OF A RELEASE LIE ON LINUX. Where the kernel gives no namespace, okrun maps Linux programs itself and tells its own calls
 # from theirs by their place (openkal-linux, `linux-programs'): the one it names, at which no other program is. Two parts, for each is
-# mapped at every start. A build that borrows the system's C library lies where its linker puts it, and has not this.
-[target.'cfg(all(os = "linux", env = "musl", arch = "x86_64"))'.build]
+# mapped at every start. A build that borrows the system's C library lies where its linker puts it, and has not this; nor has one by a GCC
+# for musl, whose C library is compiled for the lowest 2 GB.
+[target.'cfg(all(os = "linux", env = "musl", arch = "x86_64", compiler = "llvm"))'.build]
 ldflags = ["-Wl,--image-base=0x550000000000", "-Wl,--no-relax", "-Wl,--no-rosegment", "-Wl,-z,norelro"]
 
-[target.'cfg(all(os = "linux", env = "musl", arch = "aarch64"))'.build]
+[target.'cfg(all(os = "linux", env = "musl", arch = "aarch64", compiler = "llvm"))'.build]
 ldflags = ["-Wl,--image-base=0x400000000", "-Wl,--no-relax", "-Wl,--no-rosegment", "-Wl,-z,norelro"]
 
 [target.'cfg(os = "macos")'.build]
