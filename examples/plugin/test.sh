@@ -71,6 +71,7 @@ cp "$plugins/apart/liboktwice.okso" "$work/runtime/" && cp "$plugins/apart/libok
 cp "$plugins/libokrt.okso" "$work/runtime/" && cp "$plugins/libokrt.okso" "$work/mixed/"
 echo "a secret" > "$work/person/secret.txt"
 arch=$(basename "$plugins")
+export MSYS=winsymlinks:nativestrict    # Git Bash makes a copy of a directory instead of a link to it otherwise
 ln -s "$work/runtime" "$work/package/lib/$arch" && ln -s "$work/person" "$work/mixed/lib/$arch"
 ln -s "$work/package" "$environment/blur" && ln -s "$work/mixed" "$environment/mixed"
 (export XLINGS_SUBOS_LIB=$work/env; timeout 120 "$@" "$work/run" installed 2> "$work/err") | tr -d '\r' > "$work/installed" || { cat "$work/err"; exit 1; }
