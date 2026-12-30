@@ -138,7 +138,8 @@ A file that provides no `I` of this program's forms is left out; `find<I>(&refus
 auto filter = plugin::open<acme::Filter>(file, { .where = plugin::confined, .read = { assets }, .memory = 256 << 20, .call = 2s });
 ```
 
-`confined` is refused, with what is missing, where the system cannot hold a program to that: on Windows, and on Linux
+`confined` is refused, with what is missing, where the system cannot hold a program to that: on Windows, on macOS
+before openkal-macos 0.25.10, and on Linux
 before 6.2. A limit of memory or of processor time is refused where the system holds no program to it. A plugin in the
 host's process is the machine's own code: the names it imports say what it uses and do not limit what it can do.
 Where the host is an image, its runner starts the plugin's program, and on Linux a confined one starts only under a
