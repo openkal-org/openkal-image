@@ -88,7 +88,7 @@ static int holds(const char* name, const char* file) {
     kal_close((struct kal_handle){ KAL_KIND_DIR, d.h });
     return found;
 }
-static const char* const covered[] = { "/usr", "/etc", "/tmp", "/dev" };
+static const char* const covered[] = { "/tmp", "/run", "/dev", "/sys" };    /* none that a loader needs to start */
 static struct { struct kal_dir given; const char* file; int wrong[4]; } several;
 static void starts(void* which) {
     int* const wrong = which;
