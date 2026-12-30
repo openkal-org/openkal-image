@@ -21,6 +21,16 @@
 
 static kal_uintptr length(const char* s) { kal_uintptr n = 0; while (s[n]) ++n; return n; }
 static void say(const char* s) { kal_stream_write(kal_stdout(), s, length(s)); }
+static void say_number(int n) {
+    char digits[12];
+    int at = sizeof digits - 1;
+    unsigned v = n < 0 ? 0u - (unsigned)n : (unsigned)n;
+    digits[at] = 0;
+    do digits[--at] = (char)('0' + v % 10); while (v /= 10);
+    if (n < 0) digits[--at] = '-';
+    say(digits + at);
+    say("\n");
+}
 static int same(const char* a, const char* b) { for (;; ++a, ++b) { if (*a != *b) return 0; if (!*a) return 1; } }
 
 static int locate(const char* name, struct kal_dir* dir, const char** rest) {
@@ -101,11 +111,11 @@ static int outer(const char* file) {
     several.file = file;
     if (!open_dir("/var", &several.given)) return 7;
     starts(&several.wrong[0]);    /* one after the other, and then several at once */
-    if (several.wrong[0] != 0 || holds(covered[0], file)) return 3;
+    if (several.wrong[0] != 0 || holds(covered[0], file)) return several.wrong[0] != 0 ? (say_number(several.wrong[0]), 3) : 2;
     struct kal_task all[4];
     for (int i = 0; i < 4; ++i) if (kal_task_start(starts, &several.wrong[i], &all[i]) != kal_ok) return 6;
     for (int i = 0; i < 4; ++i) kal_task_join(all[i]);
-    for (int i = 0; i < 4; ++i) if (several.wrong[i] != 0 || holds(covered[i], file)) return 5;
+    for (int i = 0; i < 4; ++i) if (several.wrong[i] != 0 || holds(covered[i], file)) return several.wrong[i] != 0 ? (say_number(several.wrong[i]), 5) : 8;
     return holds("/var", file) ? 0 : 4;
 }
 
@@ -172,7 +182,7 @@ __attribute__((visibility("default"))) int ok_main(void) {
             const struct kal_preopen grant[1] = { { own, "/var", 4 } };
             names = start(own, again[2], own, again, 3, KAL_SPAWN_GRANT_NAMES | KAL_SPAWN_STARTS_IMAGES, grant, 1);
         }
-        if (names != 0) say("shell: an image did not find its own names once it had started others\n");
+        if (names != 0) { say("shell: an image did not find its own names once it had started others: "); say_number(names); }
     }
     /* A loader linked to libraries that are in no grant does not start (clause 7.27). */
     if (alone == 1000 + kal_err_not_found) say("shell: the loader needs files of its own, so nothing confined was observed\n");
