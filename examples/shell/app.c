@@ -6,7 +6,8 @@
  *
  * the image also by that copy, as a program finds one that was installed (0.10.7); writes `shell: ok' when each was run by the loader, `shell: not offered' (status 3) where the
  * environment starts no images. Started as `shell.oke within <name>', it is the confined one: it
- * writes what it finds.
+ * writes what it finds. Started as `shell.oke nested <name> <an image in it>', confined to that and the
+ * system's programs, it has the shell there start the image: a start within a start (0.10.7).
  */
 #include <openkal/env.h>
 #include <openkal/fs.h>
@@ -75,6 +76,14 @@ static int within(const char* name) {
     return 9;
 }
 
+static int nested(const char* name, const char* image) {
+    struct kal_dir top, work;
+    const char* sh;
+    if (!open_dir(name, &work) || !locate("/bin/sh", &top, &sh)) return 7;
+    const char* words[] = { "sh", "-c", join("./", image, " nested") };
+    return start(top, sh, work, words, 3, 0, 0, 0);
+}
+
 __attribute__((visibility("default"))) int ok_main(void) {
     static char arg[4][1024];
     for (int i = 0; i < 4; ++i) {
@@ -82,6 +91,7 @@ __attribute__((visibility("default"))) int ok_main(void) {
         arg[i][n > 0 && n < (kal_intptr)sizeof arg[i] ? n : 0] = 0;
     }
     if (same(arg[1], "within")) return within(arg[2]);
+    if (same(arg[1], "nested")) return nested(arg[2], arg[3]);
     if (!arg[2][0]) { say("usage: shell.oke <a directory> <an image in it>\n"); return 2; }
     const kal_uintptr can = kal_props(KAL_IFACE_PROCESS);
     if (!(can & KAL_PROCESS_PROP_STARTS_IMAGES)) { say("shell: not offered\n"); return 3; }
@@ -95,7 +105,7 @@ __attribute__((visibility("default"))) int ok_main(void) {
     const int by_shell = start(top, sh, work, words, 3, KAL_SPAWN_STARTS_IMAGES, 0, 0);
 
     /* Confined to a directory that does not hold the image, which finds itself all the same. */
-    int alone = 9;
+    int alone = 9, inner = 0;
     if (can & KAL_PROCESS_PROP_CONFINE_PROGRAMS) {
         char image[1024];
         const kal_intptr n = kal_env_image(image, sizeof image - 1);
@@ -104,10 +114,19 @@ __attribute__((visibility("default"))) int ok_main(void) {
         const struct kal_preopen grant[1] = { { work, "/given", 6 } };
         const char* again[] = { "shell.oke", "within", "/given" };
         alone = locate(image, &own, &self) ? start(own, self, work, again, 3, KAL_SPAWN_GRANT_NAMES | KAL_SPAWN_CONFINE | KAL_SPAWN_STARTS_IMAGES, grant, 1) : -1;
+
+        struct kal_preopen system[5] = { grant[0] };
+        kal_uintptr count = 1;
+        static const char* const needed[] = { "/usr", "/bin", "/lib", "/lib64" };
+        for (int i = 0; i < 4; ++i)
+            if (open_dir(needed[i], &system[count].dir)) { system[count].name = needed[i]; system[count].len = length(needed[i]); ++count; }
+        const char* deeper[] = { "shell.oke", "nested", "/given", arg[2] };
+        if (alone == 9) inner = start(own, self, work, deeper, 4, KAL_SPAWN_GRANT_NAMES | KAL_SPAWN_CONFINE | KAL_SPAWN_STARTS_IMAGES, system, count);
     }
     /* A loader linked to libraries that are in no grant does not start (clause 7.27). */
     if (alone == 1000 + kal_err_not_found) say("shell: the loader needs files of its own, so nothing confined was observed\n");
-    const int as_expected = by_shell == 0 && (alone == 9 || alone == 1000 + kal_err_not_found);
+    if (inner != 0) say("shell: the shell of a confined image did not start one\n");
+    const int as_expected = by_shell == 0 && (alone == 9 || alone == 1000 + kal_err_not_found) && inner == 0;
     say(as_expected ? "shell: ok\n" : "shell: NOT as expected\n");
     return as_expected ? 0 : 1;
 }
