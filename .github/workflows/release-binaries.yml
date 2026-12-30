@@ -207,6 +207,9 @@ jobs:
                 "${strip_args[@]}" --pkg-format zip -o "$tool-$tag$ASSET_SUFFIX-${{ matrix.id }}.zip"
             cp "target/dist/$tool-$tag$ASSET_SUFFIX-${{ matrix.id }}.zip" ../out/
           done
+          # macOS (0.10.8): the library that leads a confined program's paths to its grants (openkal-macos, names/), in the place its
+          # implementation looks for it. It is built from the sources this okrun holds.
+          if [ "$RUNNER_OS" = macOS ]; then bash ../tools/tests/names-library.sh "../out/okrun-$tag$ASSET_SUFFIX-${{ matrix.id }}.zip"; fi
           # The debugger's scripts (okgdb.py, oklldb.py) are the same on every
           # system: one archive, from one row.
           if [ '${{ matrix.id }}' = linux-x86_64 ]; then
@@ -300,8 +303,8 @@ jobs:
           shell() { "$PACKAGED_OKRUN_BIN" out-shell/shell.oke "$PWD/out-shell" hello.oke another || echo "status $?"; }
           sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=1
           before=$(shell); echo "$before"
-          # Names alone, by okrun itself (0.10.7): the shell starts images and another copy of okrun, and nothing is confined.
-          [[ "$before" = *$'\nshell: ok' && "$before" != *within:* ]] || { echo "::error::before it is prepared"; exit 1; }
+          # By okrun itself (0.10.7), which holds a program as well (0.10.8): the shell starts images and another copy of okrun.
+          [[ "$before" = *$'\nshell: ok' ]] && grep -q '^within: its directory, and itself at [^,]*$' <<<"$before" || { echo "::error::before it is prepared"; exit 1; }
           if "$PACKAGED_OKRUN_BIN" --prepare; then echo "::error::prepared by an ordinary user"; exit 1; fi
           sudo "$PACKAGED_OKRUN_BIN" --prepare
           after=$(shell); echo "$after"
@@ -309,7 +312,7 @@ jobs:
             || { echo "::error::once it is prepared"; exit 1; }
 
       # THE SPECIFICATION'S OWN EXAMINATION OF WHAT A PROGRAM IS SHOWN, by an image (0.10.7): as the system is
-      # installed, where okrun maps a program itself and claims no boundary; through the helper; and where every
+      # installed, where okrun maps a program itself and the kernel holds it (0.10.8); through the helper; and where every
       # program may use a namespace it makes.
       - name: What a program is shown holds in each way a system gives it
         if: runner.os == 'Linux' && !matrix.vm
@@ -323,7 +326,7 @@ jobs:
           bash tools/tests/suite-image.sh "$a" "$RUNNER_TEMP/openkal" "$RUNNER_TEMP/suite.oke"
           shown() { echo "== $1"; bash tools/tests/shown.sh "$PACKAGED_OKRUN_BIN" "$RUNNER_TEMP/suite.oke" "$2"; }
           sudo "$PACKAGED_OKRUN_BIN" --unprepare
-          shown 'as the system is installed' names
+          shown 'as the system is installed' confined
           sudo "$PACKAGED_OKRUN_BIN" --prepare
           shown 'through the helper' confined
           sudo "$PACKAGED_OKRUN_BIN" --unprepare

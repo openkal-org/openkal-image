@@ -247,6 +247,9 @@ jobs:
           done
           # THE OKB: both architectures in one file.
           "$OKLD" bundle out/hello.okb --version 0.1.2 out/x86_64/hello.oke out/aarch64/hello.oke
+          # Several programs in one (0.10.8).
+          "$OKLD" bundle out/several.okb --entry hello.oke out/x86_64/{hello,needed}.oke out/x86_64/liboktwice.okso \
+            out/aarch64/{hello,needed}.oke out/aarch64/liboktwice.okso
           "$OKLD" bundle out/resident.okb out/x86_64/resident.oke out/aarch64/resident.oke
           "$OKLD" bundle out/mapped-tail.okb out/x86_64/mapped-tail.oke out/aarch64/mapped-tail.oke
           "$OKLD" bundle out/data-tail.okb out/x86_64/data-tail.oke out/aarch64/data-tail.oke
@@ -705,6 +708,9 @@ jobs:
           grep -q "argc as kal_env_arg_count = 3" <<<"$out" || { echo "::error::the okb's entry and arguments"; exit 1; }
           n=$("$OKRUN" out/needed.okb | tr -d '\r')
           grep -q "twice(21) = 42, next_value() = 41" <<<"$n" || { echo "::error::an image the okb's entry needs, from the okb"; exit 1; }
+          # Several programs in one (0.10.8): the one it is started as, and the entry where there is none of that name.
+          for as in needed other; do "$OKRUN" "--argv0=$as" -- out/several.okb | tr -d '\r'; done > several.txt; cat several.txt
+          grep -q "twice(21) = 42" several.txt && grep -q "argc as kal_env_arg_count = 1" several.txt || { echo "::error::an okb of several programs"; exit 1; }
           "$OKRUN" out/package.okb | tr -d '\r' | grep -q "twice(21) = 42" || { echo "::error::the okb of a staged package"; exit 1; }
           "$OKRUN" --require-signature --trust "$key" out/signed.okb > /dev/null || { echo "::error::a signed okb was refused"; exit 1; }
           if "$OKRUN" --require-signature out/needed.okb 2> e4.txt; then echo "::error::an unsigned okb ran under --require-signature"; exit 1; fi
