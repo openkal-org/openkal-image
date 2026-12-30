@@ -8,7 +8,7 @@
  * environment starts no images. Started as `shell.oke within <name>', it is the confined one: it
  * writes what it finds. Started as `shell.oke nested <name> <an image in it>', confined to that and the
  * system's programs, it has the shell there start the image: a start within a start (0.10.7).
- * Started as `shell.oke outer <an image in the directory>', with that directory at `/var', it starts itself
+ * Started as `shell.oke outer <its file>', with the directory of that at `/var', it starts itself
  * several times at once, each with the directory at another name, and finds its own names as before (0.10.7).
  */
 #include <openkal/env.h>
@@ -89,20 +89,19 @@ static int holds(const char* name, const char* file) {
     return found;
 }
 static const char* const covered[] = { "/usr", "/etc", "/tmp", "/dev" };
-static struct { struct kal_dir own, given; const char *self, *file; int wrong[4]; } several;
+static struct { struct kal_dir given; const char* file; int wrong[4]; } several;
 static void starts(void* which) {
     int* const wrong = which;
     const char* const name = covered[wrong - several.wrong];
     const struct kal_preopen grants[2] = { { several.given, name, length(name) }, { several.given, "/var", 4 } };    /* the second holds the image */
     const char* words[] = { "shell.oke", "holds", name, several.file };
-    for (int i = 0; i < 10 && *wrong == 0; ++i) *wrong = start(several.own, several.self, several.given, words, 4, KAL_SPAWN_GRANT_NAMES | KAL_SPAWN_STARTS_IMAGES, grants, 2);
+    for (int i = 0; i < 10 && *wrong == 0; ++i) *wrong = start(several.given, several.file, several.given, words, 4, KAL_SPAWN_GRANT_NAMES | KAL_SPAWN_STARTS_IMAGES, grants, 2);
 }
 static int outer(const char* file) {
-    static char image[1024];
-    const kal_intptr n = kal_env_image(image, sizeof image - 1);
-    image[n > 0 ? n : 0] = 0;
     several.file = file;
-    if (!locate(image, &several.own, &several.self) || !open_dir("/var", &several.given)) return 7;
+    if (!open_dir("/var", &several.given)) return 7;
+    starts(&several.wrong[0]);    /* one after the other, and then several at once */
+    if (several.wrong[0] != 0 || holds(covered[0], file)) return 3;
     struct kal_task all[4];
     for (int i = 0; i < 4; ++i) if (kal_task_start(starts, &several.wrong[i], &all[i]) != kal_ok) return 6;
     for (int i = 0; i < 4; ++i) kal_task_join(all[i]);
@@ -162,11 +161,17 @@ __attribute__((visibility("default"))) int ok_main(void) {
     if (can & KAL_PROCESS_PROP_GRANT_NAMES) {
         char image[1024];
         const kal_intptr n = kal_env_image(image, sizeof image - 1);
-        struct kal_dir own; const char* self;
-        image[n > 0 ? n : 0] = 0;
-        const struct kal_preopen grant[1] = { { work, "/var", 4 } };
-        const char* again[] = { "shell.oke", "outer", arg[2] };
-        names = locate(image, &own, &self) ? start(own, self, work, again, 3, KAL_SPAWN_GRANT_NAMES | KAL_SPAWN_STARTS_IMAGES, grant, 1) : -1;
+        kal_uintptr at = n > 0 ? (kal_uintptr)n : 0;
+        struct kal_dir own;
+        image[at] = 0;
+        while (at > 0 && image[at] != '/') --at;
+        image[at] = 0;    /* its directory, and behind that its file */
+        const char* again[] = { "shell.oke", "outer", image + at + 1 };
+        names = -1;
+        if (at > 0 && open_dir(image, &own)) {
+            const struct kal_preopen grant[1] = { { own, "/var", 4 } };
+            names = start(own, again[2], own, again, 3, KAL_SPAWN_GRANT_NAMES | KAL_SPAWN_STARTS_IMAGES, grant, 1);
+        }
         if (names != 0) say("shell: an image did not find its own names once it had started others\n");
     }
     /* A loader linked to libraries that are in no grant does not start (clause 7.27). */
