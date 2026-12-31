@@ -1888,8 +1888,14 @@ int run_archive(search& s, const char* entry, const char* name, int argc, const 
     unsigned long long size = 0;
     // SEVERAL PROGRAMS IN ONE OKB (0.10.8): the one it is started as, where it holds an image of that name.
     char asked[128];
-    const void* bytes = !entry && argc > 0 && argv && started_as(argv[0], asked) ? archive_image(s, s.archive, asked, size) : nullptr;
+    s.refusal[0] = 0;
+    const bool by_name = !entry && argc > 0 && argv && started_as(argv[0], asked);
+    const void* bytes = by_name ? archive_image(s, s.archive, asked, size) : nullptr;
     if (bytes) entry = asked;
+    // One that is there and is refused is not another program; and a plugin's host is asked for by its name alone (plugin/src/apart.cpp):
+    // the program that asks would be started once more in its place, and ask again.
+    else if (by_name && s.refusal[0]) { text(why, cap) << name << ": " << s.refusal; return -1; }
+    else if (by_name && same(asked, "okplug.oke")) { text(why, cap) << name << " holds no okplug.oke, by which a program opens a plugin apart"; return -1; }
     else {
         if (!entry) entry = stated;
         bytes = archive_entry(s, s.archive, entry, name, size, why, cap);

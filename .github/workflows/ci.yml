@@ -322,6 +322,18 @@ jobs:
           d[i.header_offset + 30 + n + e + 100] ^= 1
           open(sys.argv[2], 'wb').write(d)
           PY
+          # The same in one of several programs, and not in the one that is the entry.
+          python3 - out/several.okb out/several-changed.okb <<'PY'
+          import struct, sys, zipfile
+          d = bytearray(open(sys.argv[1], 'rb').read())
+          i = zipfile.ZipFile(sys.argv[1]).getinfo('x86_64/needed.oke')
+          n, e = struct.unpack('<HH', d[i.header_offset + 26:i.header_offset + 30])
+          d[i.header_offset + 30 + n + e + 100] ^= 1
+          i = zipfile.ZipFile(sys.argv[1]).getinfo('aarch64/liboktwice.okso')
+          n, e = struct.unpack('<HH', d[i.header_offset + 26:i.header_offset + 30])
+          d[i.header_offset + 30 + n + e + 100] ^= 1
+          open(sys.argv[2], 'wb').write(d)
+          PY
           if "$OKLD" bundle check out/tampered.okb 2> tampered.txt; then echo "::error::a changed okb passed bundle check"; exit 1; fi
           grep -q "sha256" tampered.txt
           (cd out && sha256sum */*.oke */*.okso *.okb | tee SHA256SUMS)
@@ -711,6 +723,11 @@ jobs:
           # Several programs in one (0.10.8): the one it is started as, and the entry where there is none of that name.
           for as in needed other; do "$OKRUN" "--argv0=$as" -- out/several.okb | tr -d '\r'; done > several.txt; cat several.txt
           grep -q "twice(21) = 42" several.txt && grep -q "argc as kal_env_arg_count = 1" several.txt || { echo "::error::an okb of several programs"; exit 1; }
+          # One that is there and is refused is not the entry in its place; and a plugin's host that is not there is none.
+          if "$OKRUN" --argv0=needed -- out/several-changed.okb 2> e7.txt; then echo "::error::another program ran for one that is refused"; exit 1; fi
+          grep -q "sha256" e7.txt
+          if "$OKRUN" --argv0=okplug -- out/several.okb 2> e8.txt; then echo "::error::the entry ran as a plugin's host"; exit 1; fi
+          grep -q "holds no okplug.oke" e8.txt
           "$OKRUN" out/package.okb | tr -d '\r' | grep -q "twice(21) = 42" || { echo "::error::the okb of a staged package"; exit 1; }
           "$OKRUN" --require-signature --trust "$key" out/signed.okb > /dev/null || { echo "::error::a signed okb was refused"; exit 1; }
           if "$OKRUN" --require-signature out/needed.okb 2> e4.txt; then echo "::error::an unsigned okb ran under --require-signature"; exit 1; fi
