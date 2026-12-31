@@ -381,6 +381,10 @@ Program program_beside(const std::filesystem::path& host) {
         if (std::optional<Directory> opened_at = opened(generic(directory)))
             return { std::move(*opened_at), std::string(name) };
     }
+    // A host in an okb, where its other programs are: started as `okplug', it enters that one (docs/okb.md, 5).
+    if (host.extension() == ".okb")
+        if (std::optional<Directory> opened_at = opened(generic(directory)))
+            return { std::move(*opened_at), host.filename().string() };
     throw std::runtime_error(std::format("openkal.plugin: {} is not beside the program, in {}; a program that opens a "
                                          "plugin apart has it there", programs().front(), generic(directory)));
 }

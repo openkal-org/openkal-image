@@ -147,7 +147,8 @@ the program was given.
 ### A plugin in a program of its own
 
 The program is `okplug`, which the package brings along: a program that uses `openkal-plugin` has it beside itself
-(mcpp `artifacts`), and a program that is moved takes it with it. It is started by openkal alone, and what it has is
+(mcpp `artifacts`), and a program that is moved takes it with it. Of a program in an okb it is the image `okplug.oke` of
+that okb, where none lies beside it (0.10.8). It is started by openkal alone, and what it has is
 
 | Of the host's | In the plugin's program |
 |---|---|
