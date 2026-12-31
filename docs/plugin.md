@@ -138,8 +138,7 @@ A file that provides no `I` of this program's forms is left out; `find<I>(&refus
 auto filter = plugin::open<acme::Filter>(file, { .where = plugin::confined, .read = { assets }, .memory = 256 << 20, .call = 2s });
 ```
 
-`confined` is refused, with what is missing, where the system cannot hold a program to that: on Windows, and on Linux
-before 6.2. A limit of memory or of processor time is refused where the system holds no program to it. A plugin in the
+`confined` is refused, with what is missing, where the system cannot hold a program to that: on Linux before 6.2, for one. A limit of memory or of processor time is refused where the system holds no program to it. A plugin in the
 host's process is the machine's own code: the names it imports say what it uses and do not limit what it can do.
 Where the host is an image, its runner starts the plugin's program, and on Linux a confined one starts only under a
 runner that is linked statically, as the released one is: the libraries of a runner that loads them lie outside what
@@ -148,7 +147,8 @@ the program was given.
 ### A plugin in a program of its own
 
 The program is `okplug`, which the package brings along: a program that uses `openkal-plugin` has it beside itself
-(mcpp `artifacts`), and a program that is moved takes it with it. It is started by openkal alone, and what it has is
+(mcpp `artifacts`), and a program that is moved takes it with it. Of a program in an okb it is the image `okplug.oke` of
+that okb, where none lies beside it (0.10.8). It is started by openkal alone, and what it has is
 
 | Of the host's | In the plugin's program |
 |---|---|

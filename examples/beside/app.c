@@ -4,7 +4,7 @@
  *   okrun beside.oke <a directory>
  *
  * starts itself confined to the directory, which holds neither. The confined one says `beside: 42, confined', having
- * called what it needs and seen nothing of the root. `beside: not confined here' where the system confines no program.
+ * called what it needs and seen nothing of the root. `beside: not confined here' where the system does not confine it with its grants at their names.
  *
  *   okrun beside.oke <a directory> elsewhere
  *
@@ -56,7 +56,8 @@ __attribute__((visibility("default"))) int ok_main(void) {
     }
     if (length(arg[0]) == 9 && arg[0][0] == 'e')     /* `elsewhere' */
         return twice(21) == 42 ? say("beside: 42, elsewhere\n", 0) : say("beside: WRONG\n", 1);
-    if (!(kal_props(KAL_IFACE_PROCESS) & KAL_PROCESS_PROP_CONFINE_PROGRAMS)) return say("beside: not confined here\n", 3);
+    const kal_uintptr both = KAL_PROCESS_PROP_CONFINE_PROGRAMS | KAL_PROCESS_PROP_GRANT_NAMES;
+    if ((kal_props(KAL_IFACE_PROCESS) & both) != both) return say("beside: not confined here\n", 3);
     if (!locate(arg[1], &base, &rest) || kal_fs_open_dir(base, *rest ? rest : ".", *rest ? length(rest) : 1, &given) != kal_ok)
         return say("beside: no directory\n", 1);
     const kal_intptr n = kal_env_image(image, sizeof image - 1);

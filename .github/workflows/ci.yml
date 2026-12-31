@@ -247,6 +247,9 @@ jobs:
           done
           # THE OKB: both architectures in one file.
           "$OKLD" bundle out/hello.okb --version 0.1.2 out/x86_64/hello.oke out/aarch64/hello.oke
+          # Several programs in one (0.10.8).
+          "$OKLD" bundle out/several.okb --entry hello.oke out/x86_64/{hello,needed}.oke out/x86_64/liboktwice.okso \
+            out/aarch64/{hello,needed}.oke out/aarch64/liboktwice.okso
           "$OKLD" bundle out/resident.okb out/x86_64/resident.oke out/aarch64/resident.oke
           "$OKLD" bundle out/mapped-tail.okb out/x86_64/mapped-tail.oke out/aarch64/mapped-tail.oke
           "$OKLD" bundle out/data-tail.okb out/x86_64/data-tail.oke out/aarch64/data-tail.oke
@@ -315,6 +318,18 @@ jobs:
           n, e = struct.unpack('<HH', d[i.header_offset + 26:i.header_offset + 30])
           d[i.header_offset + 30 + n + e + 100] ^= 1
           i = zipfile.ZipFile(sys.argv[1]).getinfo('aarch64/liboktwice.okso')
+          n, e = struct.unpack('<HH', d[i.header_offset + 26:i.header_offset + 30])
+          d[i.header_offset + 30 + n + e + 100] ^= 1
+          open(sys.argv[2], 'wb').write(d)
+          PY
+          # The same in one of several programs, and not in the one that is the entry.
+          python3 - out/several.okb out/several-changed.okb <<'PY'
+          import struct, sys, zipfile
+          d = bytearray(open(sys.argv[1], 'rb').read())
+          i = zipfile.ZipFile(sys.argv[1]).getinfo('x86_64/needed.oke')
+          n, e = struct.unpack('<HH', d[i.header_offset + 26:i.header_offset + 30])
+          d[i.header_offset + 30 + n + e + 100] ^= 1
+          i = zipfile.ZipFile(sys.argv[1]).getinfo('aarch64/needed.oke')
           n, e = struct.unpack('<HH', d[i.header_offset + 26:i.header_offset + 30])
           d[i.header_offset + 30 + n + e + 100] ^= 1
           open(sys.argv[2], 'wb').write(d)
@@ -705,6 +720,14 @@ jobs:
           grep -q "argc as kal_env_arg_count = 3" <<<"$out" || { echo "::error::the okb's entry and arguments"; exit 1; }
           n=$("$OKRUN" out/needed.okb | tr -d '\r')
           grep -q "twice(21) = 42, next_value() = 41" <<<"$n" || { echo "::error::an image the okb's entry needs, from the okb"; exit 1; }
+          # Several programs in one (0.10.8): the one it is started as, and the entry where there is none of that name.
+          for as in needed out/needed.exe other; do "$OKRUN" "--argv0=$as" -- out/several.okb | tr -d '\r'; done > several.txt; cat several.txt
+          [ "$(grep -c "twice(21) = 42" several.txt)" = 2 ] && grep -q "argc as kal_env_arg_count = 1" several.txt || { echo "::error::an okb of several programs"; exit 1; }
+          # One that is there and is refused is not the entry in its place; and a plugin's host that is not there is none.
+          if "$OKRUN" --argv0=needed -- out/several-changed.okb 2> e7.txt; then echo "::error::another program ran for one that is refused"; exit 1; fi
+          grep -q "sha256" e7.txt
+          if "$OKRUN" --argv0=okplug -- out/several.okb 2> e8.txt; then echo "::error::the entry ran as a plugin's host"; exit 1; fi
+          grep -q "holds no okplug.oke" e8.txt
           "$OKRUN" out/package.okb | tr -d '\r' | grep -q "twice(21) = 42" || { echo "::error::the okb of a staged package"; exit 1; }
           "$OKRUN" --require-signature --trust "$key" out/signed.okb > /dev/null || { echo "::error::a signed okb was refused"; exit 1; }
           if "$OKRUN" --require-signature out/needed.okb 2> e4.txt; then echo "::error::an unsigned okb ran under --require-signature"; exit 1; fi

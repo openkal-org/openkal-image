@@ -612,10 +612,14 @@ program finds it by following the link, if it holds images and nothing else (0.1
 
 **Where Linux gives no namespace** (0.10.7; openkal-linux, `linux-programs`). Android lets no application make one, and Ubuntu
 none until an administrator has prepared it. A release's `okrun` maps a program itself there and answers the calls that carry a
-name, so a start grants names and starts images as elsewhere. No boundary is claimed, and a start that asks to be confined is
-refused. `okrun` lies at an address of its own for that (`tools/mcpp.toml`). A build that borrows the system's C library has
+name, so a start grants names and starts images as elsewhere. From Linux 6.2, on Android 16 with a kernel that has Landlock, the
+kernel holds a program there as well (0.10.8); elsewhere no boundary is claimed, and a start that asks to be confined is refused. `okrun` lies at an address of its own for that (`tools/mcpp.toml`). A build that borrows the system's C library has
 this not. Another copy of `okrun` that a program starts there lies at the same address: the one that is there takes its arguments
 and runs the image. A program that has more to do than `okrun` is therefore linked elsewhere.
+
+**On macOS** (0.10.8; openkal-macos, `names/`) a package of `okrun` has `lib/libopenkal-names.dylib`, which a started program is given
+so that it finds its grants at their names. Where the file is missing, or the system lets a program load none, a grant is found
+where its directory lies. What a confined program reaches does not depend on it.
 
 **A copy of the runner under a name** (0.9.1, [names.md](names.md)). An image starts itself again by the file of its
 loader and its own path. Under a link the loader is `okrun`; under a copy it is the name, whose launch record states

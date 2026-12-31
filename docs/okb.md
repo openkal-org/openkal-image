@@ -108,7 +108,11 @@ A reader that runs an okb:
    a file of the reader's own --- okrun's is the user's cache, `okrun/expanded`, named by the
    manifest's digest and the member --- held to the SHA-256 `files` states, and mapped from there;
    a later start of the same okb file, whose admission is remembered, maps it again;
-5. resolves the entry and each image an image needs (DT_NEEDED) in this order:
+5. enters the image it was started as, where the architecture's directory holds one: a program whose first argument is
+   `.../tool`, `.../tool.okb` or `.../tool.exe` enters `tool.oke`; otherwise the `entry` (okrun 0.10.8). One okb so holds the several programs
+   of a package, each started by its own name, as `okrun --argv0=<name> -- <file>` states it. One that is there and is
+   refused is not the entry in its place, and `okplug`, a plugin's host, is entered by its name alone;
+6. resolves the entry and each image an image needs (DT_NEEDED) in this order:
    1. the architecture's directory, then the archive's root;
    2. beside the okb, then its `lib/<arch>/` and `lib/`;
    3. each directory of `OKRUN_PATH` (the system's list separator: `;` on Windows, `:`
@@ -180,4 +184,5 @@ exports of the other images of its directory. It prints one line per violation.
 | 1 | 0.1.2 | This document. |
 | 1 | 0.1.3 | `okld bundle --package`: an okb from a package mcpp staged. |
 | 1 | 0.1.8 | `files.<member>.chunks`: an image's chunk digests, written by `okld bundle`, verified by okrun on several contexts at once and by `okld bundle check` beside the whole digest. Still okb 1: a reader that does not know the key ignores it. |
+| 1 | 0.10.8 | The image an okb is started as is entered, where it holds one of that name; an earlier reader enters `entry`. The format is as it was. |
 | 2 | 0.4.0 | An image member may be compressed (DEFLATE), `okld bundle --compress`; okrun expands it once into its cache and maps it there. An okb whose members are all stored is still written as version 1. |

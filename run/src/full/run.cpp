@@ -1867,13 +1867,39 @@ const void* archive_entry(search& s, okb& a, const char* entry, const char* name
     return nullptr;
 }
 
+// The image `<name>.oke' for a program started as `.../<name>', as `.../<name>.okb', or as Windows has a program, `.../<name>.exe'.
+bool started_as(const char* called, char (&image)[128]) {
+    if (!called) return false;
+    const char* base = called;
+    for (const char* c = called; *c; ++c) if (*c == '/' || *c == '\\') base = c + 1;
+    unsigned long long n = 0;
+    while (base[n]) ++n;
+    if (n > 4 && (same(base + n - 4, ".okb") || same(base + n - 4, ".exe") || same(base + n - 4, ".EXE"))) n -= 4;
+    if (n == 0 || n + 5 > sizeof image) return false;
+    for (unsigned long long i = 0; i < n; ++i) image[i] = base[i];
+    for (unsigned i = 0; i < 5; ++i) image[n + i] = ".oke"[i];
+    return true;
+}
+
 int run_archive(search& s, const char* entry, const char* name, int argc, const char* const* argv,
                 char* why, unsigned long long cap) {
     char stated[128];
     if (!open_archive(s.archive, name, s.options, stated, why, cap)) return -1;
-    if (!entry) entry = stated;
     unsigned long long size = 0;
-    const void* bytes = archive_entry(s, s.archive, entry, name, size, why, cap);
+    // SEVERAL PROGRAMS IN ONE OKB (0.10.8): the one it is started as, where it holds an image of that name.
+    char asked[128];
+    s.refusal[0] = 0;
+    const bool by_name = !entry && argc > 0 && argv && started_as(argv[0], asked);
+    const void* bytes = by_name ? archive_image(s, s.archive, asked, size) : nullptr;
+    if (bytes) entry = asked;
+    // One that is there and is refused is not another program; and a plugin's host is asked for by its name alone (plugin/src/apart.cpp):
+    // the program that asks would be started once more in its place, and ask again.
+    else if (by_name && s.refusal[0]) { text(why, cap) << name << ": " << s.refusal; return -1; }
+    else if (by_name && same(asked, "okplug.oke")) { text(why, cap) << name << " holds no okplug.oke, by which a program opens a plugin apart"; return -1; }
+    else {
+        if (!entry) entry = stated;
+        bytes = archive_entry(s, s.archive, entry, name, size, why, cap);
+    }
     if (!bytes) return -1;
     const bool carried = s.options && s.options->carried;
     return enter(s, bytes, size, carried ? entry : name, argc, argv, why, cap);
