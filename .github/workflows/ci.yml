@@ -721,8 +721,8 @@ jobs:
           n=$("$OKRUN" out/needed.okb | tr -d '\r')
           grep -q "twice(21) = 42, next_value() = 41" <<<"$n" || { echo "::error::an image the okb's entry needs, from the okb"; exit 1; }
           # Several programs in one (0.10.8): the one it is started as, and the entry where there is none of that name.
-          for as in needed other; do "$OKRUN" "--argv0=$as" -- out/several.okb | tr -d '\r'; done > several.txt; cat several.txt
-          grep -q "twice(21) = 42" several.txt && grep -q "argc as kal_env_arg_count = 1" several.txt || { echo "::error::an okb of several programs"; exit 1; }
+          for as in needed out/needed.exe other; do "$OKRUN" "--argv0=$as" -- out/several.okb | tr -d '\r'; done > several.txt; cat several.txt
+          [ "$(grep -c "twice(21) = 42" several.txt)" = 2 ] && grep -q "argc as kal_env_arg_count = 1" several.txt || { echo "::error::an okb of several programs"; exit 1; }
           # One that is there and is refused is not the entry in its place; and a plugin's host that is not there is none.
           if "$OKRUN" --argv0=needed -- out/several-changed.okb 2> e7.txt; then echo "::error::another program ran for one that is refused"; exit 1; fi
           grep -q "sha256" e7.txt

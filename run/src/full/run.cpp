@@ -1867,14 +1867,15 @@ const void* archive_entry(search& s, okb& a, const char* entry, const char* name
     return nullptr;
 }
 
-// The image `<name>.oke' for a program started as `.../<name>', or as `.../<name>.okb'.
+// The image `<name>.oke' for a program started as `.../<name>', as `.../<name>.okb', or as Windows has a program, `.../<name>.exe'.
 bool started_as(const char* called, char (&image)[128]) {
     if (!called) return false;
     const char* base = called;
     for (const char* c = called; *c; ++c) if (*c == '/' || *c == '\\') base = c + 1;
     unsigned long long n = 0;
     while (base[n]) ++n;
-    if (n > 4 && same(base + n - 4, ".okb")) n -= 4;
+    for (const char* const end : { ".okb", ".exe", ".EXE" })
+        if (n > 4 && same(base + n - 4, end)) { n -= 4; break; }
     if (n == 0 || n + 5 > sizeof image) return false;
     for (unsigned long long i = 0; i < n; ++i) image[i] = base[i];
     for (unsigned i = 0; i < 5; ++i) image[n + i] = ".oke"[i];

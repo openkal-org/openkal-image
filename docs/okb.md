@@ -109,7 +109,7 @@ A reader that runs an okb:
    manifest's digest and the member --- held to the SHA-256 `files` states, and mapped from there;
    a later start of the same okb file, whose admission is remembered, maps it again;
 5. enters the image it was started as, where the architecture's directory holds one: a program whose first argument is
-   `.../tool`, or `.../tool.okb`, enters `tool.oke`; otherwise the `entry` (okrun 0.10.8). One okb so holds the several programs
+   `.../tool`, `.../tool.okb` or `.../tool.exe` enters `tool.oke`; otherwise the `entry` (okrun 0.10.8). One okb so holds the several programs
    of a package, each started by its own name, as `okrun --argv0=<name> -- <file>` states it. One that is there and is
    refused is not the entry in its place, and `okplug`, a plugin's host, is entered by its name alone;
 6. resolves the entry and each image an image needs (DT_NEEDED) in this order:
