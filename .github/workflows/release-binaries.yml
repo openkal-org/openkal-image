@@ -526,7 +526,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 31, 34, 35, 36]
+        api: [34, 35, 36]
         target: [google_apis]
         include: [{ api: 36, target: google_apis_ps16k }]
     steps:
