@@ -217,6 +217,13 @@ jobs:
               "out/$arch/placed.oke" changed.oke
             if "$OKLD" check changed.oke 2> changed-placement.txt; then echo "::error::a changed stored segment passed okld check"; exit 1; fi
             grep -q "SPEC 12.4" changed-placement.txt
+            # PLACED, THEN SPLIT (0.10.9): a debug build places its image at the link, and `debug-split' takes a
+            # debugger's part from it after. The stored segments stay, and the note says where.
+            DEBUG=1 bash examples/build-image.sh "$arch" "out/$arch/split.oke" examples/placed/app.c
+            "$OKLD" debug-split "out/$arch/split.oke" -o "$RUNNER_TEMP/split-debug"
+            "$OKLD" check "out/$arch/split.oke"
+            "$OKLD" inspect "out/$arch/split.oke" | awk '$1 == "placement" { sub(",", "", $2); print $2 }' > "out/$arch/split.base"
+            grep -q '^0x' "out/$arch/split.base" || { echo "::error::a split image lost its placement"; exit 1; }
           done
           # The libraries of examples/interface, and the interface of each for programs of every
           # system, made once as a package has it (0.10.0, docs/interface.md).
@@ -656,6 +663,10 @@ jobs:
             grep -q "placed: $want" placed.out || { echo "::error::at its base: $want"; exit 1; }
           done
           echo "  ok  an image at its base, anywhere, and unplaced observes the same memory"
+          # One that was split after it was placed, at the base it kept (0.10.9).
+          OKRUN_PLACE=sealed "$OKRUN" "out/$a/split.oke" | tr -d '\r' > split.txt
+          grep -qx "base $(cat "out/$a/split.base")" split.txt && grep -v '^base ' split.txt | cmp - placed.out \
+            || { echo "::error::an image split after it was placed observes other memory"; cat split.txt; exit 1; }
       - name: A snapshot of the initialisers (0.4.0)
         run: |
           # The first start runs the initialiser and has a snapshot made beside

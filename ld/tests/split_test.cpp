@@ -161,4 +161,121 @@ UTest split_of_an_image{"the parts of an image a debugger's split takes", [] {
     }
 }};
 
+// AN IMAGE A PLACEMENT CAN BE WRITTEN INTO, and that `okld check' accepts: a
+// read-only and a writable segment aligned to 64 KiB, a dynamic table with one
+// relative relocation, the requirements note, an empty placement note and a
+// build-id, and after the segments what a debugger alone reads.
+enum : u64 {
+    p_notes = 0x140, p_text = 0x280, p_rela = 0x2c0, p_data = 0x300, p_word = 0x338,
+    p_segments = 0x340, p_names = 0x3c0, p_sections = 0x400, p_whole = 0x540, p_high = 0x10000
+};
+
+image placeable(bool wide) {
+    image m{ wide };
+    m.bytes.assign(p_whole, 0);
+    std::memcpy(&m.bytes[0], wide ? "\x7f" "ELF\x02\x01\x01" : "\x7f" "ELF\x01\x01\x01", 7);
+    m.put16(16, 3);
+    m.put16(18, wide ? 62 : 3);
+    m.put32(20, 1);
+    const u64 ph = 64, each = wide ? 56 : 32;
+    if (wide) { m.put64(32, ph); m.put16(54, 56); m.put16(56, 4); m.put16(58, 64); }
+    else      { m.put32(28, ph); m.put16(42, 32); m.put16(44, 4); m.put16(46, 40); }
+    auto segment = [&](unsigned i, u32 type, u32 flags, u64 offset, u64 address, u64 filesz, u64 memsz, u64 align) {
+        const u64 at = ph + i * each;
+        m.put32(at, type);
+        if (wide) {
+            m.put32(at + 4, flags); m.put64(at + 8, offset); m.put64(at + 16, address);
+            m.put64(at + 32, filesz); m.put64(at + 40, memsz); m.put64(at + 48, align);
+        } else {
+            m.put32(at + 4, static_cast<u32>(offset)); m.put32(at + 8, static_cast<u32>(address));
+            m.put32(at + 16, static_cast<u32>(filesz)); m.put32(at + 20, static_cast<u32>(memsz));
+            m.put32(at + 24, flags); m.put32(at + 28, static_cast<u32>(align));
+        }
+    };
+    const u64 dynamic = 3 * (wide ? 16 : 8);
+    segment(0, 1, 5, 0, 0, p_data, p_data, 65536);                                   // read, execute
+    segment(1, 1, 6, p_data, p_high + p_data, p_segments - p_data, 0x80, 65536);     // read, write
+    segment(2, 2, 6, p_data, p_high + p_data, dynamic, dynamic, 8);                  // PT_DYNAMIC
+    segment(3, 4, 4, p_notes, p_notes, 36 + 228 + 20, 36 + 228 + 20, 4);             // PT_NOTE
+    u64 at = p_notes;
+    auto note = [&](const char* owner, u32 namesz, u32 type, u32 descsz) {
+        m.put32(at, namesz); m.put32(at + 4, descsz); m.put32(at + 8, type);
+        std::memcpy(&m.bytes[at + 12], owner, namesz);
+        const u64 desc = at + 12 + ((namesz + 3) & ~3u);
+        at = desc + descsz;
+        return desc;
+    };
+    const u64 requirements = note("OPENKAL", 8, 1, 16);
+    m.put32(requirements, 1); m.put32(requirements + 4, 1);                          // format 1.1
+    note("OPENKAL", 8, 3, 16 + 8 * 24);                                             // the placement, empty
+    std::memcpy(&m.bytes[note("GNU", 4, 3, 4)], "\xde\xad\xbe\xef", 4);
+    std::memset(&m.bytes[p_text], 0x90, 16);
+    // One relative relocation of the word in the writable segment.
+    if (wide) {
+        m.put64(p_rela, p_high + p_word); m.put64(p_rela + 8, 8); m.put64(p_rela + 16, p_text);
+        m.put64(p_data, 7);  m.put64(p_data + 8, p_rela);
+        m.put64(p_data + 16, 8); m.put64(p_data + 24, 24);
+    } else {
+        m.put32(p_rela, p_high + p_word); m.put32(p_rela + 4, 8); m.put32(p_rela + 8, p_text);
+        m.put32(p_data, 7);  m.put32(p_data + 4, p_rela);
+        m.put32(p_data + 8, 8); m.put32(p_data + 12, 12);
+    }
+    std::memset(&m.bytes[p_segments], 0x5a, 0x80);
+    std::memcpy(&m.bytes[p_names], names, sizeof names);
+    m.header(p_sections, 4, 3);
+    m.section(p_sections, 1, n_text, 1, 2, p_text, 0x10);
+    m.section(p_sections, 2, n_debug, 1, 0, p_segments, 0x80);
+    m.section(p_sections, 3, n_names, 3, 0, p_names, sizeof names);
+    return m;
+}
+
+std::vector<unsigned char> stripped(const std::vector<unsigned char>& from, okld_why& why) {
+    std::vector<unsigned char> out(okld_strip_sections(from.data(), from.size(), nullptr, 0, &why));
+    if (!out.empty()) okld_strip_sections(from.data(), from.size(), out.data(), out.size(), &why);
+    return out;
+}
+
+std::vector<unsigned char> placed_at(const std::vector<unsigned char>& from, okld_why& why) {
+    std::vector<unsigned char> out(okld_place(from.data(), from.size(), 0, nullptr, 0, &why));
+    if (!out.empty()) okld_place(from.data(), from.size(), 0, out.data(), out.size(), &why);
+    return out;
+}
+
+int checked(const std::vector<unsigned char>& b, std::string& said) {
+    auto report = [](const char* s, void* c) { *static_cast<std::string*>(c) += std::string(s) + "; "; };
+    return okld_check(b.data(), b.size(), nullptr, nullptr, report, &said)
+         + okld_check_placement(b.data(), b.size(), report, &said);
+}
+
+UTest split_of_a_placed_image{"an image that was placed keeps its placement when it is split", [] {
+    for (const bool wide : { true, false }) {
+        const std::string kind = wide ? "x86_64: " : "i386: ";
+        const auto m = placeable(wide);
+        okld_why why{};
+        std::string said;
+        const auto placed = placed_at(m.bytes, why);
+        check(!placed.empty() && checked(placed, said) == 0, kind + "it is placed: " + why.text + said);
+        const auto split = stripped(placed, why);
+        check(!split.empty() && split.size() < placed.size() + 65536, kind + "and split: " + why.text);
+        check(checked(split, said) == 0, kind + "the split image passes the check: " + said);
+        u64 base = 0, was = 0;
+        u32 count = 0;
+        check(okld_placement(split.data(), split.size(), &base, &count) == 1 && count == 1
+                  && okld_placement(placed.data(), placed.size(), &was, nullptr) == 1 && base == was,
+              kind + "with its placement, at the base it had");
+        const unsigned char* id = nullptr;
+        u32 n = 0;
+        check(okld_build_id(split.data(), split.size(), &id, &n, &why) == 0 && n == 4, kind + "and its build-id");
+        const unsigned char* before = nullptr;
+        check(okld_build_id(placed.data(), placed.size(), &before, &n, &why) == 0 && std::memcmp(id, before, 4) == 0,
+              kind + "which is the one its debug file is named by");
+        check(okld_strip_sections(split.data(), split.size(), nullptr, 0, &why) == 0, kind + "a second time is refused");
+        // Split first and placed after, the same bytes but for the build-id, which a split image keeps.
+        auto other = placed_at(stripped(m.bytes, why), why);
+        if (other.size() == split.size())
+            std::memcpy(&other[static_cast<std::size_t>(id - split.data())], id, 4);
+        check(other == split, kind + "as an image that was split and then placed: " + why.text);
+    }
+}};
+
 }  // namespace

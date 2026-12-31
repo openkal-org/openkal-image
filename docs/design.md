@@ -667,8 +667,9 @@ and the systems this has been verified on are in [debugging and measuring](debug
 `.build-id/xx/rest.debug` named by its build-id, where the loader, the runner's profile and the scripts look
 for it. The image keeps its segments and a section table of the sections within them: a linker reads a shared
 library through its sections, and takes its soname and the versions of its names from them
-([docs/abi.md](abi.md)). An image is split before it is noted and placed, since the bytes a
-placement adds lie beyond the segments. A fault the implementation reports names the frames
+([docs/abi.md](abi.md)). An image may be split before it is noted and placed, or after: the
+stored segments of a placement lie beyond the segments, and are kept, moved behind what is
+left, with the note saying where (0.10.9; before, such an image was refused by every loader). A fault the implementation reports names the frames
 from the image's symbols (`kal_debug_symbolize`), or from its debug file's.
 
 ## A library from a program of any system
@@ -703,7 +704,8 @@ names they had.
 - An image at this boot's base, at its sealed base (`OKRUN_PLACE=sealed`), anywhere
   (`OKRUN_PLACE=0`) and left unplaced observes the same memory; two starts of a boot choose one
   base; placing a placed image changes no byte; a changed byte of a stored segment is refused by
-  `okld check`, and a signed image is not placed.
+  `okld check`, and a signed image is not placed. An image split after it was placed keeps its
+  base and runs.
 - A snapshot is made once, a start uses it, a start whose named value differs and
   `OKRUN_SNAPSHOT=0` do not, and an image whose initialiser asks for the time is refused one,
   the marker naming the call.

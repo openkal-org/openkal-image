@@ -14,7 +14,8 @@ image, or be kept apart:
 okld debug-split libfoo.okso -o debug        # debug/.build-id/xx/rest.debug, named by the image's build-id
 ```
 
-The image is split before it is noted and placed. It keeps the names it offers, and nothing else a debugger reads.
+The image may be split before it is noted and placed, or after. It keeps the names it offers and its placement, and
+nothing else a debugger reads.
 
 ## Under a debugger
 
