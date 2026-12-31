@@ -1874,8 +1874,7 @@ bool started_as(const char* called, char (&image)[128]) {
     for (const char* c = called; *c; ++c) if (*c == '/' || *c == '\\') base = c + 1;
     unsigned long long n = 0;
     while (base[n]) ++n;
-    for (const char* const end : { ".okb", ".exe", ".EXE" })
-        if (n > 4 && same(base + n - 4, end)) { n -= 4; break; }
+    if (n > 4 && (same(base + n - 4, ".okb") || same(base + n - 4, ".exe") || same(base + n - 4, ".EXE"))) n -= 4;
     if (n == 0 || n + 5 > sizeof image) return false;
     for (unsigned long long i = 0; i < n; ++i) image[i] = base[i];
     for (unsigned i = 0; i < 5; ++i) image[n + i] = ".oke"[i];
