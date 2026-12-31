@@ -27,8 +27,11 @@ bool stated_symbol_count(const view& v, size& n, elf::u64& table) {
         const auto g = v.offset_of(v.dynamic(elf::dt_gnu_hash, ~0ull));
         const auto* head = g == ~0ull ? nullptr : v.at<elf::u32>(g, 4);
         if (!head || !v.at<elf::u32>(g + 16 + static_cast<elf::u64>(head[2]) * v.word(), head[0])) return false;
-        // The count ends the last chain, inside the file.
-        if (n > head[1]) {
+        // The count ends the last chain, inside the file, where the table has one.
+        const auto* buckets = v.at<elf::u32>(g + 16 + static_cast<elf::u64>(head[2]) * v.word(), head[0]);
+        bool covers = false;
+        for (elf::u32 i = 0; i < head[0]; ++i) if (buckets[i] >= head[1]) covers = true;
+        if (covers && n > head[1]) {
             const auto chain = g + 16 + static_cast<elf::u64>(head[2]) * v.word() + static_cast<elf::u64>(head[0]) * 4;
             const auto* last = v.at<elf::u32>(chain + static_cast<elf::u64>(n - 1 - head[1]) * 4);
             if (!last || !(*last & 1)) return false;

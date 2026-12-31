@@ -6,7 +6,40 @@
 
 namespace okld {
 
-size view::symbol_count() const {
+// The count of a table whose GNU hash covers no name: the hash then says nothing of it, and a
+// linker may state the first hashed name as the one after the null symbol (GNU ld, for a
+// program that exports nothing).
+size view::count_beyond_hash(size hashed_from) const {
+    const auto symtab = dynamic(elf::dt_symtab, ~0ull);
+    const elf::u64 entry = wide ? sizeof(elf::shdr) : sizeof(elf::shdr32);
+    if (eh->shoff && eh->shentsize == entry) {
+        for (unsigned i = 0; i < eh->shnum; ++i) {
+            elf::u32 type = 0;
+            elf::u64 address = 0, bytes = 0;
+            if (wide) {
+                const auto* s = at<elf::shdr>(eh->shoff + static_cast<elf::u64>(i) * entry);
+                if (!s) break;
+                type = s->type; address = s->addr; bytes = s->size;
+            } else {
+                const auto* s = at<elf::shdr32>(eh->shoff + static_cast<elf::u64>(i) * entry);
+                if (!s) break;
+                type = s->type; address = s->addr; bytes = s->size;
+            }
+            if (type == elf::sht_dynsym && address == symtab) {
+                const size n = bytes / symbol_size();
+                return n > hashed_from ? n : hashed_from;
+            }
+        }
+    }
+    size n = hashed_from;
+    const struct { elf::i64 tag, size_tag; } tables[] = { { elf::dt_rela, elf::dt_relasz }, { elf::dt_jmprel, elf::dt_pltrelsz } };
+    for (const auto& t : tables)
+        for (size k = 0, of = relocation_count(t.tag, t.size_tag); k < of; ++k)
+            if (const size named = elf::r_sym(relocation(t.tag, k).info); named + 1 > n) n = named + 1;
+    return n;
+}
+
+size view::count_symbols() const {
     if (const auto h = offset_of(dynamic(elf::dt_hash, ~0ull)); h != ~0ull) {
         const auto* w = at<elf::u32>(h, 2);
         return w ? w[1] : 0;
@@ -21,7 +54,7 @@ size view::symbol_count() const {
     if (!buckets) return 0;
     elf::u32 last = 0;
     for (elf::u32 i = 0; i < nbuckets; ++i) if (buckets[i] > last) last = buckets[i];
-    if (last < symoffset) return symoffset;
+    if (last < symoffset) return count_beyond_hash(symoffset);
     const auto chain_at = buckets_at + static_cast<elf::u64>(nbuckets) * 4;
     for (;; ++last) {
         const auto* c = at<elf::u32>(chain_at + static_cast<elf::u64>(last - symoffset) * 4);

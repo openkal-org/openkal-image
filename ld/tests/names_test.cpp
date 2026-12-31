@@ -244,4 +244,50 @@ UTest a_wrong_offset_is_an_error{"a wrong offset or count of an image is an erro
     }
 }};
 
+// The same image whose hash is GNU's and covers none of its names: one empty bucket, and the
+// first hashed name stated as the one after the null symbol, as GNU ld states it for an image
+// that exports nothing.
+enum : u64 { at_gnu_hash = 0x880 };
+
+image covering_none() {
+    auto m = made();
+    m.put32(at_gnu_hash, 1);            // buckets
+    m.put32(at_gnu_hash + 4, 1);        // the first hashed name
+    m.put32(at_gnu_hash + 8, 1);        // words of the filter
+    for (u64 k = 0; k < m.dynamic_count; ++k) {
+        u64 tag = 0;
+        std::memcpy(&tag, &m.bytes[at_dynamic + k * 16], 8);
+        if (tag == 4) {
+            m.put64(at_dynamic + k * 16, 0x6ffffef5);
+            m.put64(at_dynamic + k * 16 + 8, at_gnu_hash);
+        }
+    }
+    return m;
+}
+
+UTest names_beyond_an_empty_gnu_hash{"a GNU hash that covers no name says nothing of their number", [] {
+    auto m = covering_none();
+    const auto r = relocations(m.bytes);
+    check(r.status == 0 && r.said == "2072 kal_exit+8;2080 base+32;2056 base+32;2064 base+48;",
+          "the number is one more than the largest a relocation names: " + r.why + r.said);
+    // `w', the last, is named by no relocation: without a section table it is not counted.
+    auto n = names(m.bytes);
+    check(n.status == 0 && n.said == "f@@LIB_1.1;f@LIB_1.0;_ZTV1C@@LIB_1.0 object 32 held;kal_exit undefined;",
+          "and the names up to it: " + n.why + n.said);
+    // With a section table, the header of the dynamic symbols says the number.
+    m.put64(40, 0x8c0);
+    m.put16(58, 64);
+    m.put16(60, 1);
+    m.put32(0x8c0 + 4, 11);             // SHT_DYNSYM
+    m.put64(0x8c0 + 16, at_symbols);
+    m.put64(0x8c0 + 32, 7 * 24);
+    n = names(m.bytes);
+    check(n.status == 0 && n.said == "f@@LIB_1.1;f@LIB_1.0;_ZTV1C@@LIB_1.0 object 32 held;kal_exit undefined;w undefined weak;",
+          "or the number its section header states: " + n.why + n.said);
+    std::vector<std::string> imported;
+    okld_imports(m.bytes.data(), m.bytes.size(),
+                 [](const char* name, void* c) { static_cast<std::vector<std::string>*>(c)->push_back(name); }, &imported);
+    check(imported == std::vector<std::string>{ "kal_exit", "w" }, "which its imports are counted by too");
+}};
+
 }  // namespace

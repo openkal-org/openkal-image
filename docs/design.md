@@ -705,7 +705,8 @@ names they had.
   (`OKRUN_PLACE=0`) and left unplaced observes the same memory; two starts of a boot choose one
   base; placing a placed image changes no byte; a changed byte of a stored segment is refused by
   `okld check`, and a signed image is not placed. An image split after it was placed keeps its
-  base and runs.
+  base and runs, and an image that exports nothing, its GNU hash as GNU ld writes it, has its
+  names counted and starts.
 - A snapshot is made once, a start uses it, a start whose named value differs and
   `OKRUN_SNAPSHOT=0` do not, and an image whose initialiser asks for the time is refused one,
   the marker naming the call.

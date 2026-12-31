@@ -224,6 +224,15 @@ jobs:
             "$OKLD" check "out/$arch/split.oke"
             "$OKLD" inspect "out/$arch/split.oke" | awk '$1 == "placement" { sub(",", "", $2); print $2 }' > "out/$arch/split.base"
             grep -q '^0x' "out/$arch/split.base" || { echo "::error::a split image lost its placement"; exit 1; }
+            # NOTHING EXPORTED (0.10.9): the GNU hash of such an image covers no name, and as GNU ld writes it says
+            # nothing of how many there are.
+            CHECK=0 bash examples/build-image.sh "$arch" "out/$arch/nothing-exported.oke" examples/nothing-exported/app.c -- --hash-style=gnu
+            python3 examples/nothing-exported/as-bfd.py "out/$arch/nothing-exported.oke"
+            "$OKLD" note "out/$arch/nothing-exported.oke"
+            "$OKLD" place "out/$arch/nothing-exported.oke"
+            "$OKLD" check "out/$arch/nothing-exported.oke"
+            "$OKLD" inspect "out/$arch/nothing-exported.oke" | grep -q '^imports *3$' \
+              || { echo "::error::the names of an image that exports nothing were not counted"; exit 1; }
           done
           # The libraries of examples/interface, and the interface of each for programs of every
           # system, made once as a package has it (0.10.0, docs/interface.md).
@@ -667,6 +676,8 @@ jobs:
           OKRUN_PLACE=sealed "$OKRUN" "out/$a/split.oke" | tr -d '\r' > split.txt
           grep -qx "base $(cat "out/$a/split.base")" split.txt && grep -v '^base ' split.txt | cmp - placed.out \
             || { echo "::error::an image split after it was placed observes other memory"; cat split.txt; exit 1; }
+          test "$("$OKRUN" "out/$a/nothing-exported.oke" | tr -d '\r')" = 'nothing exported, and started' \
+            || { echo "::error::an image that exports nothing did not start"; exit 1; }
       - name: A snapshot of the initialisers (0.4.0)
         run: |
           # The first start runs the initialiser and has a snapshot made beside
