@@ -255,6 +255,20 @@ UTest split_of_a_placed_image{"an image that was placed keeps its placement when
         std::string said;
         const auto placed = placed_at(m.bytes, why);
         check(!placed.empty() && checked(placed, said) == 0, kind + "it is placed: " + why.text + said);
+        // A placement changes nothing the headers state.
+        auto headers = [](const std::vector<unsigned char>& b) {
+            std::string said;
+            okld_why w{};
+            okld_segments(b.data(), b.size(), [](const okld_segment_entry* e, void* c) {
+                *static_cast<std::string*>(c) += std::to_string(e->address) + " " + std::to_string(e->file_size) + ";";
+            }, &said, &w);
+            okld_dynamic_entries(b.data(), b.size(), [](const okld_dynamic_entry* e, void* c) {
+                *static_cast<std::string*>(c) += std::to_string(e->tag) + " " + std::to_string(e->value) + " "
+                    + std::to_string(e->address) + ";";
+            }, &said, &w);
+            return said;
+        };
+        check(!headers(m.bytes).empty() && headers(m.bytes) == headers(placed), kind + "its headers answer the same");
         const auto split = stripped(placed, why);
         check(!split.empty() && split.size() < placed.size() + 65536, kind + "and split: " + why.text);
         check(checked(split, said) == 0, kind + "the split image passes the check: " + said);

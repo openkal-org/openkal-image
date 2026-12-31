@@ -308,6 +308,23 @@ okrun app.oke arguments...
 `examples/build-image.sh` does all of this, and for AArch64 adds `-ffixed-x18`. Through
 mcpp, the target `<arch>-openkal` does it.
 
+## What a tool reads of an image
+
+`libokld` answers questions about an image from its bytes, mapping nothing (`ld/include/okld.h`, the package's feature
+`ledger`). What does not lie in the file is an error with a sentence, never a shorter list.
+
+| Function | Its answers |
+|---|---|
+| `okld_segments` (0.10.9) | each program header: type, flags, address, offset, size in the file and in memory |
+| `okld_dynamic_entries` (0.10.9) | each dynamic entry: tag, value, the address the value stands at, and the name it gives, for those that name something |
+| `okld_dynamic_symbols` | each dynamic name that is not local: its version, value, size and kind, and since 0.10.9 its number, type, binding, `other` and section |
+| `okld_relocations` | each relocation: its address, symbol and addend, and since 0.10.9 the symbol's number and the relocation's type |
+
+The number of dynamic names is `DT_HASH`'s, or computed from `DT_GNU_HASH`. A GNU hash that covers no name, as of a
+program that exports nothing, says nothing of it, and GNU ld states its first hashed name as the one after the null
+symbol: the number is then the section header's of the names, where there is one, else one more than the largest a
+relocation names (0.10.9; before, such an image had one name). A placement changes none of these answers.
+
 ## Images across versions
 
 An image a runner loads is loaded by every later runner of the same major format version, and

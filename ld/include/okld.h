@@ -113,6 +113,12 @@ struct okld_symbol_entry {
     int                  weak;
     int                  hidden;
     int                  kind;    /* OKLD_SYMBOL_* */
+    /* 0.10.9, as the image states them. */
+    okld_u32             number;  /* its place in the table, which a relocation names */
+    okld_u32             type;    /* STT_*, the low four bits of its information */
+    okld_u32             binding; /* STB_*, the high four */
+    okld_u32             other;   /* st_other, the visibility in its low bits */
+    okld_u32             section; /* st_shndx */
 };
 
 /* Every name of the dynamic symbol table that is not local, in its order. */
@@ -127,12 +133,51 @@ struct okld_relocation_entry {
     okld_u64    address;
     const char* symbol;
     okld_u64    addend;
+    /* 0.10.9: the number of the symbol in the dynamic table, zero for none, and the type
+     * of the relocation, the architecture's R_*; a packed one has the relative type. */
+    okld_u32    number;
+    okld_u32    type;
 };
 
 /* Every relocation but the none ones: DT_RELA's, DT_JMPREL's and DT_RELR's. */
 int okld_relocations(const void* bytes, okld_size size,
                      void (*each)(const struct okld_relocation_entry* entry, void* ctx), void* ctx,
                      struct okld_why* why);
+
+/* WHAT AN IMAGE'S HEADERS STATE (0.10.9), for a tool that carries an image elsewhere. Of
+ * the feature `ledger', as the names and relocations are, and read from the file's bytes the
+ * same way; `okld place' changes none of these answers. */
+
+/* A program header. */
+struct okld_segment_entry {
+    okld_u32 type;          /* p_type */
+    okld_u32 flags;         /* p_flags: 1 execute, 2 write, 4 read */
+    okld_u64 address;       /* p_vaddr */
+    okld_u64 offset;        /* p_offset, in the file */
+    okld_u64 file_size;     /* p_filesz */
+    okld_u64 memory_size;   /* p_memsz */
+};
+
+/* Every program header, in its order. One whose bytes do not lie in the file is an error,
+ * and none is given then. */
+int okld_segments(const void* bytes, okld_size size,
+                  void (*each)(const struct okld_segment_entry* entry, void* ctx), void* ctx,
+                  struct okld_why* why);
+
+/* An entry of the dynamic table. */
+struct okld_dynamic_entry {
+    long long   tag;        /* d_tag */
+    okld_u64    value;      /* d_un */
+    okld_u64    address;    /* the address of the image at which the value stands */
+    const char* text;       /* what it names, for DT_NEEDED, DT_SONAME, DT_RPATH, DT_RUNPATH,
+                             * DT_AUXILIARY and DT_FILTER; else null */
+};
+
+/* Every entry of the dynamic table before its DT_NULL, in its order; none for an image that
+ * has no table. A table that leaves the file, or a name beyond its string table, is an error. */
+int okld_dynamic_entries(const void* bytes, okld_size size,
+                         void (*each)(const struct okld_dynamic_entry* entry, void* ctx), void* ctx,
+                         struct okld_why* why);
 
 /* What the file holds at an address of the image, with `*left' the bytes that
  * follow it there; null for an address the file holds nothing of. */

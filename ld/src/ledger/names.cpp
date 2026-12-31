@@ -113,6 +113,11 @@ extern "C" int okld_dynamic_symbols(const void* bytes, okld_size length_,
         e.defined = s.shndx != elf::shn_undef;
         e.weak = elf::st_bind(s.info) == elf::stb_weak;
         const unsigned type = s.info & 0xf;
+        e.number = static_cast<okld_u32>(k);
+        e.type = type;
+        e.binding = elf::st_bind(s.info);
+        e.other = s.other;
+        e.section = s.shndx;
         e.kind = type == 1 ? OKLD_SYMBOL_OBJECT : type == 2 || type == 10 ? OKLD_SYMBOL_FUNCTION : OKLD_SYMBOL_OTHER;
         if (versym) {
             const elf::u16 number = versym[k] & 0x7fff;
@@ -176,7 +181,7 @@ extern "C" int okld_relocations(const void* bytes, okld_size length_,
         for (size k = 0; k < bytes_ / v.relocation_size(); ++k) {
             const auto r = v.relocation(tag, k);
             const auto type = elf::r_type(r.info);
-            okld_relocation_entry e{ r.offset, nullptr, static_cast<okld_u64>(r.addend) };
+            okld_relocation_entry e{ r.offset, nullptr, static_cast<okld_u64>(r.addend), 0, type };
             if (type == none) continue;
             if (type != relative) {
                 if (!named(type)) return refuse(why, "a relocation of a type SPEC 12.2 does not allow");
@@ -186,6 +191,7 @@ extern "C" int okld_relocations(const void* bytes, okld_size length_,
                     return refuse(why, "a relocation names a symbol beyond the table");
                 e.symbol = index == 0 ? "" : v.string(s.name);
                 if (!e.symbol) return refuse(why, "a name lies beyond its string table");
+                e.number = index;
             }
             each(&e, ctx);
         }
@@ -208,7 +214,7 @@ extern "C" int okld_relocations(const void* bytes, okld_size length_,
         const auto held = v.offset_of(address);
         const auto* word = held == ~0ull ? nullptr : v.at<unsigned char>(held, w);
         if (!word) return false;
-        const okld_relocation_entry e{ address, nullptr, v.word_of(word) };
+        const okld_relocation_entry e{ address, nullptr, v.word_of(word), 0, relative };
         each(&e, ctx);
         return true;
     };
