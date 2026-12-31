@@ -329,7 +329,7 @@ jobs:
           i = zipfile.ZipFile(sys.argv[1]).getinfo('x86_64/needed.oke')
           n, e = struct.unpack('<HH', d[i.header_offset + 26:i.header_offset + 30])
           d[i.header_offset + 30 + n + e + 100] ^= 1
-          i = zipfile.ZipFile(sys.argv[1]).getinfo('aarch64/liboktwice.okso')
+          i = zipfile.ZipFile(sys.argv[1]).getinfo('aarch64/needed.oke')
           n, e = struct.unpack('<HH', d[i.header_offset + 26:i.header_offset + 30])
           d[i.header_offset + 30 + n + e + 100] ^= 1
           open(sys.argv[2], 'wb').write(d)
