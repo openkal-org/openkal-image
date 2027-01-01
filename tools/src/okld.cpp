@@ -823,7 +823,8 @@ int touch(const std::vector<std::string>& args) {
 //
 // THE IMAGE A PROGRAM RUNS NEEDS ITS SEGMENTS, AND A DEBUGGER NEEDS EVERYTHING.
 // The whole file is kept, as the debug file a debugger reads by the image's
-// build-id; the image keeps what its segments hold and drops the section
+// build-id; the image keeps what its segments hold, a placement's stored
+// segments behind them (0.10.9), and drops the section
 // table and what lies only beyond the segments --- the debug sections and the
 // symbol table, which a loader and the runner do not read (the runner names
 // addresses from the debug file where the image has no table of its own).

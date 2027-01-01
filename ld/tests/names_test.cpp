@@ -244,4 +244,136 @@ UTest a_wrong_offset_is_an_error{"a wrong offset or count of an image is an erro
     }
 }};
 
+// The same image whose hash is GNU's and covers none of its names: one empty bucket, and the
+// first hashed name stated as the one after the null symbol, as GNU ld states it for an image
+// that exports nothing.
+enum : u64 { at_gnu_hash = 0x880 };
+
+image covering_none() {
+    auto m = made();
+    m.put32(at_gnu_hash, 1);            // buckets
+    m.put32(at_gnu_hash + 4, 1);        // the first hashed name
+    m.put32(at_gnu_hash + 8, 1);        // words of the filter
+    for (u64 k = 0; k < m.dynamic_count; ++k) {
+        u64 tag = 0;
+        std::memcpy(&tag, &m.bytes[at_dynamic + k * 16], 8);
+        if (tag == 4) {
+            m.put64(at_dynamic + k * 16, 0x6ffffef5);
+            m.put64(at_dynamic + k * 16 + 8, at_gnu_hash);
+        }
+    }
+    return m;
+}
+
+UTest names_beyond_an_empty_gnu_hash{"a GNU hash that covers no name says nothing of their number", [] {
+    auto m = covering_none();
+    const auto r = relocations(m.bytes);
+    check(r.status == 0 && r.said == "2072 kal_exit+8;2080 base+32;2056 base+32;2064 base+48;",
+          "the number is one more than the largest a relocation names: " + r.why + r.said);
+    // `w', the last, is named by no relocation: without a section table it is not counted.
+    auto n = names(m.bytes);
+    check(n.status == 0 && n.said == "f@@LIB_1.1;f@LIB_1.0;_ZTV1C@@LIB_1.0 object 32 held;kal_exit undefined;",
+          "and the names up to it: " + n.why + n.said);
+    // With a section table, the header of the dynamic symbols says the number.
+    m.put64(40, 0x8c0);
+    m.put16(58, 64);
+    m.put16(60, 1);
+    m.put32(0x8c0 + 4, 11);             // SHT_DYNSYM
+    m.put64(0x8c0 + 16, at_symbols);
+    m.put64(0x8c0 + 32, 7 * 24);
+    n = names(m.bytes);
+    check(n.status == 0 && n.said == "f@@LIB_1.1;f@LIB_1.0;_ZTV1C@@LIB_1.0 object 32 held;kal_exit undefined;w undefined weak;",
+          "or the number its section header states: " + n.why + n.said);
+    std::vector<std::string> imported;
+    okld_imports(m.bytes.data(), m.bytes.size(),
+                 [](const char* name, void* c) { static_cast<std::vector<std::string>*>(c)->push_back(name); }, &imported);
+    check(imported == std::vector<std::string>{ "kal_exit", "w" }, "which its imports are counted by too");
+}};
+
+UTest numbers_and_types{"a name's and a relocation's numbers, as the image states them", [] {
+    const auto m = made();
+    std::string said;
+    okld_why why{};
+    int status = okld_dynamic_symbols(
+        m.bytes.data(), m.bytes.size(),
+        [](const okld_symbol_entry* e, void* c) {
+            *static_cast<std::string*>(c) += std::to_string(e->number) + " " + std::to_string(e->type) + " "
+                + std::to_string(e->binding) + " " + std::to_string(e->other) + " " + std::to_string(e->section) + " "
+                + e->name + ";";
+        },
+        &said, &why);
+    check(status == 0 && said == "2 2 1 0 1 f;3 2 1 0 1 f;4 1 1 0 1 _ZTV1C;5 0 1 0 0 kal_exit;6 0 2 0 0 w;",
+          "number, type, binding, other and section: " + said);
+    said.clear();
+    status = okld_relocations(
+        m.bytes.data(), m.bytes.size(),
+        [](const okld_relocation_entry* e, void* c) {
+            *static_cast<std::string*>(c) += std::to_string(e->number) + " " + std::to_string(e->type) + ";";
+        },
+        &said, &why);
+    check(status == 0 && said == "5 1;0 8;0 8;0 8;", "of the symbol and of the relocation, a packed one relative: " + said);
+}};
+
+// What the headers state.
+std::string segments_of(const std::vector<unsigned char>& b, int& status) {
+    std::string said;
+    okld_why why{};
+    status = okld_segments(
+        b.data(), b.size(),
+        [](const okld_segment_entry* e, void* c) {
+            *static_cast<std::string*>(c) += std::to_string(e->type) + " " + std::to_string(e->flags) + " "
+                + std::to_string(e->address) + " " + std::to_string(e->offset) + " " + std::to_string(e->file_size) + " "
+                + std::to_string(e->memory_size) + ";";
+        },
+        &said, &why);
+    return status == 0 ? said : std::string(why.text);
+}
+
+std::string dynamic_of(const std::vector<unsigned char>& b, int& status) {
+    std::string said;
+    okld_why why{};
+    status = okld_dynamic_entries(
+        b.data(), b.size(),
+        [](const okld_dynamic_entry* e, void* c) {
+            *static_cast<std::string*>(c) += std::to_string(e->tag) + " " + std::to_string(e->value) + " @"
+                + std::to_string(e->address) + (e->text ? std::string(" ") + e->text : "") + ";";
+        },
+        &said, &why);
+    return status == 0 ? said : std::string(why.text);
+}
+
+UTest what_the_headers_state{"the segments and the dynamic entries of an image", [] {
+    auto m = made();
+    m.put32(at_phdr + 4, 5);
+    m.put64(at_phdr + 48, 65536);
+    int status = 0;
+    const auto s = segments_of(m.bytes, status);
+    check(status == 0 && s == "1 5 0 0 2304 2304;2 0 256 256 512 0;", "each program header: " + s);
+    // A needed image and the image's own name, before the end of the table.
+    --m.dynamic_count;
+    const u32 needed = m.string("libn.okso"), own = m.string("libx.okso");
+    std::memcpy(&m.bytes[at_strings], m.strings.data(), m.strings.size());
+    m.set(10, m.strings.size());
+    m.dynamic(1, needed);
+    m.dynamic(14, own);
+    m.dynamic(0, 0);
+    const auto d = dynamic_of(m.bytes, status);
+    const auto first = std::string("4 1280 @264;5 768 @280;");
+    const auto last = std::string("1 ") + std::to_string(needed) + " @440 libn.okso;14 " + std::to_string(own) + " @456 libx.okso;";
+    check(status == 0 && d.starts_with(first) && d.ends_with(last), "each entry, where its value stands, and its name: " + d);
+
+    auto bad = m;
+    bad.put64(at_phdr + 32, 1ull << 40);
+    check(segments_of(bad.bytes, status).find("beyond the file") != std::string::npos && status < 0,
+          "a segment beyond the file is an error");
+    bad = m;
+    bad.set(14, 1ull << 30);
+    dynamic_of(bad.bytes, status);
+    check(status < 0, "a name beyond the strings is an error");
+    bad = m;
+    bad.put64(at_phdr + 56 + 8, 1ull << 40);
+    dynamic_of(bad.bytes, status);
+    check(status < 0, "a dynamic table beyond the file is an error");
+}};
+
 }  // namespace

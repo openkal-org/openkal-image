@@ -308,6 +308,23 @@ okrun app.oke arguments...
 `examples/build-image.sh` does all of this, and for AArch64 adds `-ffixed-x18`. Through
 mcpp, the target `<arch>-openkal` does it.
 
+## What a tool reads of an image
+
+`libokld` answers questions about an image from its bytes, mapping nothing (`ld/include/okld.h`, the package's feature
+`ledger`). What does not lie in the file is an error with a sentence, never a shorter list.
+
+| Function | Its answers |
+|---|---|
+| `okld_segments` (0.10.9) | each program header: type, flags, address, offset, size in the file and in memory |
+| `okld_dynamic_entries` (0.10.9) | each dynamic entry: tag, value, the address the value stands at, and the name it gives, for those that name something |
+| `okld_dynamic_symbols` | each dynamic name that is not local: its version, value, size and kind, and since 0.10.9 its number, type, binding, `other` and section |
+| `okld_relocations` | each relocation: its address, symbol and addend, and since 0.10.9 the symbol's number and the relocation's type |
+
+The number of dynamic names is `DT_HASH`'s, or computed from `DT_GNU_HASH`. A GNU hash that covers no name, as of a
+program that exports nothing, says nothing of it, and GNU ld states its first hashed name as the one after the null
+symbol: the number is then the section header's of the names, where there is one, else one more than the largest a
+relocation names (0.10.9; before, such an image had one name). A placement changes none of these answers.
+
 ## Images across versions
 
 An image a runner loads is loaded by every later runner of the same major format version, and
@@ -667,8 +684,9 @@ and the systems this has been verified on are in [debugging and measuring](debug
 `.build-id/xx/rest.debug` named by its build-id, where the loader, the runner's profile and the scripts look
 for it. The image keeps its segments and a section table of the sections within them: a linker reads a shared
 library through its sections, and takes its soname and the versions of its names from them
-([docs/abi.md](abi.md)). An image is split before it is noted and placed, since the bytes a
-placement adds lie beyond the segments. A fault the implementation reports names the frames
+([docs/abi.md](abi.md)). An image may be split before it is noted and placed, or after: the
+stored segments of a placement lie beyond the segments, and are kept, moved behind what is
+left, with the note saying where (0.10.9; before, such an image was refused by every loader). A fault the implementation reports names the frames
 from the image's symbols (`kal_debug_symbolize`), or from its debug file's.
 
 ## A library from a program of any system
@@ -703,7 +721,9 @@ names they had.
 - An image at this boot's base, at its sealed base (`OKRUN_PLACE=sealed`), anywhere
   (`OKRUN_PLACE=0`) and left unplaced observes the same memory; two starts of a boot choose one
   base; placing a placed image changes no byte; a changed byte of a stored segment is refused by
-  `okld check`, and a signed image is not placed.
+  `okld check`, and a signed image is not placed. An image split after it was placed keeps its
+  base and runs, and an image that exports nothing, its GNU hash as GNU ld writes it, has its
+  names counted and starts.
 - A snapshot is made once, a start uses it, a start whose named value differs and
   `OKRUN_SNAPSHOT=0` do not, and an image whose initialiser asks for the time is refused one,
   the marker naming the call.

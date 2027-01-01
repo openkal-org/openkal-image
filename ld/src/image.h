@@ -79,8 +79,13 @@ struct view {
     }
 
     // The number of dynamic symbols: DT_HASH says it, and DT_GNU_HASH lets it
-    // be computed.
-    size symbol_count() const;
+    // be computed where it covers a name. Where it covers none (0.10.9), it is
+    // the section header's where there is one, else one more than the largest
+    // number a relocation names. Counted once for a view.
+    size symbol_count() const { if (counted == ~size{0}) counted = count_symbols(); return counted; }
+    mutable size counted = ~size{0};
+    size count_symbols() const;
+    size count_beyond_hash(size hashed_from) const;
     // A dynamic symbol, widened; false beyond the table.
     bool symbol(size index, elf::sym& out) const {
         const auto off = offset_of(dynamic(elf::dt_symtab, ~0ull));

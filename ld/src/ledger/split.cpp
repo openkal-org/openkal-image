@@ -49,6 +49,11 @@ void put_section(const view& v, unsigned char* at, const elf::shdr& s) {
 // shared library through its sections, and one without them gives no name its
 // version and no dependency its soname. Each keeps its number, so what names a
 // section by number (a symbol, a link) holds.
+//
+// A PLACEMENT STAYS (0.10.9): its stored segments lie behind what the ELF
+// describes, so they are moved behind the new end, each at an offset congruent
+// to its address, and the note says where. The base and the build-id, which the
+// debug file is named by, are as they were.
 extern "C" okld_u64 okld_strip_sections(const void* bytes, okld_size length_, void* out, okld_u64 cap, okld_why* why) {
     view v;
     if (!open(bytes, length_, v, why ? why->text : nullptr, why ? sizeof why->text : 0)) return 0;
@@ -87,13 +92,24 @@ extern "C" okld_u64 okld_strip_sections(const void* bytes, okld_size length_, vo
 
     const elf::u64 table = (end + names.size + 7) & ~elf::u64{7};
     const unsigned kept = last + 2;     // 0 to the last a program reads, and the names
-    const elf::u64 need = table + static_cast<elf::u64>(kept) * entry;
+    const elf::u64 described = table + static_cast<elf::u64>(kept) * entry;
+    // Where the stored segments of a placement go.
+    placement p, moved;
+    const bool placed = read_placement(v, p);
+    elf::u64 need = described;
+    for (elf::u32 i = 0; placed && i < p.count; ++i) {
+        constexpr elf::u64 alignment = 65536;
+        const elf::u64 offset = need + (p.e[i].vaddr % alignment + alignment - need % alignment) % alignment;
+        moved.e[i] = { p.e[i].vaddr, offset, p.e[i].size };
+        need = offset + p.e[i].size;
+    }
     if (!out || cap < need) return need;
 
     auto* to = static_cast<unsigned char*>(out);
     copy(to, v.data, end);
     copy(to + end, v.data + names.offset, names.size);
     fill(to + end + names.size, 0, need - end - names.size);
+    for (elf::u32 i = 0; placed && i < p.count; ++i) copy(to + moved.e[i].offset, v.data + p.e[i].offset, p.e[i].size);
     for (unsigned i = 1; i <= last; ++i) {
         elf::shdr s{};
         if (section_at(v, i, s) && (s.flags & shf_alloc)) put_section(v, to + table + i * entry, s);
@@ -110,6 +126,14 @@ extern "C" okld_u64 okld_strip_sections(const void* bytes, okld_size length_, vo
         copy(to + __builtin_offsetof(elf::ehdr32, shoff), &at, sizeof at);
         copy(to + __builtin_offsetof(elf::ehdr32, shnum), &n, sizeof n);
         copy(to + __builtin_offsetof(elf::ehdr32, shstrndx), &names_now, sizeof names_now);
+    }
+    if (placed) {
+        view w;
+        elf::u32 size_ = 0;
+        unsigned char* note = open(to, need, w, nullptr, 0) ? find_note(w, to, placement_note, &size_) : nullptr;
+        if (!note) return refuse("its placement note is not where a kept segment holds it");
+        for (elf::u32 i = 0; i < p.count; ++i)
+            copy(note + 16 + i * sizeof(placement::entry), &moved.e[i], sizeof(placement::entry));
     }
     return need;
 }

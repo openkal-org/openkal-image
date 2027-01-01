@@ -16,8 +16,10 @@ on:
   # programs are packed from the pull request's tree and each runs here as a
   # release's would, so a step is not first run by a release (0.7.4: the step
   # that reaches the secret store was added with a corrective release).
+  # So does one that makes a version (0.10.9): the repositories changed together with this one run their
+  # images by its runner before it is released (openkal's tools/unreleased.py).
   pull_request:
-    paths: ['.github/workflows/release-binaries.yml']
+    paths: ['.github/workflows/release-binaries.yml', 'ld/mcpp.toml']
   workflow_dispatch:
     inputs:
       tag:
