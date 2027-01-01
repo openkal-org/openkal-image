@@ -200,6 +200,10 @@ kal_intptr impl_debug_symbolize(kal_uintptr address, char* out, kal_uintptr cap,
 // runner ends the program (`stop_watching', 0.7.1): the program ends with the image's tasks alone.
 struct task_line;
 void        watch_requests();
+// In a copy of the program that the image made (openkal.space): the requests are the copy's, and where the image had taken
+// those of the program over (`the_image_has_the_requests') a task of the copy's waits for them.
+bool        the_image_has_the_requests();
+void        watch_a_copy();
 void        stop_watching();
 task_line*  task_begin();
 void        task_end(task_line* line);

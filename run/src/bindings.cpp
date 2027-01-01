@@ -286,13 +286,33 @@ static_assert(sizeof g_table / sizeof g_table[0] <= kProfiledNames, "the call co
 // openkal.space. A started context begins at an address in a copy of the
 // space, not by a call, so the entry is passed as it is: the systems that
 // provide the interface share the image's convention.
+//
+// Where the image took the requests to end over, the copy has to take them anew
+// before the image goes on in it (src/waits.cpp, 0.10.11); what the entry is
+// passed by lies on the caller's stack, which the copy has.
+#if OKRUN_HAS_SPACE
+struct copy_entry {
+    void (*entry)(void*);
+    void* arg;
+};
+void enter_copy(void* p) {
+    const copy_entry e = *static_cast<copy_entry*>(p);
+    watch_a_copy();
+    e.entry(e.arg);
+}
+OKRUN_IMAGE_ABI int own_kal_space_start(void (*entry)(void*), void* arg, void* stack_top, struct kal_process* out) {
+    if (!entry || !the_image_has_the_requests()) return kal_space_start(entry, arg, stack_top, out);
+    copy_entry e{ entry, arg };
+    return kal_space_start(&enter_copy, &e, stack_top, out);
+}
+#endif
 #undef OKRUN_BIND
 #undef OKRUN_OWN
 #undef OKRUN_CALLBACK
 #undef OKRUN_WAIT
 #undef OKRUN_LATER
 #define OKRUN_BIND(n, i)     { #n, reinterpret_cast<void*>(&in_convention<&::n>::call) },
-#define OKRUN_OWN(n, i)      OKRUN_BIND(n, i)
+#define OKRUN_OWN(n, i)      { #n, reinterpret_cast<void*>(&own_##n) },
 #define OKRUN_CALLBACK(n, i) OKRUN_BIND(n, i)
 #define OKRUN_WAIT(n, i)     OKRUN_BIND(n, i)
 #define OKRUN_LATER(n, i)    OKRUN_BIND(n, i)

@@ -43,10 +43,11 @@ int main() {
     // image could: an image that asks for them takes them over. Since 0.7.1 it
     // answers a start of a program, so that an image file the image starts is
     // entered by a loader rather than handed to the system (src/full/run.cpp,
-    // `start_program').
+    // `start_program'). Since 0.10.11 it answers the start of a copy, in which
+    // the requests to end are the copy's (src/waits.cpp).
     std::set<std::string> own{ "kal_env_arg_count", "kal_env_arg", "kal_env_image", "kal_env_loader",
                                "kal_interfaces", "kal_exit", "kal_abort", "kal_process_stop_requested",
-                               "kal_process_spawn", "kal_props" };
+                               "kal_process_spawn", "kal_props", "kal_space_start" };
     const std::set<std::string> callbacks{ "kal_task_start", "kal_task_start_sized" };
     // THE CALLS THAT WAIT (0.7): each returns only when another party acts ---
     // a task, a program, a peer --- or a time passes, so a task that does not end

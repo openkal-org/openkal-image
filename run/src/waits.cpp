@@ -60,6 +60,20 @@
 // are its own (`in_watching_program'). Under 0.7.1 the copy's `kal_exit'
 // waited for the task's return without end, and a program that started another
 // by fork and exec never ended (measured in Sunrisepeak/cmd#5).
+//
+// AND A REQUEST ENDS IT (0.10.11). Until the copy asks for the requests itself it
+// has taken none over, and the implementation ends it at one (openkal-linux
+// 0.28.19, openkal-macos 0.25.12; before, the word was counted in the copy and
+// nobody looked at it: `(while :; do :; done) & kill $!' in a shell of this
+// format ended nothing). Of an image that took them over, whose library waits
+// upon the runner's word in the copy as well, the copy has a task of the runner's
+// of its own (`watch_a_copy').
+//
+// THE LINES OF A PROGRAM THAT ENDS AT ONCE ARE FOR WHOEVER ASKS FOR THEM
+// (0.10.11). A program that did not take the requests over leaves no moment after
+// the request in which its lines could be called for, and a person who ends a
+// server, or a shell that ends a job, did not: they are written where the
+// environment has `OKRUN_WAITS=1', which a harness states.
 #include <openkal.h>
 #include "runner.h"
 
@@ -95,6 +109,7 @@ int g_running = 0;
 int g_ending = 0;
 kal_u32 g_returned = 0;
 const kal_u32* g_word = nullptr;
+kal_u32 g_from = 0;       // of the implementation's word: what had come before this program's own requests
 // The program the runner's task belongs to, as the implementation identifies
 // it; zero where it gave no identity.
 kal_u64 g_watching_program = 0;
@@ -209,6 +224,11 @@ void write_record() {
     flush();
 }
 
+bool lines_wanted() {
+    char v[2];
+    return kal_env_var("OKRUN_WAITS", 11, v, sizeof v) == 1 && v[0] == '1';
+}
+
 // --- the task that waits for the requests --------------------------------------------------------
 
 // The requests, given to an image that took them over: each counted, zero
@@ -230,7 +250,7 @@ void wait_for_requests() {
     }
     __atomic_store_n(&g_word, word, __ATOMIC_RELEASE);
     profile_note("requests", "taken: a request writes the call each task waits in", 0);
-    kal_u32 seen = 0;
+    kal_u32 seen = g_from;
     kal_u64 due = 0;  // when the lines of an image that took a request over are written; zero: none are owed
     for (;;) {
         // The program ends as the image ended it: a request that comes now is
@@ -255,7 +275,7 @@ void wait_for_requests() {
             if (!due) due = kal_time_monotonic() + kEnds;
             continue;
         }
-        write_record();
+        if (lines_wanted()) write_record();
         kal_process_end_as_requested();
         // It returns only where the program has not been asked to end, and it has.
         static const char why[] = "okrun: asked to end, and kal_process_end_as_requested returned";
@@ -269,9 +289,7 @@ void watch(void*) {
     kal_task_wake(&g_returned, 1, nullptr);
 }
 
-}  // namespace
-
-void watch_requests() {
+void start_watching() {
     g_entered = kal_task_current();
     take(g_entered);
     __atomic_store_n(&g_watching_program, this_program(), __ATOMIC_RELEASE);
@@ -282,6 +300,29 @@ void watch_requests() {
     }
     __atomic_store_n(&g_watched, 0, __ATOMIC_RELEASE);
     profile_note("requests", "not taken: no task could be started to wait for them", 0);
+}
+
+}  // namespace
+
+void watch_requests() { start_watching(); }
+
+bool the_image_has_the_requests() {
+    return __atomic_load_n(&g_taken, __ATOMIC_ACQUIRE) && __atomic_load_n(&g_watched, __ATOMIC_ACQUIRE);
+}
+
+void watch_a_copy() {
+    // Of what is recorded only the calling context is here.
+    for (task_line& l : g_lines) l = {};
+    g_unheld   = 0;
+    g_running  = 0;
+    g_ending   = 0;
+    g_returned = 0;
+    g_word     = nullptr;
+    // The word is zero until the copy is asked, as in any program; of an implementation that counts on, from there.
+    g_image_word = 0;
+    const kal_u32* word = kal_process_stop_requested();
+    g_from = word ? __atomic_load_n(word, __ATOMIC_ACQUIRE) : 0;
+    start_watching();
 }
 
 void stop_watching() {
@@ -348,6 +389,8 @@ const kal_u32* requests_taken() {
 struct task_line {};
 void watch_requests() {}
 void stop_watching() {}
+bool the_image_has_the_requests() { return false; }
+void watch_a_copy() {}
 task_line* task_begin() { return nullptr; }
 void task_end(task_line*) {}
 task_line* wait_begin(unsigned long) { return nullptr; }
