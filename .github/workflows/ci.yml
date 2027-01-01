@@ -494,6 +494,12 @@ jobs:
           echo "$out"
           grep -qx "forks: 7" <<<"$out" || { echo "::error::a copy of the program did not end as it ended itself"; exit 1; }
           echo "  ok  a copy of the program ends with its own status"
+          # And a request ends it, or is told to it, whoever had taken the program's (0.10.11).
+          out=$({ timeout 120 "$OKRUN" "out/${{ matrix.arch }}/forks.oke" asked || echo "status $?"; } | tr -d '\r')
+          echo "$out"
+          grep -qx "forks: 20 of 20 ended as asked" <<<"$out" && grep -qx "forks: told 5" <<<"$out" \
+            || { echo "::error::a request to a copy of the program went nowhere"; exit 1; }
+          echo "  ok  a request to a copy of the program is the copy's"
       # THE SECRET STORE THROUGH THE RUNNER (0.7.4, openkal 0.26.2): bound where
       # the implementation provides it, and a round trip through the store of
       # the run's own --- a private session bus with a scratch gnome-keyring

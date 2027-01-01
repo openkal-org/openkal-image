@@ -2,9 +2,10 @@
 
 okrun runs examples/ending, whose main task joins another that waits upon a
 word, and is asked to end (SIGTERM; on Windows CTRL_BREAK_EVENT to its process
-group): its error stream names each task the image printed --- the main task in
-kal_task_join, the other in kal_task_wait --- and the program ends as the
-request would have ended it. With `takes' the image took the requests over and
+group): where the environment asks for it (OKRUN_WAITS=1, 0.10.11) its error
+stream names each task the image printed --- the main task in kal_task_join, the
+other in kal_task_wait --- and otherwise it says nothing; the program ends as
+the request would have ended it. With `takes' the image took the requests over and
 ends by itself with its own status, 7: nothing is written (0.8.6). With `takes
 slowly' it still runs a second after the request, and the record names both
 tasks in kal_time_sleep. To a terminal nothing is written, whoever ends the
@@ -30,10 +31,11 @@ windows = os.name == 'nt'
 ended_as_requested = 0xC000013A if windows else -signal.SIGTERM
 
 
-def ask_to_end(*extra):
+def ask_to_end(*extra, waits=False):
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if windows else 0
     child = subprocess.Popen([str(args.okrun), str(args.image), *extra], stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, creationflags=flags)
+                             stderr=subprocess.PIPE, creationflags=flags,
+                             env={**os.environ, 'OKRUN_WAITS': '1' if waits else '0'})
     out, err = [], []
     said = threading.Event()
 
@@ -70,6 +72,10 @@ def ask_to_end(*extra):
 
 
 status, main, other, out, err = ask_to_end()
+assert err == '' and status == ended_as_requested, (status, err)
+print('  ok  asked to end, the program ends and says nothing where nobody asked for the record')
+
+status, main, other, out, err = ask_to_end(waits=True)
 assert 'okrun: asked to end; the openkal call each task of the image waits in:' in err, err
 assert f'okrun:   task {main} (main): kal_task_join' in err, err
 assert f'okrun:   task {other}: kal_task_wait' in err, err

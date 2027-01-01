@@ -558,8 +558,9 @@ waits it is in. The calls that wait are those that return only when another part
 passes (`run/build.mcpp`): the operations `openkal.timeout` bounds and its own forms of them,
 `kal_task_wait`, `kal_task_join`, `kal_time_sleep`, `kal_stream_flush`, `kal_fs_open`,
 `kal_fs_lock`, `kal_conn_open`, `kal_conn_accept`, `kal_conn_send`, `kal_conn_recv` and
-`kal_datagram_send_to`. A request writes the lines to the runner's error stream, within a second
-where the implementation bounds a write:
+`kal_datagram_send_to`. Where the environment has `OKRUN_WAITS=1`, which a harness states for what it starts
+(0.10.11), a request writes the lines to the runner's error stream, within a second where the implementation bounds a
+write:
 
 ```text
 okrun: asked to end; the openkal call each task of the image waits in:
@@ -570,8 +571,10 @@ okrun:   task 2548380: kal_task_wait
 and is then acted on as it was before the runner took it: the program ends as the request would
 have ended it (`kal_process_end_as_requested`), so its starter observes the same end. An image that
 takes the requests over itself is given a word of the runner's and acts on each request as it always
-did; its lines are written if it still runs a second after the request (0.8.6), so an image that ends
-as it was asked to leaves none. Nothing is written to a terminal (`KAL_STREAM_PROP_INTERACTIVE`,
+did; its lines are written if it still runs a second after the request (0.8.6), whatever the environment has, so an image
+that ends as it was asked to leaves none. A program that did not take them over leaves no moment in which its lines could be
+called for, and whoever ended a server, or a shell that ended a job, had not: before 0.10.11 each left them in the error
+stream. Nothing is written to a terminal (`KAL_STREAM_PROP_INTERACTIVE`,
 0.8.6): there the request is Ctrl-C, whose author asked for the program's end, and the lines would
 break the part of the screen the program draws again. An error stream kept in a file or a pipe
 receives them. A task in none of the
@@ -586,6 +589,12 @@ they were. Where the image's main returns, and where the image calls `kal_exit`,
 its task to return and joins it before it ends the program (0.7.1), so the program ends with the
 image's tasks alone and with the image's status; a request that comes after that is not acted on.
 A debugger that resumes each task in turn sees the program end as the image ended it.
+
+**A copy of the program** (`kal_space_start`, which a library composes `fork` from) is another program, and has taken no request
+over (openkal 0.27.10, entry 88): one ends it (openkal-linux 0.28.19, openkal-macos 0.25.12). It has the runner's memory and none
+of its tasks, so until 0.10.11 a request to it was counted and looked at by nobody: `(while :; do :; done) & kill $!` in a shell that
+is an image ended nothing. Where the image had taken the requests over, its library waits upon the runner's word in the copy as
+well, and the copy is given a task of the runner's of its own before the image goes on in it; the word is zero again then.
 
 ## An image that starts a program
 
