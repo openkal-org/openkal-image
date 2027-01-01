@@ -500,6 +500,12 @@ jobs:
           grep -qx "forks: 20 of 20 ended as asked" <<<"$out" && grep -qx "forks: told 5" <<<"$out" \
             || { echo "::error::a request to a copy of the program went nowhere"; exit 1; }
           echo "  ok  a request to a copy of the program is the copy's"
+          # At whatever moment of the copy's start it comes (0.10.12).
+          out=$({ timeout 120 "$OKRUN" "out/${{ matrix.arch }}/forks.oke" soon || echo "status $?"; } | tr -d '\r')
+          echo "$out"
+          grep -qx "forks: 3000 of 3000 asked soon" <<<"$out" \
+            || { echo "::error::a request that came as a copy of the program started went nowhere"; exit 1; }
+          echo "  ok  a request that comes as a copy starts is the copy's as well"
       # THE SECRET STORE THROUGH THE RUNNER (0.7.4, openkal 0.26.2): bound where
       # the implementation provides it, and a round trip through the store of
       # the run's own --- a private session bus with a scratch gnome-keyring
