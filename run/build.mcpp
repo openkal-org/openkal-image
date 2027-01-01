@@ -48,7 +48,7 @@ int main() {
     std::set<std::string> own{ "kal_env_arg_count", "kal_env_arg", "kal_env_image", "kal_env_loader",
                                "kal_interfaces", "kal_exit", "kal_abort", "kal_process_stop_requested",
                                "kal_process_spawn", "kal_props", "kal_space_start" };
-    const std::set<std::string> callbacks{ "kal_task_start", "kal_task_start_sized" };
+    const std::set<std::string> callbacks{ "kal_task_start", "kal_task_start_sized", "kal_task_interrupt" };
     // THE CALLS THAT WAIT (0.7): each returns only when another party acts ---
     // a task, a program, a peer --- or a time passes, so a task that does not end
     // is found in one of them. openkal.timeout names the operations that would
@@ -88,7 +88,8 @@ int main() {
         "kal_fs_dir_apart", "kal_process_job_members", "kal_process_job_pause", "kal_process_job_resume",   // 0.27.4
         "kal_process_job_reference", "kal_process_name", "kal_event_send",
         "kal_fs_apart_begin", "kal_fs_apart_next", "kal_event_watch", "kal_timeout_conn_open",   // 0.27.6
-        "kal_process_limits", "kal_fs_set_writable_at", "kal_fs_flush_dir" };
+        "kal_process_limits", "kal_fs_set_writable_at", "kal_fs_flush_dir",
+        "kal_task_interrupt" };   // 0.27.12: a callback as well, which refuses by itself (src/bindings.cpp)
     const std::set<std::string> answers_a_length{ "kal_process_name" };
     // The interfaces a loader answers itself, whatever the implementation provides (SPEC 12.3).
     const std::set<std::string> loaders{ "openkal.prof", "openkal.debug" };

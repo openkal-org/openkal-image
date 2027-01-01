@@ -121,6 +121,66 @@ OKRUN_IMAGE_ABI int callback_kal_task_start(image_entry fn, void* arg, struct ka
 OKRUN_IMAGE_ABI int callback_kal_task_start_sized(image_entry fn, void* arg, kal_uintptr size, struct kal_task* out) {
     return start_task(fn, arg, [&](void (*entry)(void*), void* b) { return kal_task_start_sized(entry, b, size, out); });
 }
+
+// A FUNCTION OF THE IMAGE'S IN ANOTHER CONTEXT (0.10.13, openkal 0.27.12, clause 7.32). Where the image's convention is the system's it is
+// handed on as it is. Where they are two it is entered through a place, which holds what the implementation's one word cannot: the function
+// and what it is given. The place is free again before the function runs, which may leave without returning.
+//
+// What is asked of a context that ends first is never run, and its place stays taken. Such a place is found when there is no other: the
+// implementation says of its context that there is none.
+struct interruption {
+    kal_uintptr of;    // the context it is for; 0 free, kBeingWritten while it is written
+    image_entry fn;
+    void*       arg;
+};
+constexpr kal_uintptr kBeingWritten = ~static_cast<kal_uintptr>(0);
+constexpr int         kInterruptions = 64;    // as many as an implementation keeps
+interruption g_interruptions[kInterruptions];
+
+void interrupt_with_image(void* p) {
+    auto& place = *static_cast<interruption*>(p);
+    const image_entry fn = place.fn;
+    void* const arg = place.arg;
+    __atomic_store_n(&place.of, kal_uintptr{0}, __ATOMIC_RELEASE);
+    const unsigned long long state = okrun_fp_enter();
+    fn(arg);
+    okrun_fp_leave(state);
+}
+void nothing(void*) {}
+
+constexpr auto implementation_interrupts = &later<&::kal_task_interrupt>::call;
+
+interruption* place_to_write() {
+    for (auto& place : g_interruptions) {
+        kal_uintptr free = 0;
+        if (__atomic_compare_exchange_n(&place.of, &free, kBeingWritten, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return &place;
+    }
+    for (auto& place : g_interruptions) {
+        kal_uintptr of = __atomic_load_n(&place.of, __ATOMIC_ACQUIRE);
+        if (of == 0 || of == kBeingWritten || implementation_interrupts(of, &nothing, nullptr) != kal_err_invalid) continue;
+        if (__atomic_compare_exchange_n(&place.of, &of, kBeingWritten, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return &place;
+    }
+    return nullptr;
+}
+
+template <class Entry>
+int interrupt_task(kal_uintptr task, Entry fn, void* arg) {
+    if constexpr (__is_same(Entry, void (*)(void*))) {
+        return implementation_interrupts(task, fn, arg);
+    } else {
+        if (!fn) return implementation_interrupts(task, nullptr, arg);
+        interruption* const place = place_to_write();
+        if (!place) return kal_err_again;
+        place->fn  = fn;
+        place->arg = arg;
+        __atomic_store_n(&place->of, task, __ATOMIC_RELEASE);
+        const int rc = implementation_interrupts(task, &interrupt_with_image, place);
+        if (rc != kal_ok) __atomic_store_n(&place->of, kal_uintptr{0}, __ATOMIC_RELEASE);
+        return rc;
+    }
+}
+
+OKRUN_IMAGE_ABI int callback_kal_task_interrupt(kal_uintptr task, image_entry fn, void* arg) { return interrupt_task(task, fn, arg); }
 #endif  // OKRUN_HAS_TASK
 
 // The image's own arguments and name (SPEC 12.3), answered by the runner.

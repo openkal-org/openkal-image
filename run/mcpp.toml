@@ -1,7 +1,7 @@
 [package]
 namespace   = "mcpplibs"
 name        = "openkal-run"
-version     = "0.10.12"
+version     = "0.10.13"
 description = "libokrun: the runner's core --- an ok image's names bound to this process's one openkal implementation, in the image's calling convention, and its entry entered."
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
@@ -20,7 +20,7 @@ requires    = ["mcpp:kernel-abi=openkal"]
 kind = "lib"
 
 [dependencies]
-openkal = "^0.27.6"
+openkal = "^0.27.12"
 openkal-ld = { path = "../ld" }
 
 # A PROGRAM OF THIS SYSTEM THAT USES IMAGES (0.10, docs/native.md): the run-times of its images are
@@ -40,9 +40,9 @@ carried     = { implies = ["native"], description = "for such a program that mcp
 opened      = { implies = ["native"], description = "for such a program that carries no image: its images are those it opens" }
 
 [defaults."mcpp:kernel-abi=openkal"]
-linux   = "openkal-linux@^0.28.19"
-macos   = "openkal-macos@^0.25.12"
-windows = "openkal-windows@^0.24.15"
+linux   = "openkal-linux@^0.28.20"
+macos   = "openkal-macos@^0.25.13"
+windows = "openkal-windows@^0.24.16"
 'cfg(os = "freebsd")' = "openkal-freebsd@^0.3.1"
 
 # THE INTERFACES THE RUNNER ITSELF CALLS (0.6; 0.6.3 the core runner): an implementation that does
@@ -70,6 +70,12 @@ flags = [
 # start asks on a system that lets no ordinary program use a namespace it makes.
 [target.'cfg(os = "linux")'.build]
 cxxflags = ["-DOKRUN_HELPER_ROLE=1"]
+
+# ON WINDOWS NOTHING LIES BENEATH THE STACK POINTER (0.10.13): that system writes there as it has a context run a
+# function (kal_task_interrupt), and the functions an image calls are in the image's convention, which would allow it.
+[target.'cfg(os = "windows")'.build]
+cflags   = ["-mno-red-zone"]
+cxxflags = ["-mno-red-zone"]
 
 # ONE INTERFACE, TWO RUNNERS (0.6.3), chosen by what the implementation provides. The full runner
 # reads images from files, keeps a cache and snapshots, starts itself again and digests in

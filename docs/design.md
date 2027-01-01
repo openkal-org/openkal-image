@@ -297,7 +297,7 @@ image states the openkal version its imports need, and `okld` the earliest runne
 
 ```sh
 okld note-source > note.S                      # the notes (SPEC 12.4)
-clang --target=x86_64-unknown-none-elf -ffreestanding -fPIC -femulated-tls -c app.c note.S
+clang --target=x86_64-unknown-none-elf -ffreestanding -fPIC -femulated-tls -mno-red-zone -c app.c note.S
 ld.lld -shared -z max-page-size=65536 -z now -z pack-relative-relocs -e ok_main -o app.oke app.o note.o
 okld note app.oke                              # its interfaces and the openkal version it needs
 okld place app.oke                             # its writable segments computed for its base
@@ -598,6 +598,18 @@ well, and the copy is given a task of the runner's of its own before the image g
 the word holds is read before the runner takes the copy's requests over (0.10.12). Until then it was read after, and a request that
 came between the two, within some two microseconds, was held to be the original's: of `sleep 9 & kill $!` in a shell up to nine in
 ten went on.
+
+## A context that is interrupted
+
+An image has a function of its own run in another of its contexts (`kal_task_interrupt`, openkal 0.27.12, clause 7.32), from okrun
+0.10.13 on. The function is entered in the image's convention and floating-point state. Where the system has another convention, as
+Windows on x86-64 has, the runner enters it through a place that holds the function and its argument. There are 64 places, each free
+again before the function runs; where none is free the answer is `kal_err_again`.
+
+**An image that is interrupted keeps nothing beneath the stack pointer.** The System V convention of x86-64 allows a function that
+calls none 128 bytes there, the red zone. Linux and macOS leave them as they are when they interrupt a context. Windows writes there.
+An image that uses the operation is therefore compiled with `-mno-red-zone`, as openkal-platform 0.34.11 compiles every one. An image
+compiled before is never interrupted, as it does not ask for it, and runs as it did. AArch64 and i386 have no red zone in this format.
 
 ## An image that starts a program
 
