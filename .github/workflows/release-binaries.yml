@@ -77,6 +77,8 @@ env:
   # the platform named here, and does not wait for the one that will hold it.
   # 0.10.0: 0.33.14, the newest platform that is released beside it.
   PLATFORM_VERSION: ${{ github.event.inputs.platform || '0.33.14' }}
+  # And the one the tools are images over: the newest, whose C library and compiler's flags are those of the images that are published now.
+  IMAGES_PLATFORM: 0.34.9
   XLINGS_VERSION: v2026.12.29.1    # an index that lists the mcpp below is read by 2026.12.20.1 and later
   XLINGS_NON_INTERACTIVE: '1'
 
@@ -172,6 +174,7 @@ jobs:
           names = {f'{tool}-{tag}{suffix}-{system}.zip' for tool in ('okrun', 'okld', 'okprof')}
           if system == 'linux-x86_64':
               names.add(f'openkal-debugger-scripts-{tag}{suffix}.zip')
+              names |= {f'{tool}-{tag}{suffix}-openkal.zip' for tool in ('okld', 'okprof')}
           release = json.loads(subprocess.check_output(['gh', 'release', 'view', tag,
               '--repo', os.environ['GITHUB_REPOSITORY'], '--json', 'assets'], text=True))
           if names.intersection(asset['name'] for asset in release['assets']):
@@ -249,6 +252,26 @@ jobs:
             "$exe" > "$tool.out" 2>&1 || true
             cat "$tool.out"
             grep -q "usage: $tool" "$tool.out" || { echo "::error::$tool did not run here"; exit 1; }
+          done
+
+      # THE TOOLS ARE PROGRAMS OF OPENKAL AS WELL (0.10.10): one archive of each, with its images for both processors, for
+      # every place that runs images and has no program of its own system: a page, a kernel whose programs are openkal's.
+      # Each is run by the runner that is packed beside it, and reads an image with it.
+      - name: okld and okprof as images, packed
+        if: matrix.id == 'linux-x86_64'
+        working-directory: tools
+        run: |
+          for tool in okld okprof; do
+            at="$tool-$RELEASE_TAG$ASSET_SUFFIX-openkal.zip"
+            mcpp pack "$tool" --target x86_64-openkal --target aarch64-openkal --platform "openkal-platform@$IMAGES_PLATFORM" \
+                --pkg-format zip -o "$at"
+            cp "target/dist/$at" ../out/
+            unzip -q "target/dist/$at" -d "$RUNNER_TEMP/images"
+          done
+          image() { find "$RUNNER_TEMP/images" -path "*/lib/$1/$2.oke" -print -quit; }
+          { "$PACKAGED_OKRUN_BIN" "$(image x86_64 okprof)" 2>&1 || true; } | grep "usage: okprof"    # with no words it says how it is used, and ends with 2
+          for arch in x86_64 aarch64; do
+            for tool in okld okprof; do "$PACKAGED_OKRUN_BIN" "$(image x86_64 okld)" check "$(image "$arch" "$tool")"; done
           done
 
       # THE PACKAGED RUNNER REACHES THE SYSTEM'S SECRET STORE (0.7.4): the runner
@@ -508,7 +531,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: okrun-${{ matrix.id }}
-          path: out/okrun-*.zip
+          path: |
+            out/okrun-*.zip
+            out/*-openkal.zip
           retention-days: 14
 
       - name: Attached to the release
