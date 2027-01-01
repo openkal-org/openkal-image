@@ -269,7 +269,7 @@ jobs:
             unzip -q "target/dist/$at" -d "$RUNNER_TEMP/images"
           done
           image() { find "$RUNNER_TEMP/images" -path "*/lib/$1/$2.oke" -print -quit; }
-          "$PACKAGED_OKRUN_BIN" "$(image x86_64 okprof)" 2>&1 | grep "usage: okprof"
+          { "$PACKAGED_OKRUN_BIN" "$(image x86_64 okprof)" 2>&1 || true; } | grep "usage: okprof"    # with no words it says how it is used, and ends with 2
           for arch in x86_64 aarch64; do
             for tool in okld okprof; do "$PACKAGED_OKRUN_BIN" "$(image x86_64 okld)" check "$(image "$arch" "$tool")"; done
           done
