@@ -32,6 +32,14 @@ struct okrun_options {
      * argument vector its starter gave. Null, or `carried': nothing here can
      * enter an image file, and its start is refused as kal_err_not_program. */
     const char*           loader;
+    /* Nonzero where the environment starts images itself (openkal clause 7.29)
+     * and the calling program is how it does (0.10.10): an image's start of an
+     * image file goes to the environment as given, once this runner's signature
+     * requirements admit the file, and the image finds no loader named
+     * (kal_env_loader, clause 12.3). `loader' is not read then. It is for the
+     * environment's own loader to state: a system that does not know images may
+     * run the bytes of one as a program of its own. */
+    int                   starts_images;
 };
 
 /* okrun's command line (0.7.3): `[--require-signature] [--trust <hex>]...

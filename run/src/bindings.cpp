@@ -150,8 +150,10 @@ OKRUN_IMAGE_ABI kal_intptr own_kal_env_image(char* out, kal_uintptr cap) {
 // The program that runs the image: the runner's own image, as the process's
 // implementation names it (SPEC 12.3) --- which with the image's name starts
 // the same program again; or the loader the runner was told of, through which
-// it starts images as well (docs/names.md: the one beside a copy).
+// it starts images as well (docs/names.md: the one beside a copy). Where the
+// environment starts images itself there is none to name.
 OKRUN_IMAGE_ABI kal_intptr own_kal_env_loader(char* out, kal_uintptr cap) {
+    if (state().starts_images) return -kal_err_not_found;
     return state().loader ? give(state().loader, length(state().loader), out, cap) : kal_env_image(out, cap);
 }
 

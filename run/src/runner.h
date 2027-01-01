@@ -29,6 +29,7 @@ struct image_state {
     const char*        name = nullptr;
     bool               carried = false;   // okrun_options::carried
     const char*        loader = nullptr;  // okrun_options::loader
+    bool               starts_images = false;  // okrun_options::starts_images
     // An image was entered. Before it is (a library loaded into a program of
     // this system), its arguments and name are the program's own.
     bool               started = false;

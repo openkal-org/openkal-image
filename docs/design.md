@@ -612,6 +612,13 @@ program that names no loader, one that carries its image among them, refuses the
 image file as `kal_err_not_program`; such a program starts itself by its own name, which is a
 program of the system.
 
+**Where the environment starts images itself** (openkal 7.29, 12.3), its own means of doing so may be
+a program over this runner, as on okal, whose kernel puts such a program into the memory of each image
+it starts. That program states it (`okrun_options::starts_images`, 0.10.10): an image's start of an
+image file is the environment's, once the file is admitted under the runner's signature requirements,
+and `kal_env_loader` is `kal_err_not_found` in the image. It is stated and not found out, for a system
+that does not know images may run the bytes of one as its own program's, as Linux does.
+
 The image's name (`kal_env_image`) is absolute from 0.7.1, as a program's of the system is: the name
 the implementation resolves the image's file to. An image that starts itself by that name starts the
 same program again, wherever it then works. `/proc/self/exe` and the system's other names for the

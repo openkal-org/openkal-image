@@ -175,6 +175,7 @@ int enter(search& s, const void* bytes, unsigned long long size, const char* nam
     g_state.argv = argv;
     g_state.name = name;
     g_state.carried = s.options && s.options->carried;
+    g_state.starts_images = s.options && s.options->starts_images;
     g_state.started = true;
     okld_module* m = nullptr;
     okld_why reason{};
