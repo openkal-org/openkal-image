@@ -154,7 +154,6 @@ jobs:
             bash examples/build-image.sh "$arch" "out/$arch/fpstate.oke" examples/fpstate/app.c
             # A context that computes, interrupted (0.10.13).
             bash examples/build-image.sh "$arch" "out/$arch/interrupts.oke" examples/interrupts/app.c
-            RED_ZONE=1 bash examples/build-image.sh "$arch" "out/$arch/interrupts-zone.oke" examples/interrupts/app.c
             # Tasks that wait when the program is asked to end (0.7.0).
             bash examples/build-image.sh "$arch" "out/$arch/ending.oke" examples/ending/app.c
             # An image that ends the program itself, through kal_exit (0.7.1).
@@ -516,7 +515,6 @@ jobs:
           out=$("$OKRUN" "out/${{ matrix.arch }}/interrupts.oke" | tr -d '\r')
           echo "$out"
           grep -qx 'interrupts: ok' <<<"$out" || { echo "::error::a function of the image in another of its contexts"; exit 1; }
-          echo "compiled with a red zone: $("$OKRUN" "out/${{ matrix.arch }}/interrupts-zone.oke" | tr -d '\r' | head -1)"
       # THE SECRET STORE THROUGH THE RUNNER (0.7.4, openkal 0.26.2): bound where
       # the implementation provides it, and a round trip through the store of
       # the run's own --- a private session bus with a scratch gnome-keyring

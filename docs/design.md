@@ -607,7 +607,8 @@ Windows on x86-64 has, the runner enters it through a place that holds the funct
 again before the function runs; where none is free the answer is `kal_err_again`.
 
 **An image that is interrupted keeps nothing beneath the stack pointer.** The System V convention of x86-64 allows a function that
-calls none 128 bytes there, the red zone. Linux and macOS leave them as they are when they interrupt a context. Windows writes there.
+calls none 128 bytes there, the red zone. Linux and macOS leave them as they are when they interrupt a context. Windows writes there: a function that keeps twelve numbers in
+memory lost 83,882 of them over 20,000 interruptions, and none compiled without the zone (`examples/interrupts`, Windows Server 2022).
 An image that uses the operation is therefore compiled with `-mno-red-zone`, as openkal-platform 0.34.11 compiles every one. An image
 compiled before is never interrupted, as it does not ask for it, and runs as it did. AArch64 and i386 have no red zone in this format.
 
