@@ -9,7 +9,7 @@ okrun app.oke arguments...        # runs an image, or an okb: images of several 
 
 | Package | What it is |
 |---|---|
-| `openkal-tools` | `okrun`, which runs an image; `okld`, which checks, marks, signs and bundles one; `okprof`, which measures one |
+| `openkal-tools` | `okrun`, which runs an image; `okld`, which checks, marks, signs and bundles one; `okprof`, which measures one; the last two also as images, `okld-<version>-openkal.zip` |
 | `openkal-run` | `libokrun`, the runner as a library, for a program that runs images or [uses them](docs/native.md) |
 | `openkal-ld` | `libokld`, the format: a reader, a checker, a signer and a loader, freestanding |
 | `openkal-interface` | the interface by which programs of Linux, macOS and Windows use a library in an image, made from its headers or modules ([docs](docs/interface.md)) |
