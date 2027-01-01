@@ -73,7 +73,9 @@ static void comes(void* p) {
     one_more(&g_ran);
 }
 
-/* A function that leaves for a place the context came through, each time. */
+/* A function that leaves for a place the context came through, each time. Clang has the two built-ins on x86 alone. */
+#if defined(__x86_64__) || defined(__i386__)
+#define LEAVES 1
 static void* g_place[5];
 static void leaves(void* p) { (void)p; __builtin_longjmp(g_place, 1); }
 static void left_again(void* p) {
@@ -84,6 +86,7 @@ static void left_again(void* p) {
     static int never;
     computes(&never);
 }
+#endif
 
 static void ends_at_once(void* p) { (void)p; g_who = kal_task_current(); one_more(&g_ready); }
 static void does_nothing(void* p) { (void)p; }
@@ -108,15 +111,18 @@ __attribute__((visibility("default"))) int ok_main(void) {
     if (g_lost) { say(", "); number(g_lost); say(" lost\n"); } else say(", nothing lost\n");
     if (refused || g_lost || g_wrong_arg || g_wrong_state) { say(g_wrong_state ? "interrupts: another floating-point state\n" : "interrupts: wrong\n"); return 1; }
 
+#if defined(LEAVES)
     /* More that leave than any loader keeps at once. */
     if (kal_task_start(left_again, 0, &task) != 0 || !reaches(&g_ready, 2)) { say("interrupts: no context\n"); return 1; }
     for (kal_u32 i = 0; i < kLeaving; ++i)
         if (asked(g_who, leaves, 0) != 0 || !reaches(&g_left, i + 1)) { say("interrupts: one that leaves did not\n"); return 1; }
     kal_task_join(task);
+#endif
 
     /* Contexts asked as they end, more than any loader keeps at once; then one is interrupted as before. */
+    const kal_u32 before = g_ready;
     for (int i = 0; i < kEnding; ++i) {
-        if (kal_task_start(ends_at_once, 0, &task) != 0 || !reaches(&g_ready, (kal_u32)(3 + i))) { say("interrupts: no context\n"); return 1; }
+        if (kal_task_start(ends_at_once, 0, &task) != 0 || !reaches(&g_ready, before + (kal_u32)i + 1)) { say("interrupts: no context\n"); return 1; }
         asked(g_who, does_nothing, 0);
         kal_task_join(task);
     }
