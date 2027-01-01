@@ -16,6 +16,12 @@
  *       there; writes `forks: 20 of 20 ended as asked'. Then the image takes
  *       the requests over itself, and a copy that waits upon the word the image
  *       was given is told: `forks: told 5'
+ *
+ *   okrun forks.oke soon
+ *       the image has taken the requests over, and copies of it are asked at
+ *       moments from the start of each on (0.10.12): one that comes while the
+ *       runner takes the copy's requests over is the copy's as well. Writes
+ *       `forks: 3000 of 3000 asked soon'
  */
 #include <openkal/abort.h>
 #include <openkal/env.h>
@@ -63,6 +69,34 @@ static void listens(void* arg) {
     kal_exit(__atomic_load_n(g_requests, __ATOMIC_ACQUIRE) ? 5 : 4);
 }
 
+/* The copies of `soon': asked, or going on after two seconds. */
+static void listens_a_while(void* arg) {
+    (void)arg;
+    if (__atomic_load_n(g_requests, __ATOMIC_ACQUIRE) == 0) kal_task_wait(g_requests, 0, 2000000000ull);
+    kal_exit(__atomic_load_n(g_requests, __ATOMIC_ACQUIRE) ? 5 : 4);
+}
+
+/* A copy is told, or ended where it had not taken the requests over yet. The
+ * moment that matters is some two microseconds long and comes within sixty of
+ * the start, so the steps are a quarter of one (0.10.11: three copies of some
+ * hundreds went on). Three that heard nothing are enough to say so. */
+static int soon(void) {
+    int heard = 0, not_heard = 0, status = 0, terminated = 0;
+    struct kal_process p;
+    g_requests = kal_process_stop_requested();
+    if (!g_requests) return 4;
+    for (unsigned i = 0; i < 3000 && not_heard < 3; ++i) {
+        if (kal_space_start(&listens_a_while, 0, stack + sizeof stack, &p) != kal_ok) return 2;
+        const kal_u64 at = kal_time_monotonic() + i % 240 * 250ull;
+        while (kal_time_monotonic() < at) { }
+        kal_process_terminate(p);
+        if (kal_process_wait(p, &status, &terminated) != kal_ok) return 3;
+        if (terminated || status == 5) ++heard; else ++not_heard;
+    }
+    say("forks: "); number(heard); say(" of 3000 asked soon\n");
+    return 0;
+}
+
 static int asked(void) {
     int ended = 0, status = 0, terminated = 0;
     struct kal_process p;
@@ -86,7 +120,8 @@ static int asked(void) {
 }
 
 int ok_main(void) {
-    if (kal_env_arg_count() > 1) return asked();
+    char word[8];
+    if (kal_env_arg_count() > 1) return kal_env_arg(1, word, sizeof word) == 4 && word[0] == 's' ? soon() : asked();
     struct kal_process p;
     const int rc = kal_space_start(&copy, 0, stack + sizeof stack, &p);
     if (rc != kal_ok) {

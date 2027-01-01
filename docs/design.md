@@ -594,7 +594,10 @@ A debugger that resumes each task in turn sees the program end as the image ende
 over (openkal 0.27.10, entry 88): one ends it (openkal-linux 0.28.19, openkal-macos 0.25.12). It has the runner's memory and none
 of its tasks, so until 0.10.11 a request to it was counted and looked at by nobody: `(while :; do :; done) & kill $!` in a shell that
 is an image ended nothing. Where the image had taken the requests over, its library waits upon the runner's word in the copy as
-well, and the copy is given a task of the runner's of its own before the image goes on in it; the word is zero again then.
+well, and the copy is given a task of the runner's of its own before the image goes on in it; the word is zero again then. What
+the word holds is read before the runner takes the copy's requests over (0.10.12). Until then it was read after, and a request that
+came between the two, within some two microseconds, was held to be the original's: of `sleep 9 & kill $!` in a shell up to nine in
+ten went on.
 
 ## An image that starts a program
 

@@ -317,11 +317,13 @@ void watch_a_copy() {
     g_running  = 0;
     g_ending   = 0;
     g_returned = 0;
-    g_word     = nullptr;
     // The word is zero until the copy is asked, as in any program; of an implementation that counts on, from there.
+    // IT IS READ BEFORE THE REQUESTS ARE TAKEN OVER (0.10.12). Read after, a request that came as they were taken was
+    // held to be the original's, and the copy went on: a shell that starts a job and ends it at once does exactly that.
+    const kal_u32* word = __atomic_load_n(&g_word, __ATOMIC_ACQUIRE);
+    g_from       = word ? __atomic_load_n(word, __ATOMIC_ACQUIRE) : 0;
+    g_word       = nullptr;
     g_image_word = 0;
-    const kal_u32* word = kal_process_stop_requested();
-    g_from = word ? __atomic_load_n(word, __ATOMIC_ACQUIRE) : 0;
     start_watching();
 }
 
