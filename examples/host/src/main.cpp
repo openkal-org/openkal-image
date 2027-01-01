@@ -8,6 +8,9 @@
 // okrun-host file <image> [arguments...]       an image run from its file by a program that
 //                                              names no loader (0.7.1: the image's start of an
 //                                              image file is refused, examples/starts)
+// okrun-host given [--require-signature] <image> [arguments...]
+//                                              the same by a program that states that the
+//                                              environment starts images (0.10.10)
 #include <okrun.h>
 #include <cstdio>
 #include <cstring>
@@ -38,7 +41,7 @@ std::vector<unsigned char> read(const char* path) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 3) { std::fprintf(stderr, "usage: okrun-host library <okso> | okb <file.okb> | archive <file.zip> <entry> | images <oke> <okso> | file <image>\n"); return 2; }
+    if (argc < 3) { std::fprintf(stderr, "usage: okrun-host library <okso> | okb <file.okb> | archive <file.zip> <entry> | images <oke> <okso> | file <image> | given <image>\n"); return 2; }
     okrun_options options{};
     char why[512];
     if (std::strcmp(argv[1], "library") == 0) {
@@ -81,6 +84,14 @@ int main(int argc, char** argv) {
     }
     if (std::strcmp(argv[1], "file") == 0) {
         okrun_run_file(argv[2], argc - 2, const_cast<const char* const*>(argv + 2), &options, why, sizeof why);
+        std::fprintf(stderr, "okrun-host: %s\n", why);
+        return 127;
+    }
+    if (std::strcmp(argv[1], "given") == 0) {
+        options.starts_images = 1;
+        options.require_signature = std::strcmp(argv[2], "--require-signature") == 0;
+        const int at = options.require_signature && argc > 3 ? 3 : 2;
+        okrun_run_file(argv[at], argc - at, const_cast<const char* const*>(argv + at), &options, why, sizeof why);
         std::fprintf(stderr, "okrun-host: %s\n", why);
         return 127;
     }

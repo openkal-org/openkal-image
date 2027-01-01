@@ -810,6 +810,19 @@ jobs:
           # refused as kal_err_not_program, and nothing is started (0.7.1).
           "$host" file "out/$a/starts.oke" refused | tr -d '\r' | grep -q "refused as not a program" \
             || { echo "::error::an image's start of an image file where no loader is named"; exit 1; }
+          # A program that states that the environment starts images (0.10.10): no loader is named to
+          # the image, and the environment is asked, which on these four does not know an image: Linux
+          # runs its bytes, which a signal ends (-1), and the others say that it is no program. What
+          # the signature requirement refuses is not asked of it (exits.oke: kal_err_permission).
+          code=0; "$host" given "out/$a/starts.oke" loader || code=$?
+          [ "$code" = 13 ] || { echo "::error::a loader is named where the environment starts images"; exit 1; }
+          # An artifact keeps no execute right, without which the system says `permission' as well.
+          chmod +x "out/$a/signed-starts.oke"
+          asked=-1014; [ "$RUNNER_OS" = Linux ] && asked=-1
+          out=$({ "$host" given --require-signature "out/$a/signed-starts.oke" || true; } | tr -d '\r')
+          echo "$out"
+          grep -qx "starts: itself $asked" <<<"$out" && grep -qx "starts: exits.oke -1006" <<<"$out" \
+            || { echo "::error::an image's start of an image file where the environment starts images"; exit 1; }
           # The program's main thread is the image's, and has the stack a thread has (openkal-run's `program', 0.10.1).
           "$host" file "out/$a/stack.oke" | tr -d '\r' | grep -q "stack: 6 MiB on the main thread" \
             || { echo "::error::the main thread of a program that runs an image has less than a thread's stack"; exit 1; }

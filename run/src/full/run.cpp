@@ -1712,6 +1712,7 @@ int enter(search& s, const void* bytes, unsigned long long size, const char* nam
     state().name = name;
     state().carried = s.options && s.options->carried;
     state().loader = s.options ? s.options->loader : nullptr;
+    state().starts_images = s.options && s.options->starts_images;
     state().started = true;
     okld_host& host = g_program_host;
     prepare_host(host, s, true);
@@ -2272,7 +2273,8 @@ int place_image(placed_image& p, const kal_spawn& how, const char* image, kal_ui
 // would start it from a command line, with this runner's signature
 // requirements; the started image observes the vector its starter gave
 // (openkal clause 7.6). The handle is the loader's, whose status is the
-// image's. Any other file is started as given.
+// image's. Any other file is started as given, and so is an image where the
+// environment starts images itself (okrun_options::starts_images, 0.10.10).
 int start_program(const kal_spawn* how, const char* path, kal_uintptr path_len,
                   const char** argv, const kal_uintptr* argv_lens, kal_uintptr argc,
                   const char** envp, const kal_uintptr* envp_lens, kal_uintptr envc,
@@ -2294,8 +2296,9 @@ int start_program(const kal_spawn* how, const char* path, kal_uintptr path_len,
     const int admitted = admit_start(bytes.data, bytes.size, archive, o);
     release_file(bytes);
     if (admitted == 1) return as_given();
-    if (!o || o->carried || !o->loader) return kal_err_not_program;
+    if (!o || o->carried || (!o->loader && !o->starts_images)) return kal_err_not_program;
     if (admitted != kal_ok) return admitted;
+    if (o->starts_images) return as_given();
     // The image as the loader is told it: the name the implementation resolves
     // the start's to, absolute in this environment's spelling.
     char image[4096];
