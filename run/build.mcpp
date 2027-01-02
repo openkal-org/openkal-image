@@ -89,7 +89,8 @@ int main() {
         "kal_process_job_reference", "kal_process_name", "kal_event_send",
         "kal_fs_apart_begin", "kal_fs_apart_next", "kal_event_watch", "kal_timeout_conn_open",   // 0.27.6
         "kal_process_limits", "kal_fs_set_writable_at", "kal_fs_flush_dir",
-        "kal_task_interrupt" };   // 0.27.12: a callback as well, which refuses by itself (src/bindings.cpp)
+        "kal_task_interrupt",       // 0.27.12: a callback as well, which refuses by itself (src/bindings.cpp)
+        "kal_task_instructions" };  // 0.27.13
     const std::set<std::string> answers_a_length{ "kal_process_name" };
     // The interfaces a loader answers itself, whatever the implementation provides (SPEC 12.3).
     const std::set<std::string> loaders{ "openkal.prof", "openkal.debug" };

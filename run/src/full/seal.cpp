@@ -14,6 +14,7 @@
 #include <openkal.h>
 #include <okld.h>
 #include <oki_names.h>
+#include "later.inc"
 #include "../image_abi.h"
 #include "../runner.h"
 #include "../superseded.h"
@@ -170,6 +171,19 @@ OKRUN_IMAGE_ABI kal_uintptr seal_kal_task_cores(void) { g_asked |= kAskedCores; 
 OKRUN_IMAGE_ABI int seal_kal_env_resources(void) { g_asked |= kAskedResources; return kal_env_resources(); }
 OKRUN_IMAGE_ABI kal_u64 seal_kal_interfaces(void) { return own_interfaces(); }
 
+// WHICH INSTRUCTIONS THE PROGRAM MAY USE (0.10.14, openkal 0.27.13) is the machine's, and a library keeps what it chose by
+// them: each register the initialisers asked for is remembered, by the five bits that tell the thirty-two apart, above
+// everything else, and a start on another machine does not use the snapshot.
+constexpr unsigned kAskedRegisters = 32;
+constexpr kal_uintptr kFirstRegister = 0xc020;
+int instructions(kal_uintptr word, kal_u64* out) {
+    return ::kal_task_instructions ? ::kal_task_instructions(word, out) : kal_err_not_supported;
+}
+OKRUN_IMAGE_ABI int seal_kal_task_instructions(kal_uintptr word, kal_u64* out) {
+    if (word >= kFirstRegister && word < kFirstRegister + 32) g_asked |= kal_u64{1} << (kAskedRegisters + (word - kFirstRegister));
+    return instructions(word, out);
+}
+
 // A fact of the implementation, answered as at any start.
 template <auto F> struct fact;
 template <class R, class... A, R (*F)(A...)>
@@ -183,9 +197,16 @@ struct fact<F> { OKRUN_IMAGE_ABI static R call(A... a) { return F(a...); } };
 #define OKRUN_FACT_0(type, n) OKRUN_IMAGE_ABI type fact_##n(void) { return 0; }
 OKRUN_FACT_OF(OKRUN_HAS_TIMEOUT, kal_u64, kal_timeout_granularity)
 
-// EVERY INTERFACE'S PROPERTIES ARE ONE FACT (openkal 0.27): the runner's own answer, which is the
-// implementation's for an interface this runner provides and none for one it does not.
-OKRUN_IMAGE_ABI kal_uintptr seal_kal_props(kal_u64 iface) { return interface_props(iface); }
+// AN INTERFACE'S PROPERTIES ARE ONE FACT (openkal 0.27): the runner's own answer, which is the
+// implementation's for an interface this runner provides and none for one it does not. Which ones the
+// initialisers asked for is remembered, by position above the three of a start, and only those are
+// asked for again: an implementation may have to try what it answers, on Linux with a process of its own.
+constexpr unsigned kAskedProps = 8;
+static_assert((KAL_IFACE_EVENT << kAskedProps) >> kAskedRegisters == 0, "an interface's position above those remembered");
+OKRUN_IMAGE_ABI kal_uintptr seal_kal_props(kal_u64 iface) {
+    g_asked |= iface << kAskedProps;
+    return interface_props(iface);
+}
 
 // Every other name: the snapshot is refused, naming it.
 binding g_names[512];
@@ -253,6 +274,7 @@ const binding g_allowed[] = {
     { "kal_prof_active",        reinterpret_cast<void*>(&seal_kal_prof_active) },
     { "kal_task_parallelism",   reinterpret_cast<void*>(&seal_kal_task_parallelism) },
     { "kal_task_cores",         reinterpret_cast<void*>(&seal_kal_task_cores) },
+    { "kal_task_instructions",  reinterpret_cast<void*>(&seal_kal_task_instructions) },
     { "kal_env_resources",      reinterpret_cast<void*>(&seal_kal_env_resources) },
     { "kal_env_var",            reinterpret_cast<void*>(&seal_kal_env_var) },
     { "kal_interfaces",         reinterpret_cast<void*>(&seal_kal_interfaces) },
@@ -380,25 +402,30 @@ bool seal_kept_holds(const void* kept, kal_u64 size) {
 }
 
 // WHAT THE IMPLEMENTATION STATES OF ITSELF, as one word: every fact the
-// bindings above answer, in one order, and the start's own answers `asked'
-// names. A snapshot made under another word --- another implementation,
+// bindings above answer, in one order, and the start's own answers and the
+// properties `asked' names. A snapshot made under another word --- another implementation,
 // another version of it, another machine's granularity, a start confined to
 // other processors --- is not used.
 kal_u32 environment_facts(kal_u64 asked) {
     fnv f;
-    f.bytes("okrun snapshot 2", 16);   // 2: every interface's properties by position (openkal 0.27)
+    f.bytes("okrun snapshot 3", 16);   // 3: the properties that were asked for, each with its position
     f.word(own_interfaces());
     f.word(kal_version());
     f.word(kal_memory_granularity());
     f.word(kal_exec_granularity());
     f.word(kal_time_monotonic_granularity());
     f.word(fact_kal_timeout_granularity());
-    for (kal_u64 iface = 1; iface != 0; iface <<= 1) f.word(interface_props(iface));
+    for (kal_u64 at = kal_u64{1} << kAskedProps; at >> kAskedRegisters == 0; at <<= 1)
+        if (asked & at) f.word(at), f.word(interface_props(at >> kAskedProps));
     f.word(kal_fs_max_name());
     f.word(asked);
     if (asked & kAskedParallelism) f.word(kal_task_parallelism());
     if (asked & kAskedCores) f.word(kal_task_cores());
     if (asked & kAskedResources) f.word(static_cast<kal_u64>(kal_env_resources()));
+    for (unsigned i = 0; i < 32; ++i) {
+        kal_u64 value = 0;
+        if (asked >> (kAskedRegisters + i) & 1) f.word(static_cast<kal_u64>(instructions(kFirstRegister + i, &value))), f.word(value);
+    }
     char system[32];
     const kal_intptr n = kal_env_system(system, sizeof system);
     if (n > 0) f.bytes(system, n < static_cast<kal_intptr>(sizeof system) ? static_cast<kal_uintptr>(n) : sizeof system);
