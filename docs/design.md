@@ -625,7 +625,9 @@ asks the processor. What a library chose by the answer may be in a snapshot, so 
 
 The chain of frame pointers leads from an image through the runner to the implementation, which keeps a report of a program's end
 where whoever started it asks for one (`KAL_REPORTS`, openkal-linux 0.28.21, openkal-macos 0.25.14, openkal-windows 0.24.17). The runner
-keeps its frame pointers for that since 0.10.14: a compiler that leaves them out joined an image's `abort` to nothing.
+keeps its frame pointers for that since 0.10.14: a compiler that leaves them out joined an image's `abort` to nothing. On
+AArch64 an image signs the return addresses it keeps; openkal-linux 0.28.22 and openkal-windows 0.24.18 take the signature off as they
+read the chain, so that runner 0.10.15 names every function of it there, where the ones before named the innermost alone.
 
 ## An image that starts a program
 
