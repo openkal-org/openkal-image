@@ -24,7 +24,7 @@ mcpp's target `<arch>-openkal` builds one. By hand, with any LLVM:
 
 ```bash
 okld note-source > note.S
-clang --target=x86_64-unknown-none-elf -ffreestanding -fPIC -femulated-tls -c app.c note.S
+clang --target=x86_64-unknown-none-elf -ffreestanding -fPIC -femulated-tls -mno-red-zone -c app.c note.S
 ld.lld -shared -z max-page-size=65536 -z now -z pack-relative-relocs -e ok_main -o app.oke app.o note.o
 okld note app.oke && okld place app.oke && okld check app.oke
 ```

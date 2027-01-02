@@ -22,6 +22,8 @@ work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 extra=() described=()
 [ -z "${DEBUG:-}" ] || described=(--emit-relocs --build-id=sha1)
 [ "$arch" = aarch64 ] && extra=(-ffixed-x18 -mno-outline-atomics)
+# Nothing lies beneath the stack pointer (0.10.13, docs/design.md): a system that interrupts an image writes there.
+[ "$arch" = x86_64 ] && [ "${RED_ZONE:-0}" = 0 ] && extra=(-mno-red-zone)
 # i386 (0.6.3): the 486's instructions (an image runs where DOSBox does, which
 # executes no CMPXCHG8B), and the stack aligned to sixteen bytes at a call
 # (SPEC 12.2), which a triple with no system leaves at four.

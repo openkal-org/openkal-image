@@ -152,6 +152,8 @@ jobs:
             bash examples/build-image.sh "$arch" "out/$arch/stack.oke" examples/stack/app.c
             # The convention's floating-point state at the entry and in a context (0.5.3).
             bash examples/build-image.sh "$arch" "out/$arch/fpstate.oke" examples/fpstate/app.c
+            # A context that computes, interrupted (0.10.13).
+            bash examples/build-image.sh "$arch" "out/$arch/interrupts.oke" examples/interrupts/app.c
             # Tasks that wait when the program is asked to end (0.7.0).
             bash examples/build-image.sh "$arch" "out/$arch/ending.oke" examples/ending/app.c
             # An image that ends the program itself, through kal_exit (0.7.1).
@@ -506,6 +508,13 @@ jobs:
           grep -qx "forks: 3000 of 3000 asked soon" <<<"$out" \
             || { echo "::error::a request that came as a copy of the program started went nowhere"; exit 1; }
           echo "  ok  a request that comes as a copy starts is the copy's as well"
+      - name: A context that computes is interrupted (0.10.13)
+        run: |
+          # openkal 0.27.12, clause 7.32: the function is the image's, in the image's convention, and what was interrupted goes on with
+          # all it had, in memory beneath the stack pointer too where an image keeps something there.
+          out=$("$OKRUN" "out/${{ matrix.arch }}/interrupts.oke" | tr -d '\r')
+          echo "$out"
+          grep -qx 'interrupts: ok' <<<"$out" || { echo "::error::a function of the image in another of its contexts"; exit 1; }
       # THE SECRET STORE THROUGH THE RUNNER (0.7.4, openkal 0.26.2): bound where
       # the implementation provides it, and a round trip through the store of
       # the run's own --- a private session bus with a scratch gnome-keyring
