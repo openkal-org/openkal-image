@@ -36,7 +36,9 @@ The runner making a snapshot loads the image at the base and binds its imports t
 | names | answer |
 | --- | --- |
 | `kal_alloc`, `kal_free`, `kal_region_*` | memory of the arena; nothing is given back |
-| `kal_memory_granularity`, `kal_exec_granularity`, `kal_props` of every interface, `kal_version`, `kal_interfaces`, `kal_time_monotonic_granularity`, `kal_timeout_granularity`, `kal_fs_max_name`, `kal_env_system` | the implementation's own answer: a fact |
+| `kal_memory_granularity`, `kal_exec_granularity`, `kal_version`, `kal_interfaces`, `kal_time_monotonic_granularity`, `kal_timeout_granularity`, `kal_fs_max_name`, `kal_env_system` | the implementation's own answer: a fact |
+| `kal_props` | the implementation's own answer, of each interface asked for recorded |
+| `kal_task_instructions` | the machine's answer, of each register asked for recorded |
 | `kal_task_parallelism`, `kal_task_cores`, `kal_env_resources` | the answer this start gives, recorded: the start's own, and the same at most starts |
 | `kal_env_var` | the program's own value of the name, recorded |
 | `kal_task_current` | one fixed word, the context the initialisers run on |
@@ -47,8 +49,11 @@ The runner making a snapshot loads the image at the base and binds its imports t
 The facts are what the implementation states of itself. They are folded into one word with
 the recorded answers --- which of them the initialisers asked for is stated beside it --- and a
 start compares the word with its own: a snapshot made under another implementation, another
-version of it, another machine's granularity, or for a program confined to other processors,
-is not used. A named value an initialiser asked for is recorded by name with a word of its
+version of it, another machine's granularity or instructions, or for a program confined to other
+processors, is not used. **A start asks for what the initialisers asked for and for nothing else**
+(0.10.14): an implementation may have to try what it answers. On Linux whether a confinement and
+whether a control group can be had is answered by a process of its own; with the memory the machine has
+left, which a small image does not ask for any more either, that was 0.035 ms of a start of 0.62. A named value an initialiser asked for is recorded by name with a word of its
 value (absent is a value), in the runner's bytes kept with the copy, and a start that answers
 any of them otherwise does not use the snapshot: a library's switch read once into a constant
 (LLVM reads `LLVM_OVERRIDE_PRODUCER` so) holds what this start would have read.

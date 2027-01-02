@@ -1,7 +1,7 @@
 [package]
 namespace   = "mcpplibs"
 name        = "openkal-run"
-version     = "0.10.13"
+version     = "0.10.14"
 description = "libokrun: the runner's core --- an ok image's names bound to this process's one openkal implementation, in the image's calling convention, and its entry entered."
 license     = "Apache-2.0"
 authors     = ["mcpplibs"]
@@ -20,7 +20,7 @@ requires    = ["mcpp:kernel-abi=openkal"]
 kind = "lib"
 
 [dependencies]
-openkal = "^0.27.12"
+openkal = "^0.27.13"
 openkal-ld = { path = "../ld" }
 
 # A PROGRAM OF THIS SYSTEM THAT USES IMAGES (0.10, docs/native.md): the run-times of its images are
@@ -60,10 +60,10 @@ sources = ["src/okrun.cppm", "src/bindings.cpp", "src/adapters.cpp", "src/waits.
            "src/superseded.cpp", "src/admission.cpp", "src/images.cpp"]
 include_dirs = ["include"]
 flags = [
-  { glob = "src/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti"] },
-  { glob = "src/full/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti"] },
-  { glob = "src/core/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti"] },
-  { glob = "src/native/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti"] },
+  { glob = "src/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti", "-fno-omit-frame-pointer"] },
+  { glob = "src/full/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti", "-fno-omit-frame-pointer"] },
+  { glob = "src/core/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti", "-fno-omit-frame-pointer"] },
+  { glob = "src/native/*.cpp", cxxflags = ["-fno-exceptions", "-fno-rtti", "-fno-omit-frame-pointer"] },
 ]
 
 # THE ROLE `okrun --prepare' STARTS THIS PROGRAM IN (0.9.1): openkal-linux has one, the helper a

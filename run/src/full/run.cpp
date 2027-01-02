@@ -849,22 +849,25 @@ spend memory_spend() {
 
 spend disk_spend(kal_dir cache) {
     const spend p = preference();
-    if (p != spend::balanced || !(kal_fs_props(cache) & KAL_FS_PROP_CAPACITY)) return p;
+    if (p != spend::balanced) return p;
     kal_u64 total = 0, available = 0;
-    if (kal_fs_capacity(cache, &total, &available) != kal_ok) return p;
+    if (kal_fs_capacity(cache, &total, &available) != kal_ok || total == 0) return p;
     return available < (1ull << 30) ? spend::economy : spend::balanced;
 }
 
 // WHAT IS READ IN AHEAD OF A START (okld_host::prefetch): the pages it touches,
 // and for performance the data of an image at its base too; nothing for
-// economy. OKRUN_PREFETCH=0, `touch' or `all' states it.
-int prefetching() {
+// economy. OKRUN_PREFETCH=0, `touch' or `all' states it. How much memory the
+// machine has left is asked for where it matters: the pages of an image of a few
+// megabytes are no more than its start reads anyway.
+constexpr kal_u64 kOfNoWeight = 16ull << 20;
+int prefetching(kal_u64 size) {
     char v[8];
     const kal_intptr n = kal_env_var("OKRUN_PREFETCH", 14, v, sizeof v);
     if (n == 1 && v[0] == '0') return 0;
     if (n == 5 && same_bytes(v, "touch", 5)) return 1;
     if (n == 3 && same_bytes(v, "all", 3)) return 2;
-    switch (memory_spend()) {
+    switch (size <= kOfNoWeight ? preference() : memory_spend()) {
         case spend::performance: return 2;
         case spend::economy:     return 0;
         default:                 return 1;
@@ -894,7 +897,7 @@ void came(okld_module* m, const void* bytes, okld_size size, void* ctx) {
 // load that runs.
 okld_host g_program_host{}, g_opened_host{};
 
-void prepare_host(okld_host& host, search& s, bool permanent) {
+void prepare_host(okld_host& host, search& s, bool permanent, kal_u64 size) {
     host.reserve = &reserve; host.publish = &publish; host.release = &release; host.map = &map_part;
     host.granularity = &granularity; host.resolve = &resolve;
     host.alloc = &allocate; host.free = &deallocate;
@@ -908,7 +911,7 @@ void prepare_host(okld_host& host, search& s, bool permanent) {
     host.ctx = &s;
     host.seal = &seal;
     host.permanent = permanent ? 1 : 0;
-    host.prefetch = prefetching();
+    host.prefetch = prefetching(size);
 }
 
 
@@ -1715,7 +1718,7 @@ int enter(search& s, const void* bytes, unsigned long long size, const char* nam
     state().starts_images = s.options && s.options->starts_images;
     state().started = true;
     okld_host& host = g_program_host;
-    prepare_host(host, s, true);
+    prepare_host(host, s, true, size);
     const snapshotting snapshot = snapshot_mode();
     if (snapshot == snapshotting::make) make_snapshot(s, bytes, size, name);
     profile_phase("admitted");
@@ -2603,7 +2606,7 @@ okld_module* open_image(const char* name, const void* bytes, unsigned long long 
     if (okld_module* held = okld_hold_content(f.bytes, f.size)) return opened(held, flags);
     if (flags & OKI_HELD) { text(why, cap) << "the process does not hold " << name; return nullptr; }
     if (!admit(f.bytes, f.size, name, s.options, why, cap)) return nullptr;
-    prepare_host(g_opened_host, s, false);
+    prepare_host(g_opened_host, s, false, f.size);
     okld_module* m = nullptr;
     okld_why reason{};
     const char* called = f.path[0] ? f.path : name;

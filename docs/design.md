@@ -447,7 +447,9 @@ pages of an image; `okld touch <image> <report>...` writes them into the image's
 `okprof report --order` writes the image's functions in that order for a link to lay them out by.
 A loader reads the noted pages in with their part (`KAL_EXEC_MAP_PREFETCH`) where the program's
 resource preference spends memory for time: always for performance, never for economy, and where
-a quarter of the machine's memory is available when balanced.
+a quarter of the machine's memory is available when balanced. What is available is asked for an
+image of more than 16 MiB alone (0.10.14): the noted pages of a smaller one are read at its start
+in any case.
 
 **A snapshot of the initialisers** ([docs/snapshot.md](snapshot.md)): the runner runs an
 image's initialisers once in a boot, with memory and the implementation's facts alone, and keeps
@@ -611,6 +613,19 @@ calls none 128 bytes there, the red zone. Linux and macOS leave them as they are
 memory lost 83,882 of them over 20,000 interruptions, and none compiled without the zone (`examples/interrupts`, Windows Server 2022).
 An image that uses the operation is therefore compiled with `-mno-red-zone`, as openkal-platform 0.34.11 compiles every one. An image
 compiled before is never interrupted, as it does not ask for it, and runs as it did. AArch64 and i386 have no red zone in this format.
+
+## Which instructions an image may use
+
+A program built once for AArch64 takes what every such processor has, unless it is told of more. An image asks
+(`kal_task_instructions`, openkal 0.27.13, clause 7.33), from okrun 0.10.14 on, and the runner answers as the implementation does;
+above it a C library states the two words by which existing libraries choose (`getauxval`, openkal-musl 0.32.7). On x86-64 an image
+asks the processor. What a library chose by the answer may be in a snapshot, so the registers that were asked for are among its facts.
+
+## Where an image was when it ended
+
+The chain of frame pointers leads from an image through the runner to the implementation, which keeps a report of a program's end
+where whoever started it asks for one (`KAL_REPORTS`, openkal-linux 0.28.21, openkal-macos 0.25.14, openkal-windows 0.24.17). The runner
+keeps its frame pointers for that since 0.10.14: a compiler that leaves them out joined an image's `abort` to nothing.
 
 ## An image that starts a program
 
